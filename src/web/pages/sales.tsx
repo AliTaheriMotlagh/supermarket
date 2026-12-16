@@ -31,7 +31,13 @@ import {
   Select,
   TextInput,
 } from '#ui/index.ts';
-import { type DocLine, LinesEditor, TotalsBox, wholesaleOf } from '../components/lines-editor.tsx';
+import {
+  type DocLine,
+  LinesEditor,
+  linesProblem,
+  TotalsBox,
+  wholesaleOf,
+} from '../components/lines-editor.tsx';
 import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
 import { PartyPicker, WarehouseSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
@@ -373,6 +379,7 @@ export function InvoicePage() {
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const config = invoiceConfig(settings?.tax.vatRateBp ?? 1000);
+  const problem = linesProblem(lines, config, invoiceDiscount ?? 0);
   const save = useAction(
     () =>
       api.post<SaleDetail>('/invoices', {
@@ -425,8 +432,15 @@ export function InvoicePage() {
         <LinesEditor lines={lines} onChange={setLines} config={config} errors={errors} />
         <div className="flex flex-col-reverse items-start justify-between gap-4 md:flex-row">
           <div className="grid w-full max-w-md grid-cols-1 gap-4">
-            <Field label="تخفیف کل فاکتور">
-              {(id) => <MoneyInput id={id} value={invoiceDiscount} onChange={setInvoiceDiscount} />}
+            <Field label="تخفیف کل فاکتور" error={problem ?? undefined}>
+              {(id) => (
+                <MoneyInput
+                  id={id}
+                  value={invoiceDiscount}
+                  invalid={!!problem}
+                  onChange={setInvoiceDiscount}
+                />
+              )}
             </Field>
             <Field label="توضیحات">
               {(id) => <TextInput id={id} value={note} onChange={(e) => setNote(e.target.value)} />}
@@ -443,7 +457,7 @@ export function InvoicePage() {
               className="mt-4 w-full"
               size="lg"
               loading={save.isPending}
-              disabled={!lines.length || !customer}
+              disabled={!!problem || !lines.length || !customer}
               onClick={() => save.mutate(undefined)}
             >
               صدور فاکتور

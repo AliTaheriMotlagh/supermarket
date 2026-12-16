@@ -41,9 +41,25 @@ z.config({
 
 export const id = z.number().int().positive();
 export const optionalId = id.nullable().optional();
-export const rial = z.number().int().min(0, 'مبلغ نمی‌تواند منفی باشد');
-export const positiveRial = z.number().int().positive('مبلغ باید بیشتر از صفر باشد');
-export const qtyMilli = z.number().int().positive('مقدار باید بیشتر از صفر باشد');
+/** Largest amount one field may hold: 10,000 billion Toman. Keeps every sum exact in a JS number. */
+export const MAX_RIAL = 100_000_000_000_000;
+/** Largest quantity on one line: a million units. */
+export const MAX_QTY_MILLI = 1_000_000_000;
+export const rial = z
+  .number()
+  .int()
+  .min(0, 'مبلغ نمی‌تواند منفی باشد')
+  .max(MAX_RIAL, 'مبلغ بیش از حد مجاز است');
+export const positiveRial = z
+  .number()
+  .int()
+  .positive('مبلغ باید بیشتر از صفر باشد')
+  .max(MAX_RIAL, 'مبلغ بیش از حد مجاز است');
+export const qtyMilli = z
+  .number()
+  .int()
+  .positive('مقدار باید بیشتر از صفر باشد')
+  .max(MAX_QTY_MILLI, 'مقدار بیش از حد مجاز است (حداکثر یک میلیون)');
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاریخ نامعتبر است');
 export const requiredText = (label: string) =>
   z

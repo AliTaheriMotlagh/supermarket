@@ -19,7 +19,7 @@ import type { PartiesModule } from '#parties/index.ts';
 import type { Actor } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
 import { ensure, notFound } from '#platform/errors.ts';
-import { priceDocument } from '#pricing/index.ts';
+import { documentProblem, type PriceDocInput, priceDocument } from '#pricing/index.ts';
 import type { SettingsModule } from '#settings/index.ts';
 
 type Deps = {
@@ -55,7 +55,7 @@ export function createPurchasing({ db, settings, accounting, catalog, inventory,
             vatRateBp: l.vatRateBp ?? (product.vatExempt ? 0 : s.tax.vatRateBp),
           };
         });
-        const priced = priceDocument({
+        const doc: PriceDocInput = {
           lines: lines.map((l) => ({
             unitPrice: l.unitCost,
             qtyMilli: l.qty,
@@ -64,7 +64,10 @@ export function createPurchasing({ db, settings, accounting, catalog, inventory,
           })),
           vatInclusive: false,
           invoiceDiscount: p.invoiceDiscount,
-        });
+        };
+        const problem = documentProblem(doc);
+        ensure(!problem, problem ?? '');
+        const priced = priceDocument(doc);
         const date = p.date ?? todayIso();
         const number = await nextNumber(tx, `purchases:${p.kind}`);
         const [row] = await tx

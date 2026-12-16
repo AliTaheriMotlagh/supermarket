@@ -27,7 +27,7 @@ import {
   Select,
   TextInput,
 } from '#ui/index.ts';
-import { costOf, type DocLine, LinesEditor, TotalsBox } from '../components/lines-editor.tsx';
+import { costOf, type DocLine, LinesEditor, linesProblem, TotalsBox } from '../components/lines-editor.tsx';
 import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
 import { PartyPicker, WarehouseSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
@@ -220,6 +220,7 @@ function PurchaseForm() {
   };
   const supplierOption =
     supplier ?? (original ? { id: original.supplierId, label: original.supplierName } : null);
+  const problem = linesProblem(lines, config, invoiceDiscount ?? 0);
   const save = useAction(
     () =>
       api.post<{ id: number }>('/purchases', {
@@ -290,8 +291,15 @@ function PurchaseForm() {
         <LinesEditor lines={lines} onChange={setLines} config={config} errors={errors} />
         <div className="flex flex-col-reverse items-start justify-between gap-4 md:flex-row">
           <div className="w-full max-w-xs">
-            <Field label="تخفیف کل فاکتور">
-              {(id) => <MoneyInput id={id} value={invoiceDiscount} onChange={setInvoiceDiscount} />}
+            <Field label="تخفیف کل فاکتور" error={problem ?? undefined}>
+              {(id) => (
+                <MoneyInput
+                  id={id}
+                  value={invoiceDiscount}
+                  invalid={!!problem}
+                  onChange={setInvoiceDiscount}
+                />
+              )}
             </Field>
           </div>
           <Card className="w-full max-w-sm">
@@ -305,7 +313,7 @@ function PurchaseForm() {
               className="mt-4 w-full"
               size="lg"
               loading={save.isPending}
-              disabled={!lines.length}
+              disabled={!!problem || !lines.length}
               onClick={() => save.mutate(undefined)}
             >
               {returnOf ? 'ثبت برگشت از خرید' : 'ثبت خرید'}

@@ -24,9 +24,21 @@ export const SettingsSchema = z.object({
   pos: z
     .object({
       /** Cash rounding of receipt totals, in Rial (1000 Rial = 100 Toman). */
-      roundingStep: z.number().int().min(1).default(1_000),
+      roundingStep: z
+        .number()
+        .int()
+        .min(1, 'پایه گرد کردن را وارد کنید')
+        .max(100_000, 'پایه گرد کردن حداکثر ۱۰,۰۰۰ تومان است')
+        .default(1_000),
       roundingMode: z.enum(['none', 'down', 'up', 'nearest']).default('down'),
       allowNegativeStock: z.boolean().default(true),
+      /** Most a register receipt may be discounted (line and invoice discounts together), basis points of its amount; 10000 = no cap. */
+      maxDiscountBp: z
+        .number()
+        .int()
+        .min(0, 'سقف تخفیف نمی‌تواند منفی باشد')
+        .max(10_000, 'سقف تخفیف حداکثر ۱۰۰٪ است')
+        .default(10_000),
       printReceipt: z.boolean().default(true),
       receiptWidthMm: z.union([z.literal(58), z.literal(80)]).default(80),
     })

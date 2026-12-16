@@ -30,9 +30,16 @@ import type { PosItem } from '#contracts/catalog.ts';
 import type { CardPayment, Register, SaleDetail, ShiftSummary } from '#contracts/sales.ts';
 import { DEFAULT_SETTINGS } from '#contracts/settings.ts';
 import { formatJalaliDateTime } from '#iran/jalali.ts';
-import { formatMoney } from '#iran/money.ts';
+import { formatMoney, lineAmount, percentOf } from '#iran/money.ts';
 import { toEnDigits } from '#iran/text.ts';
-import { indexCatalog, priceCart, resolveScan, soldUnit } from '#pricing/cart.ts';
+import {
+  type CartOptions,
+  cartProblem,
+  indexCatalog,
+  priceCart,
+  resolveScan,
+  soldUnit,
+} from '#pricing/cart.ts';
 import {
   Amount,
   Badge,
@@ -296,14 +303,27 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   const index = useMemo(() => indexCatalog(catalog?.items ?? []), [catalog]);
   const itemOf = useCallback((id: number) => index.byId.get(id)!, [index]);
   const lines = useMemo(() => cart.lines.filter((l) => index.byId.has(l.productId)), [cart.lines, index]);
-  const { roundingStep, roundingMode } = settings.pos;
-  const priced = useMemo(
-    () =>
-      priceCart(lines, itemOf, {
-        invoiceDiscount: cart.invoiceDiscount,
-        rounding: { step: roundingStep, mode: roundingMode },
-      }),
-    [lines, itemOf, cart.invoiceDiscount, roundingStep, roundingMode],
+  const { roundingStep, roundingMode, maxDiscountBp } = settings.pos;
+  const cartOptions = useMemo(
+    (): CartOptions => ({
+      invoiceDiscount: cart.invoiceDiscount,
+      rounding: { step: roundingStep, mode: roundingMode },
+      maxDiscountBp,
+    }),
+    [cart.invoiceDiscount, roundingStep, roundingMode, maxDiscountBp],
+  );
+  const priced = useMemo(() => priceCart(lines, itemOf, cartOptions), [lines, itemOf, cartOptions]);
+  // What the server would refuse (a discount over the amount or over the store's cap): shown, and no payment.
+  const problem = useMemo(() => cartProblem(lines, itemOf, cartOptions), [lines, itemOf, cartOptions]);
+  /** The problem the cart would have with one line changed, or with another invoice discount. */
+  const problemWith = useCallback(
+    (change: { key?: string; patch?: Partial<PosLine>; invoiceDiscount?: number }) =>
+      cartProblem(
+        lines.map((l) => (l.key === change.key ? { ...l, ...change.patch } : l)),
+        itemOf,
+        { ...cartOptions, invoiceDiscount: change.invoiceDiscount ?? cartOptions.invoiceDiscount },
+      ),
+    [lines, itemOf, cartOptions],
   );
   const results = useMemo(
     () =>
@@ -403,7 +423,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
         F7: () => can('pos.discount') && cart.lines.length && setModal('discount'),
         F8: () => void hold(),
         F9: () => setModal('held'),
-        F10: () => cart.lines.length && setModal('pay'),
+        F10: () => cart.lines.length && !problem && setModal('pay'),
       };
       const fn = keys[e.key];
       if (fn) {
@@ -632,10 +652,15 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
                 سود شما از این خرید: <Amount rial={priced.savings} label />
               </p>
             )}
+            {problem && (
+              <p role="alert" className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">
+                {problem}
+              </p>
+            )}
             <Button
               className="mt-3 w-full"
               size="lg"
-              disabled={!lines.length}
+              disabled={!lines.length || !!problem}
               icon={<Wallet className="size-5" />}
               onClick={() => setModal('pay')}
             >
@@ -754,6 +779,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
           line={selected}
           item={itemOf(selected.productId)}
           onClose={closeModal}
+          problemWith={(patch) => problemWith({ key: selected.key, patch })}
           onSave={(patch) => setCart((c) => updateLine(c, selected.key, patch))}
           onRemove={() => setCart((c) => removeLine(c, selected.key))}
         />
@@ -770,8 +796,9 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
       )}
       {modal === 'discount' && (
         <InvoiceDiscountDialog
-          gross={priced.gross}
+          net={priced.gross - (priced.discount - cart.invoiceDiscount)}
           value={cart.invoiceDiscount}
+          problemWith={(invoiceDiscount) => problemWith({ invoiceDiscount })}
           onClose={closeModal}
           onSave={(invoiceDiscount) => setCart((c) => ({ ...c, invoiceDiscount }))}
         />
@@ -1221,12 +1248,14 @@ function LineDialog({
   line,
   item,
   onClose,
+  problemWith,
   onSave,
   onRemove,
 }: {
   line: PosLine;
   item: PosItem;
   onClose: () => void;
+  problemWith: (patch: Partial<PosLine>) => string | null;
   onSave: (patch: Partial<PosLine>) => void;
   onRemove: () => void;
 }) {
@@ -1237,10 +1266,14 @@ function LineDialog({
   const [discount, setDiscount] = useState<number | null>(line.discount ?? null);
   const unit = soldUnit(item, unitId);
   const decimal = unit.unitId === item.unitId && item.decimal;
-  const problem = qty === null ? 'مقدار را وارد کنید' : qtyProblem(item, unitId, qty);
+  const qtyError = qty === null ? 'مقدار را وارد کنید' : qtyProblem(item, unitId, qty);
+  const patch = { unitId, qty: qty ?? 0, unitPrice: price ?? undefined, discount: discount || undefined };
+  const lineTotal = lineAmount(price ?? unit.price, qty ?? 0);
+  const discountError = qtyError ? null : problemWith(patch);
+  const problem = qtyError ?? discountError;
   const save = () => {
     if (problem) return;
-    onSave({ unitId, qty: qty!, unitPrice: price ?? undefined, discount: discount ?? undefined });
+    onSave(patch);
     onClose();
   };
   return (
@@ -1294,7 +1327,7 @@ function LineDialog({
             )}
           </Field>
         )}
-        <Field label={`مقدار (${unit.name})`} error={problem ?? undefined}>
+        <Field label={`مقدار (${unit.name})`} error={qtyError ?? undefined}>
           {(id) => <QtyInput id={id} data-autofocus decimal={decimal} value={qty} onChange={setQty} />}
         </Field>
         {can('pos.price') && (
@@ -1303,10 +1336,14 @@ function LineDialog({
           </Field>
         )}
         {can('pos.discount') && (
-          <Field label="تخفیف ردیف">
-            {(id) => <MoneyInput id={id} value={discount} onChange={setDiscount} />}
-          </Field>
+          <div className="sm:col-span-2">
+            <DiscountFields base={lineTotal} value={discount} onChange={setDiscount} error={discountError} />
+          </div>
         )}
+        <p className="flex items-center justify-between rounded-lg bg-surface-2 px-3 py-2 text-sm sm:col-span-2">
+          <span className="text-ink-2">مبلغ ردیف</span>
+          <Amount rial={Math.max(0, lineTotal - (discount ?? 0))} label />
+        </p>
         <button type="submit" hidden />
       </form>
     </Dialog>
@@ -1360,20 +1397,24 @@ function CustomerDialog({
 }
 
 function InvoiceDiscountDialog({
-  gross,
+  net,
   value,
+  problemWith,
   onClose,
   onSave,
 }: {
-  gross: number;
+  /** What the invoice discount applies to: the cart after line discounts. */
+  net: number;
   value: number;
+  problemWith: (invoiceDiscount: number) => string | null;
   onClose: () => void;
   onSave: (v: number) => void;
 }) {
   const [amount, setAmount] = useState<number | null>(value || null);
-  const [percent, setPercent] = useState<number | null>(null);
+  const problem = problemWith(amount ?? 0);
   const save = () => {
-    onSave(Math.min(amount ?? 0, gross));
+    if (problem) return;
+    onSave(amount ?? 0);
     onClose();
   };
   return (
@@ -1382,7 +1423,25 @@ function InvoiceDiscountDialog({
       onClose={onClose}
       size="sm"
       title="تخفیف فاکتور"
-      footer={<Button onClick={save}>اعمال</Button>}
+      footer={
+        <>
+          {value > 0 && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                onSave(0);
+                onClose();
+              }}
+            >
+              حذف تخفیف
+            </Button>
+          )}
+          <span className="grow" />
+          <Button disabled={!!problem} onClick={save}>
+            اعمال
+          </Button>
+        </>
+      }
     >
       <form
         className="flex flex-col gap-4"
@@ -1391,24 +1450,68 @@ function InvoiceDiscountDialog({
           save();
         }}
       >
-        <Field label="درصد">
-          {(id) => (
-            <PercentInput
-              id={id}
-              value={percent}
-              onChange={(bp) => {
-                setPercent(bp);
-                setAmount(bp ? Math.round((gross * bp) / 10_000 / 10) * 10 : null);
-              }}
-            />
-          )}
-        </Field>
-        <Field label="مبلغ تخفیف">
-          {(id) => <MoneyInput id={id} autoFocus value={amount} onChange={setAmount} />}
-        </Field>
+        <DiscountFields base={net} value={amount} onChange={setAmount} error={problem} autoFocus />
+        <p className="flex items-center justify-between rounded-lg bg-surface-2 px-3 py-2 text-sm">
+          <span className="text-ink-2">مبلغ پس از تخفیف</span>
+          <Amount rial={Math.max(0, net - (amount ?? 0))} label />
+        </p>
         <button type="submit" hidden />
       </form>
     </Dialog>
+  );
+}
+
+/**
+ * A discount typed either as an amount or as a percent of `base`; the other box follows. The percent
+ * is rounded to whole Toman. `error` is shown under both.
+ */
+function DiscountFields({
+  base,
+  value,
+  onChange,
+  error,
+  autoFocus,
+}: {
+  base: number;
+  value: number | null;
+  onChange: (rial: number | null) => void;
+  error?: string | null;
+  autoFocus?: boolean;
+}) {
+  // The percent the user typed, kept while they type it; otherwise it follows the amount.
+  const [typed, setTyped] = useState<number | null | undefined>(undefined);
+  const percent =
+    typed !== undefined ? typed : value && base > 0 ? Math.round((value * 10_000) / base) : null;
+  return (
+    <div className="grid grid-cols-[1fr_7rem] gap-3">
+      <Field label="مبلغ تخفیف" error={error ?? undefined}>
+        {(id) => (
+          <MoneyInput
+            id={id}
+            autoFocus={autoFocus}
+            value={value}
+            invalid={!!error}
+            onChange={(v) => {
+              setTyped(undefined);
+              onChange(v);
+            }}
+          />
+        )}
+      </Field>
+      <Field label="درصد">
+        {(id) => (
+          <PercentInput
+            id={id}
+            value={percent}
+            invalid={!!error}
+            onChange={(bp) => {
+              setTyped(bp);
+              onChange(bp ? Math.round(percentOf(base, bp) / 10) * 10 : null);
+            }}
+          />
+        )}
+      </Field>
+    </div>
   );
 }
 

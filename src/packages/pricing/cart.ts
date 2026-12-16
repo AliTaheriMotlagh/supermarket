@@ -6,7 +6,7 @@
 import { normalizeBarcode, parseScaleBarcode, type ScaleFormat } from '#barcode/index.ts';
 import type { PosItem } from '#contracts/catalog.ts';
 import { lineAmount, type Rial, type RoundingMode } from '#iran/money.ts';
-import { type PricedDoc, priceDocument } from './index.ts';
+import { documentProblem, type PriceDocInput, type PricedDoc, priceDocument } from './index.ts';
 
 export type CartLine = {
   productId: number;
@@ -30,12 +30,36 @@ export function soldUnit(item: PosItem, unitId: number | null): SoldUnit {
   return unit;
 }
 
+export type CartOptions = {
+  invoiceDiscount?: Rial;
+  rounding: { step: Rial; mode: RoundingMode };
+  /** The store's register discount cap, basis points of the gross (settings.pos.maxDiscountBp). */
+  maxDiscountBp?: number;
+};
+
 export function priceCart(
   lines: readonly CartLine[],
   itemOf: (productId: number) => PosItem,
-  opts: { invoiceDiscount?: Rial; rounding: { step: Rial; mode: RoundingMode } },
+  opts: CartOptions,
 ): PricedDoc {
-  return priceDocument({
+  return priceDocument(cartDocument(lines, itemOf, opts));
+}
+
+/** Why the server would refuse this cart's discounts (the same message), or null. */
+export function cartProblem(
+  lines: readonly CartLine[],
+  itemOf: (productId: number) => PosItem,
+  opts: CartOptions,
+): string | null {
+  return documentProblem(cartDocument(lines, itemOf, opts), { maxBp: opts.maxDiscountBp });
+}
+
+function cartDocument(
+  lines: readonly CartLine[],
+  itemOf: (productId: number) => PosItem,
+  opts: CartOptions,
+): PriceDocInput {
+  return {
     lines: lines.map((l) => {
       const item = itemOf(l.productId);
       const unit = soldUnit(item, l.unitId);
@@ -50,7 +74,7 @@ export function priceCart(
     vatInclusive: true,
     invoiceDiscount: opts.invoiceDiscount,
     rounding: opts.rounding,
-  });
+  };
 }
 
 /** Lookup tables over the POS catalog: barcode, product code and scale (PLU) code. */

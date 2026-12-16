@@ -3,7 +3,13 @@
 import { type DocProduct, unitFactor } from '#catalog/index.ts';
 import { lineAmount, mulDiv } from '#iran/money.ts';
 import { ensure } from '#platform/errors.ts';
-import { type PricedDoc, type PricedLine, priceDocument } from '#pricing/index.ts';
+import {
+  documentProblem,
+  type PriceDocInput,
+  type PricedDoc,
+  type PricedLine,
+  priceDocument,
+} from '#pricing/index.ts';
 
 export type LineRequest = {
   productId: number;
@@ -63,9 +69,11 @@ export function price(
     vatInclusive: boolean;
     invoiceDiscount?: number;
     rounding?: { step: number; mode: 'none' | 'down' | 'up' | 'nearest' };
+    /** The register's discount cap, basis points of the gross. */
+    maxDiscountBp?: number;
   },
 ): PricedDoc {
-  return priceDocument({
+  const doc: PriceDocInput = {
     lines: lines.map((l) => ({
       unitPrice: l.unitPrice,
       qtyMilli: l.qty,
@@ -76,7 +84,10 @@ export function price(
     vatInclusive: opts.vatInclusive,
     invoiceDiscount: opts.invoiceDiscount,
     rounding: opts.rounding,
-  });
+  };
+  const problem = documentProblem(doc, { maxBp: opts.maxDiscountBp });
+  ensure(!problem, problem ?? '');
+  return priceDocument(doc);
 }
 
 /**

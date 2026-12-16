@@ -52,14 +52,20 @@ export function mulDiv(a: number, b: number, c: number): number {
   return Number(negative ? -q : q);
 }
 
+/** a × b ÷ c rounded half away from zero: plain arithmetic while a × b is exact, BigInt past 2^53. */
+function scaled(a: number, b: number, c: number): number {
+  const product = a * b;
+  return Number.isSafeInteger(product) ? divRound(product, c) : mulDiv(a, b, c);
+}
+
 /** Unit price × quantity in thousandths of a unit, rounded to the Rial. */
 export function lineAmount(unitPrice: Rial, qtyMilli: number): Rial {
-  return divRound(unitPrice * qtyMilli, 1000);
+  return scaled(unitPrice, qtyMilli, 1000);
 }
 
 /** `basisPoints` of an amount: 1000 bp = 10%. */
 export function percentOf(amount: Rial, basisPoints: number): Rial {
-  return divRound(amount * basisPoints, 10_000);
+  return scaled(amount, basisPoints, 10_000);
 }
 
 /** Rounds an amount to a multiple of `step` (e.g. 1,000 Rial = 100 Toman). */

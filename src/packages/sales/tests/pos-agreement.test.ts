@@ -1,11 +1,13 @@
 // The register prices the cart itself (instant totals, works while the server restarts); the server
 // prices it again when the receipt arrives. A payment equal to the register's total must always be
-// accepted: for any cart, both must agree to the Rial.
+// accepted: for any cart, both must agree to the Rial. A cart whose discounts the register already
+// knows to be impossible is refused by the server with the very message the register showed.
 
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { gtinCheckDigit } from '#barcode/index.ts';
-import { indexCatalog, priceCart, resolveScan } from '#pricing/cart.ts';
+import { toErrorResponse } from '#platform/errors.ts';
+import { cartProblem, indexCatalog, priceCart, resolveScan } from '#pricing/cart.ts';
 import { createTestSystem, type TestSystem } from '#system/testing.ts';
 
 let s: TestSystem;
@@ -78,17 +80,31 @@ async function agreeOnRandomCarts(runs: number) {
       fc.array(line, { minLength: 1, maxLength: 6 }),
       fc.option(fc.integer({ min: 0, max: 300_000 })),
       async (lines, invoiceDiscount) => {
-        const local = priceCart(lines, (id) => byId.get(id)!, {
+        const opts = {
           invoiceDiscount: invoiceDiscount ?? undefined,
           rounding: { step: settings.pos.roundingStep, mode: settings.pos.roundingMode },
-        });
-        const sale = await s.sales.posSale(s.admin, {
+          maxDiscountBp: settings.pos.maxDiscountBp,
+        };
+        const itemOf = (id: number) => byId.get(id)!;
+        const problem = cartProblem(lines, itemOf, opts);
+        const local = priceCart(lines, itemOf, opts);
+        const ring = s.sales.posSale(s.admin, {
           clientUuid: `agreement-${++uuid}`,
           shiftId,
           lines,
           invoiceDiscount: invoiceDiscount ?? undefined,
           payments: local.total > 0 ? [{ method: 'cash', amount: local.total }] : [],
         });
+        if (problem) {
+          expect(
+            await ring.then(
+              () => null,
+              (e) => toErrorResponse(e).body.error.message,
+            ),
+          ).toBe(problem);
+          return;
+        }
+        const sale = await ring;
         expect({ total: sale.total, vat: sale.vat, discount: sale.discount, savings: sale.savings }).toEqual({
           total: local.total,
           vat: local.vat,
@@ -107,7 +123,12 @@ describe('register and server price every cart the same', () => {
   test('rounding to the nearest 1,000 Toman', async () => {
     await s.settings.update(s.admin, {
       ...(await s.settings.get()),
-      pos: { ...(await s.settings.get()).pos, roundingStep: 10_000, roundingMode: 'nearest' },
+      pos: {
+        ...(await s.settings.get()).pos,
+        roundingStep: 10_000,
+        roundingMode: 'nearest',
+        maxDiscountBp: 2_000,
+      },
     });
     await agreeOnRandomCarts(25);
   });

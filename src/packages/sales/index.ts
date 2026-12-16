@@ -426,6 +426,7 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
             vatInclusive: true,
             invoiceDiscount: p.invoiceDiscount,
             rounding: { step: s.pos.roundingStep, mode: s.pos.roundingMode },
+            maxDiscountBp: s.pos.maxDiscountBp,
           });
 
           const paid = p.payments.filter((x) => x.amount > 0);

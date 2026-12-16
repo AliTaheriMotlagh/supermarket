@@ -4,7 +4,7 @@
 import { Trash2 } from 'lucide-react';
 import type { Product, Unit } from '#contracts/catalog.ts';
 import { lineAmount } from '#iran/money.ts';
-import { priceDocument } from '#pricing/index.ts';
+import { documentProblem, type PriceDocInput, priceDocument } from '#pricing/index.ts';
 import { Amount, cx, IconButton, MoneyInput, QtyInput, Select } from '#ui/index.ts';
 import { useApi } from '../lib/hooks.ts';
 import { loadProduct, ProductPicker } from './pickers.tsx';
@@ -46,18 +46,28 @@ export const newLine = (p: Product, cfg: LinesConfig): DocLine => ({
   discount: null,
 });
 
+const linesDocument = (lines: DocLine[], cfg: LinesConfig, invoiceDiscount = 0): PriceDocInput => ({
+  lines: lines.map((l) => ({
+    unitPrice: l.price ?? 0,
+    qtyMilli: l.qty ?? 0,
+    discount: l.discount ?? 0,
+    vatRateBp: cfg.vatRateBp == null || l.product.vatExempt ? 0 : cfg.vatRateBp,
+  })),
+  vatInclusive: false,
+  invoiceDiscount,
+});
+
 export function linesTotals(lines: DocLine[], cfg: LinesConfig, invoiceDiscount = 0) {
-  return priceDocument({
-    lines: lines.map((l) => ({
-      unitPrice: l.price ?? 0,
-      qtyMilli: l.qty ?? 0,
-      discount: l.discount ?? 0,
-      vatRateBp: cfg.vatRateBp == null || l.product.vatExempt ? 0 : cfg.vatRateBp,
-    })),
-    vatInclusive: false,
-    invoiceDiscount,
-  });
+  return priceDocument(linesDocument(lines, cfg, invoiceDiscount));
 }
+
+/** What the server would refuse in these lines' discounts (the same message), or null. */
+export function linesProblem(lines: DocLine[], cfg: LinesConfig, invoiceDiscount = 0): string | null {
+  return documentProblem(linesDocument(lines, cfg, invoiceDiscount));
+}
+
+/** A line whose discount is more than its amount. */
+const discountTooBig = (l: DocLine) => (l.discount ?? 0) > lineAmount(l.price ?? 0, l.qty ?? 0);
 
 export function LinesEditor({
   lines,
@@ -161,9 +171,11 @@ export function LinesEditor({
                 <td className="px-3 py-2">
                   <MoneyInput
                     value={l.discount}
+                    invalid={discountTooBig(l)}
                     onChange={(d) => update(l.key, { discount: d })}
                     aria-label="تخفیف"
                   />
+                  {discountTooBig(l) && <p className="mt-1 text-xs text-bad-ink">بیشتر از مبلغ ردیف</p>}
                 </td>
               )}
               {price !== 'none' && (

@@ -10,12 +10,14 @@
 import {
   allocate,
   divRound,
+  formatMoney,
   lineAmount,
   percentOf,
   type Rial,
   type RoundingMode,
   roundTo,
 } from '#iran/money.ts';
+import { toFaDigits } from '#iran/text.ts';
 
 export type PriceLineInput = {
   /** Price of one sold unit, on the document's VAT basis. */
@@ -70,6 +72,40 @@ export type PricedDoc = {
 };
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), hi);
+/** 100,000 billion Toman: far beyond any store's document, and every sum below it is exact. */
+const MAX_DOCUMENT = 1_000_000_000_000_000;
+
+/**
+ * Why a document cannot be priced as asked, in Persian, or null when it can: a discount over the
+ * amount it applies to, discounts over `maxBp`, or a total too large to stay exact. `priceDocument`
+ * clamps discounts, so a screen calls this to say what is wrong and the server calls it to refuse,
+ * rather than either quietly recording a smaller discount.
+ * `maxBp` caps line and invoice discounts together as a share of the gross (the register's limit).
+ */
+export function documentProblem(input: PriceDocInput, opts: { maxBp?: number } = {}): string | null {
+  let gross = 0;
+  let given = 0;
+  for (const [i, l] of input.lines.entries()) {
+    const amount = lineAmount(l.unitPrice, l.qtyMilli);
+    const discount = l.discount ?? (l.discountBp ? percentOf(amount, l.discountBp) : 0);
+    if (discount > amount)
+      return `تخفیف ردیف ${toFaDigits(String(i + 1))} (${formatMoney(discount)}) از مبلغ آن (${formatMoney(amount)}) بیشتر است`;
+    gross += amount;
+    given += discount;
+  }
+  if (gross > MAX_DOCUMENT) return 'مبلغ این سند بیش از حد مجاز است؛ آن را در چند سند ثبت کنید';
+  const net = gross - given;
+  const invoice =
+    input.invoiceDiscount ?? (input.invoiceDiscountBp ? percentOf(net, input.invoiceDiscountBp) : 0);
+  if (invoice > net)
+    return `تخفیف فاکتور (${formatMoney(invoice)}) از جمع فاکتور (${formatMoney(net)}) بیشتر است`;
+  if (opts.maxBp !== undefined && opts.maxBp < 10_000) {
+    const cap = percentOf(gross, opts.maxBp);
+    if (given + invoice > cap)
+      return `تخفیف (${formatMoney(given + invoice)}) از سقف تخفیف صندوق، ${toFaDigits(String(opts.maxBp / 100))}٪ مبلغ (${formatMoney(cap)})، بیشتر است`;
+  }
+  return null;
+}
 
 export function priceDocument(input: PriceDocInput): PricedDoc {
   const first = input.lines.map((l) => {

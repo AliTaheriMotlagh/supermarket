@@ -207,7 +207,11 @@ function SettingsForm({ initial }: { initial: Settings }) {
         />
         <FormSection title="صندوق فروش">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Field label="گرد کردن مبلغ رسید" hint="مبلغ پایه گرد کردن (تومان)">
+            <Field
+              label="گرد کردن مبلغ رسید"
+              hint="مبلغ پایه گرد کردن (تومان)، حداکثر ۱۰,۰۰۰"
+              error={err('pos.roundingStep')}
+            >
               {(id) => (
                 <MoneyInput
                   id={id}
@@ -230,6 +234,19 @@ function SettingsForm({ initial }: { initial: Settings }) {
                   <option value="nearest">نزدیک‌ترین</option>
                   <option value="up">به بالا</option>
                 </Select>
+              )}
+            </Field>
+            <Field
+              label="سقف تخفیف صندوق (٪)"
+              hint="تخفیف ردیف‌ها و فاکتور روی هم؛ ۱۰۰ یعنی بدون سقف"
+              error={err('pos.maxDiscountBp')}
+            >
+              {(id) => (
+                <PercentInput
+                  id={id}
+                  value={v.pos.maxDiscountBp}
+                  onChange={(bp) => set('pos', { maxDiscountBp: bp ?? 10_000 })}
+                />
               )}
             </Field>
             <Field label="عرض کاغذ رسید">

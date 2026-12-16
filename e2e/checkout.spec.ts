@@ -159,3 +159,35 @@ test('a lettered barcode scanned with the Persian keyboard layout on finds its p
   await expect(page.getByText(/پیدا نشد/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('the invoice discount dialog keeps amount and percent in step and refuses more than the receipt', async ({
+  page,
+}) => {
+  const errors = watchErrors(page);
+  await login(page, 'manager');
+  await page.goto('/pos');
+  await page.getByRole('button', { name: 'شروع فروش' }).click();
+  const scan = page.getByLabel('بارکد یا نام کالا');
+  await expect(page.getByText(/کالا$/).first()).toBeVisible();
+  await scan.fill('2*شیر کم');
+  await scan.press('Enter');
+  await expect(page.getByText('مبلغ قابل پرداخت').locator('..')).toContainText('۱۰۴,۰۰۰');
+
+  await page.keyboard.press('F7');
+  const dialog = page.getByRole('dialog', { name: 'تخفیف فاکتور' });
+  const amount = dialog.getByLabel('مبلغ تخفیف');
+  const percent = dialog.getByLabel('درصد');
+  await percent.fill('10');
+  await expect(amount).toHaveValue('۱۰,۴۰۰');
+  await expect(dialog).toContainText('۹۳,۶۰۰');
+
+  await amount.fill('200000');
+  await expect(dialog.getByText(/از جمع فاکتور .* بیشتر است/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'اعمال' })).toBeDisabled();
+
+  await amount.fill('5200');
+  await expect(percent).toHaveValue('۵');
+  await dialog.getByRole('button', { name: 'اعمال' }).click();
+  await expect(page.getByText('مبلغ قابل پرداخت').locator('..')).toContainText('۹۸,۸۰۰');
+  expect(errors).toEqual([]);
+});

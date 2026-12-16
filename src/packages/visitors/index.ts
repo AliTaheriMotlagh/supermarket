@@ -22,7 +22,8 @@ import {
 import { type Db, nextNumber, numberOrWords, rows } from '#db/client.ts';
 import { commissionRuns, salesOrderLines, salesOrders } from '#db/schema.ts';
 import { isoToJalali, jalaliMonthBounds, todayIso } from '#iran/jalali.ts';
-import { lineAmount, percentOf } from '#iran/money.ts';
+import { formatMoney, lineAmount, percentOf } from '#iran/money.ts';
+import { toFaDigits } from '#iran/text.ts';
 import type { PartiesModule } from '#parties/index.ts';
 import { type Actor, can, requirePermission } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
@@ -109,7 +110,11 @@ export function createVisitors({ db, accounting, catalog, parties, sales }: Deps
           const factor = unitFactor(p, unitId, l.qty);
           const unitPrice = unitId === p.unitId ? p.wholesalePrice : lineAmount(p.wholesalePrice, factor);
           const gross = lineAmount(unitPrice, l.qty);
-          const discount = Math.min(l.discount ?? 0, gross);
+          const discount = l.discount ?? 0;
+          ensure(
+            discount <= gross,
+            `تخفیف ردیف ${toFaDigits(String(i + 1))} (${formatMoney(discount)}) از مبلغ آن (${formatMoney(gross)}) بیشتر است`,
+          );
           return {
             lineNo: i + 1,
             productId: p.id,

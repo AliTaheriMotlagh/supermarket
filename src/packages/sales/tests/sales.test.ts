@@ -292,3 +292,65 @@ describe('books after a day of trading', () => {
     expect(await balance('10401')).toBe((await s.inventory.stock({ pageSize: 500 })).totalValue);
   });
 });
+
+describe('POS discounts', () => {
+  // The administrator rings these up on a register shift of their own.
+  let adminShift: number;
+  const sellAsAdmin = (
+    lines: { productId: number; qty: number; discount?: number }[],
+    payments: { method: 'cash'; amount: number }[],
+    extra: Record<string, unknown> = {},
+  ) => s.sales.posSale(s.admin, { clientUuid: nextUuid(), shiftId: adminShift, lines, payments, ...extra });
+  beforeAll(async () => {
+    const other = await s.sales.createRegister(s.admin, {
+      name: 'صندوق آزمون تخفیف',
+      warehouseId: register.warehouseId,
+      cashBoxId: register.cashBoxId,
+    });
+    adminShift = (await s.sales.openShift(s.admin, { registerId: other.id })).id;
+  });
+  afterAll(() => s.sales.closeShift(s.admin, adminShift, { countedCash: 450_000 }));
+
+  it('refuses a discount larger than the line or the receipt instead of shrinking it', async () => {
+    expect(
+      await failure(
+        sellAsAdmin(
+          [{ productId: milk, qty: 1_000, discount: 600_000 }],
+          [{ method: 'cash', amount: 0 }],
+          {},
+        ),
+      ),
+    ).toBe('تخفیف ردیف ۱ (۶۰,۰۰۰ تومان) از مبلغ آن (۵۰,۰۰۰ تومان) بیشتر است');
+    expect(
+      await failure(
+        sellAsAdmin([{ productId: milk, qty: 1_000 }], [{ method: 'cash', amount: 0 }], {
+          invoiceDiscount: 510_000,
+        }),
+      ),
+    ).toMatch(/تخفیف فاکتور .* از جمع فاکتور .* بیشتر است/);
+  });
+
+  it('holds receipts to the store discount cap', async () => {
+    const settings = await s.settings.get();
+    await s.settings.update(s.admin, { ...settings, pos: { ...settings.pos, maxDiscountBp: 1_000 } });
+    try {
+      expect(
+        await failure(
+          sellAsAdmin(
+            [{ productId: milk, qty: 1_000, discount: 60_000 }],
+            [{ method: 'cash', amount: 440_000 }],
+            {},
+          ),
+        ),
+      ).toMatch(/سقف تخفیف صندوق/);
+      const ok = await sellAsAdmin(
+        [{ productId: milk, qty: 1_000, discount: 50_000 }],
+        [{ method: 'cash', amount: 450_000 }],
+        {},
+      );
+      expect(ok.discount).toBe(50_000);
+    } finally {
+      await s.settings.update(s.admin, settings);
+    }
+  });
+});

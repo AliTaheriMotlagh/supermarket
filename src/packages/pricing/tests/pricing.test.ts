@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { type PriceLineInput, priceDocument, settleTender } from '../index.ts';
+import { documentProblem, type PriceLineInput, priceDocument, settleTender } from '../index.ts';
 
 const VAT = 1_000; // 10%
 
@@ -155,4 +155,60 @@ describe('tender', () => {
       remaining: 100_000,
     });
   });
+});
+
+describe('discount problems', () => {
+  const lines: PriceLineInput[] = [
+    { unitPrice: 100_000, qtyMilli: 2_000, vatRateBp: VAT },
+    { unitPrice: 50_000, qtyMilli: 1_000, vatRateBp: 0 },
+  ];
+
+  test('discounts within the amounts are fine', () => {
+    expect(documentProblem({ lines, vatInclusive: true, invoiceDiscount: 250_000 })).toBeNull();
+    expect(
+      documentProblem({ lines: [{ ...lines[0]!, discount: 200_000 }, lines[1]!], vatInclusive: true }),
+    ).toBeNull();
+  });
+
+  test('a line discount above the line amount names the row', () => {
+    expect(
+      documentProblem({ lines: [lines[0]!, { ...lines[1]!, discount: 50_010 }], vatInclusive: true }),
+    ).toBe('تخفیف ردیف ۲ (۵,۰۰۱ تومان) از مبلغ آن (۵,۰۰۰ تومان) بیشتر است');
+  });
+
+  test('an invoice discount above what is left after line discounts', () => {
+    expect(
+      documentProblem({
+        lines: [{ ...lines[0]!, discount: 100_000 }, lines[1]!],
+        vatInclusive: true,
+        invoiceDiscount: 150_010,
+      }),
+    ).toBe('تخفیف فاکتور (۱۵,۰۰۱ تومان) از جمع فاکتور (۱۵,۰۰۰ تومان) بیشتر است');
+  });
+
+  test('the store cap counts line and invoice discounts together, as a share of the gross', () => {
+    const doc = { lines: [{ ...lines[0]!, discount: 20_000 }, lines[1]!], vatInclusive: true };
+    expect(documentProblem({ ...doc, invoiceDiscount: 5_000 }, { maxBp: 1_000 })).toBeNull();
+    expect(documentProblem({ ...doc, invoiceDiscount: 5_010 }, { maxBp: 1_000 })).toBe(
+      'تخفیف (۲,۵۰۱ تومان) از سقف تخفیف صندوق، ۱۰٪ مبلغ (۲,۵۰۰ تومان)، بیشتر است',
+    );
+  });
+
+  test('a price × quantity past 2^53 is still exact to the Rial', () => {
+    const doc = priceDocument({
+      vatInclusive: false,
+      lines: [{ unitPrice: 3_989_516_083, qtyMilli: 5_133_753, vatRateBp: 0 }],
+    });
+    // 3,989,516,083 × 5,133.753 = 20,481,190,159,649.4 Rial; floating point gives …650.
+    expect(doc.total).toBe(20_481_190_159_649);
+  });
+});
+
+test('a document too large to stay exact is refused', () => {
+  expect(
+    documentProblem({
+      vatInclusive: false,
+      lines: [{ unitPrice: 100_000_000_000_000, qtyMilli: 1_000_000_000, vatRateBp: 0 }],
+    }),
+  ).toMatch(/بیش از حد مجاز/);
 });

@@ -33,7 +33,29 @@ npm run desktop:build          # on a Mac: Supermarket.app and a .dmg; on Window
 npm run desktop:dev            # the app against the current code
 ```
 
-Building needs Rust (rustup) and, on Windows, the WebView2 runtime and Visual Studio Build Tools. The workflow `.github/workflows/desktop.yml` builds the Windows and both macOS installers on GitHub. The installers are not code-signed: on macOS open the app the first time with right-click → Open; on Windows choose "More info → Run anyway" if SmartScreen warns.
+Building needs Rust (rustup) and, on Windows, the WebView2 runtime and Visual Studio Build Tools. A local `tauri build` also needs the update-signing key (below) in `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, because it produces the signed update bundles.
+
+The installers have no Apple or Microsoft code signature (the Mac app is ad-hoc signed, without the hardened runtime, which Node's JIT would need entitlements for). So the first start warns once: on Windows, SmartScreen's "More info → Run anyway"; on macOS, "Done", then **System Settings → Privacy & Security → Open Anyway**. The download site shows these steps to users.
+
+Updates: the app checks `https://supermarket.remixt.app/updates/latest.json` 20 seconds after start and every six hours, and asks before installing. It installs only a bundle signed by the update key (public key in `tauri.conf.json`); on the store server it stops the server cleanly first. The data folder is untouched.
+
+## Releases and the download site
+
+The download and user-guide site, **https://supermarket.remixt.app**, is a Cloudflare Worker (`site/`): the pages are static assets built by `npm run site:build` (the guide page is rendered from `docs/user-guide.fa.md`, so edit the guide there), and the installers are in the R2 bucket `supermarket-downloads`. `/download/windows`, `/download/mac-arm` and `/download/mac-intel` redirect to the current installer, and `/files/…` supports resumed downloads.
+
+To release a version:
+
+1. Raise `version` in `package.json` (the desktop app takes its version from there) and add a `## <version>` section to `CHANGELOG.md`.
+2. Commit, then `git tag v<version> && git push origin main v<version>`.
+
+`.github/workflows/release.yml` then builds the Windows installer and both macOS installers with their signed update bundles, uploads them with `scripts/release-publish.ts` (files first, then `release.json` for the site and `updates/latest.json` for the apps), deploys the site, and keeps a GitHub release as an archive. Installed apps offer the update within six hours. `.github/workflows/site.yml` redeploys the site when the site or the guide changes on `main`; `ci.yml` runs `npm run check`, the e2e tests and a Windows and macOS compile of the desktop app on every push.
+
+GitHub secrets the workflows use:
+
+- `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the update-signing key. **Keep a backup** (the maintainer's copy is `~/.tauri/supermarket-updater.key` and `.password`): if it is lost, installed apps can no longer be updated and must be reinstalled by hand with a build that has a new public key.
+- `CLOUDFLARE_API_TOKEN`: a Cloudflare API token from the "Edit Cloudflare Workers" template, for the account and the `remixt.app` zone.
+
+Locally: `npm run site:dev` serves the site with wrangler's local storage (`node scripts/release-publish.ts <folder> --local` puts a release there), `npm run site:deploy` deploys it, and `npm run site:shots` retakes the screenshots of the demo store the site and the guide use.
 
 ## Configuration
 

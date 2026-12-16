@@ -1,0 +1,20 @@
+// The download and user-guide site. Deploy: `npm run site:deploy` (GitHub Actions does it on release
+// and when the site or the guide changes). Installers: the R2 bucket, see site/worker.ts.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "supermarket-site",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "account_id": "1c36090945aa92ebdf4a0c839f53f6b9",
+  "routes": [{ "pattern": "supermarket.remixt.app", "custom_domain": true }],
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/release.json", "/updates/*", "/download/*", "/files/*"]
+  },
+  "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "supermarket-downloads" }],
+  "observability": { "enabled": true }
+}

@@ -32,7 +32,12 @@
     "check": "npm run typecheck && npm run lint && npm run lint:boundaries && npm test",
     "desktop:prepare": "node scripts/desktop-prepare.ts",
     "desktop:dev": "node scripts/desktop-prepare.ts && tauri dev",
-    "desktop:build": "node scripts/desktop-prepare.ts && tauri build"
+    "desktop:build": "node scripts/desktop-prepare.ts && tauri build",
+    "site:build": "node scripts/site-build.ts",
+    "site:dev": "node scripts/site-build.ts && cd site && npx --yes wrangler@4 dev",
+    "site:deploy": "node scripts/site-build.ts && cd site && npx --yes wrangler@4 deploy",
+    "site:shots": "playwright test -c site/shots/screenshots.config.ts",
+    "release:publish": "node scripts/release-publish.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",

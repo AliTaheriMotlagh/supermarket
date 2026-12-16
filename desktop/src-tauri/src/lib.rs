@@ -5,9 +5,10 @@
 //!   it. Registers and other PCs on the network connect to it.
 //! - **client**: a register or back-office PC. The app opens the store server's address.
 //!
-//! The window only ever shows the setup page or the store server's own pages. Printing goes through
-//! the webview: on Windows, WebView2 runs with `--kiosk-printing`, so receipts go straight to the
-//! default printer; on macOS the print dialog opens.
+//! The window only ever shows the setup page or the store server's own pages. Receipts and shift
+//! reports print without a dialog on Windows (WebView2 `PrintAsync` to the default printer); other
+//! documents, and everything on macOS, open the print dialog. New versions are offered at start-up
+//! and installed after the user agrees (signed updates from the store's download site).
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -15,15 +16,15 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_updater::UpdaterExt;
 
-/// WebView2 switches (Windows): Tauri's defaults plus silent printing to the default printer.
-const BROWSER_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --kiosk-printing";
 const DEFAULT_PORT: u16 = 3000;
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -44,6 +45,8 @@ struct AppState {
     server: Mutex<Option<Child>>,
     /// The only origin besides the setup page the window may show, e.g. http://127.0.0.1:3000
     origin: Mutex<Option<String>>,
+    /// Print windows that print without a dialog (receipts), by window label.
+    quiet_prints: Mutex<HashMap<String, bool>>,
 }
 
 static PRINT_JOBS: AtomicU64 = AtomicU64::new(0);
@@ -140,7 +143,6 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .title("سوپرمارکت")
         .inner_size(1280.0, 800.0)
         .min_inner_size(1000.0, 640.0)
-        .additional_browser_args(BROWSER_ARGS)
         .on_navigation(move |url| may_navigate(&nav, url))
         .on_download(downloads_handler(app.clone()))
         .build()?;
@@ -343,23 +345,25 @@ fn reset_mode(app: AppHandle) -> Result<(), String> {
 }
 
 /// Opens a print view of the store server in its own window; the page calls `print_ready` when its
-/// data is on screen. On Windows the window stays off screen and prints silently.
+/// data is on screen. `quiet` (receipts, shift reports): on Windows the window stays off screen and
+/// prints to the default printer without a dialog, then closes.
 #[tauri::command]
-fn print_url(app: AppHandle, url: String) -> Result<(), String> {
+fn print_url(app: AppHandle, url: String, quiet: Option<bool>) -> Result<(), String> {
     let target = Url::parse(&url).map_err(|e| e.to_string())?;
     let allowed = app.state::<AppState>().origin.lock().unwrap().clone();
     if allowed.is_none() || origin_of(&target) != allowed {
         return Err("only the store server's pages can be printed".into());
     }
+    let quiet = quiet.unwrap_or(false) && cfg!(windows);
     let label = format!("print-{}", PRINT_JOBS.fetch_add(1, Ordering::Relaxed));
+    app.state::<AppState>().quiet_prints.lock().unwrap().insert(label.clone(), quiet);
     let nav = app.clone();
     let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(target))
         .title("چاپ")
-        .inner_size(460.0, 720.0)
-        .additional_browser_args(BROWSER_ARGS)
+        .inner_size(520.0, 760.0)
         .on_navigation(move |u| may_navigate(&nav, u))
         .on_download(downloads_handler(app.clone()));
-    if cfg!(windows) {
+    if quiet {
         builder = builder.position(-32000.0, -32000.0).skip_taskbar(true).focused(false);
     }
     builder.build().map_err(|e| e.to_string())?;
@@ -367,15 +371,93 @@ fn print_url(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn print_ready(window: WebviewWindow) -> Result<(), String> {
-    window.print().map_err(|e| e.to_string())?;
-    if cfg!(windows) && window.label().starts_with("print-") {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(8));
-            let _ = window.close();
-        });
+fn print_ready(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let quiet = app.state::<AppState>().quiet_prints.lock().unwrap().remove(window.label()).unwrap_or(false);
+    if quiet {
+        silent_print(window)
+    } else {
+        window.print().map_err(|e| e.to_string())
     }
-    Ok(())
+}
+
+/// WebView2 Print (ICoreWebView2_16): the page goes to the default printer with no dialog; the window closes
+/// when the job has been handed to the printer.
+#[cfg(windows)]
+fn silent_print(window: WebviewWindow) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment6, ICoreWebView2_16};
+    use webview2_com::PrintCompletedHandler;
+    use windows_core::Interface;
+    let closer = window.clone();
+    window
+        .with_webview(move |webview| unsafe {
+            let print = || -> windows_core::Result<()> {
+                let core = webview.controller().CoreWebView2()?;
+                let settings = webview.environment().cast::<ICoreWebView2Environment6>()?.CreatePrintSettings()?;
+                settings.SetShouldPrintBackgrounds(true)?;
+                settings.SetShouldPrintHeaderAndFooter(false)?;
+                settings.SetMarginTop(0.0)?;
+                settings.SetMarginBottom(0.0)?;
+                settings.SetMarginLeft(0.0)?;
+                settings.SetMarginRight(0.0)?;
+                let done = closer.clone();
+                let handler = PrintCompletedHandler::create(Box::new(move |_result, _status| {
+                    let _ = done.close();
+                    Ok(())
+                }));
+                core.cast::<ICoreWebView2_16>()?.Print(&settings, &handler)
+            };
+            if print().is_err() {
+                // An older WebView2 without PrintAsync: fall back to the print dialog.
+                let _ = closer.print();
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn silent_print(window: WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| e.to_string())
+}
+
+// ———————————————————————————————— Updates
+
+/// Offers a newer version once it is published. The store server is stopped cleanly before the
+/// installer replaces the app's files; data lives outside the app and is untouched.
+async fn offer_update(app: AppHandle) {
+    let Ok(updater) = app.updater() else { return };
+    let Ok(Some(update)) = updater.check().await else { return };
+    let server = load_config(&app).mode.as_deref() == Some("server");
+    let message = format!(
+        "نسخه {} برنامه آماده است (نسخه فعلی: {}).{}\n\nاکنون نصب شود؟",
+        update.version,
+        update.current_version,
+        if server { "\n\nاین رایانه سرور فروشگاه است: صندوق‌ها تا راه‌اندازی دوباره (حدود یک دقیقه) به سرور دسترسی ندارند." } else { "" }
+    );
+    let yes = app
+        .dialog()
+        .message(message)
+        .title("به‌روزرسانی سوپرمارکت")
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCancelCustom("نصب و راه‌اندازی دوباره".into(), "بعداً".into()))
+        .blocking_show();
+    if !yes {
+        return;
+    }
+    stop_server(&app);
+    match update.download_and_install(|_, _| {}, || {}).await {
+        Ok(()) => app.restart(),
+        Err(e) => {
+            app.dialog()
+                .message(format!("به‌روزرسانی انجام نشد: {e}"))
+                .kind(MessageDialogKind::Error)
+                .blocking_show();
+            start(&app);
+        }
+    }
+}
+
+async fn tokio_sleep(d: Duration) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
 pub fn run() {
@@ -386,12 +468,23 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![desktop_info, choose_mode, retry, reset_mode, print_url, print_ready])
         .setup(|app| {
             build_main_window(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || start(&handle));
+            // Look for a new version a little after start-up, then every six hours.
+            let updates = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio_sleep(Duration::from_secs(20)).await;
+                loop {
+                    offer_update(updates.clone()).await;
+                    tokio_sleep(Duration::from_secs(6 * 3600)).await;
+                }
+            });
             Ok(())
         })
         .build(tauri::generate_context!())

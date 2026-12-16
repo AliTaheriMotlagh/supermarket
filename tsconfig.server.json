@@ -4,6 +4,6 @@
     "lib": ["ES2024"],
     "types": ["node"]
   },
-  "include": ["src/server", "src/packages", "scripts", "bench", "e2e", "*.config.ts"],
+  "include": ["src/server", "src/packages", "scripts", "bench", "e2e", "*.config.ts", "site"],
   "exclude": ["src/packages/ui", "**/*.tsx", "vite.config.ts", "vitest.config.ts"]
 }

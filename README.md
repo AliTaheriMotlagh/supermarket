@@ -26,7 +26,7 @@ npm run build
 SEED_DEMO=true npm start      # http://localhost:3000 — admin / admin1234, staff / demo1234
 ```
 
-Development: `npm run dev`. Docker: `docker compose up -d`. Desktop app for Windows and macOS (store server or register): `npm run desktop:build`, see [docs/operations.md](docs/operations.md).
+Development: `npm run dev`. Docker: `docker compose up -d`. Desktop app for Windows and macOS (store server or register): download it from **https://supermarket.remixt.app**, or build it with `npm run desktop:build`; releases and the site: see [docs/operations.md](docs/operations.md).
 
 ## Documentation
 

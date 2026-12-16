@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>راهنمای کاربران · سوپرمارکت</title>
+    <meta name="description" content="راهنمای کار با صندوق فروش، انبار، خرید، خزانه، حسابداری و سامانه مؤدیان." />
+    <meta name="theme-color" content="#0b7a75" />
+    <link rel="icon" href="/icon.png" />
+    <link rel="preload" href="/fonts/vazirmatn-arabic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <a class="brand" href="/"><img src="/icon.png" alt="" />سوپرمارکت</a>
+        <nav aria-label="بخش‌ها">
+          <a href="/#download">دانلود</a>
+          <a class="wide" href="/#install">نصب</a>
+          <a class="wide" href="/#features">امکانات</a>
+          <a href="/guide/" aria-current="page">راهنمای کاربران</a>
+        </nav>
+      </div>
+    </header>
+    <!-- Built by scripts/site-build.ts from docs/user-guide.fa.md: edit the guide there. -->
+    <div class="wrap guide">
+      <aside>
+        <nav aria-label="فهرست راهنما">
+          <h2>فهرست</h2>
+          <ol>
+<!-- toc -->
+          </ol>
+        </nav>
+      </aside>
+      <article class="doc">
+<!-- guide -->
+      </article>
+    </div>
+    <footer>
+      <div class="wrap">
+        <span>سوپرمارکت · صندوق فروش و حسابداری فروشگاه</span>
+        <a href="/#download">دانلود برنامه</a>
+      </div>
+    </footer>
+    <script>
+      // Highlights the section being read in the table of contents.
+      const links = new Map([...document.querySelectorAll('aside a')].map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
+      const seen = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (!e.isIntersecting) continue;
+            for (const a of links.values()) a.classList.remove('on');
+            links.get(e.target.id)?.classList.add('on');
+          }
+        },
+        { rootMargin: '-80px 0px -70% 0px' },
+      );
+      for (const id of links.keys()) {
+        const h = document.getElementById(id);
+        if (h) seen.observe(h);
+      }
+    </script>
+  </body>
+</html>

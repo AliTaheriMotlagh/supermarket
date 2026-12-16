@@ -1,5 +1,6 @@
 // The same web app runs in a browser and inside the desktop app (Tauri). In the desktop app, printing
-// goes through the native webview (silent on Windows registers) and the computer's mode can be changed.
+// goes through the native webview (receipts print without a dialog on Windows) and the computer's
+// mode can be changed.
 type Internals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
 
 const internals = () => (window as unknown as { __TAURI_INTERNALS__?: Internals }).__TAURI_INTERNALS__;
@@ -18,7 +19,7 @@ export function desktop<T = void>(cmd: string, args?: Record<string, unknown>): 
  */
 export function printDocument(path: string, { quiet = false } = {}): void {
   if (isDesktop()) {
-    void desktop('print_url', { url: new URL(path, location.origin).href });
+    void desktop('print_url', { url: new URL(path, location.origin).href, quiet });
     return;
   }
   if (!quiet) {

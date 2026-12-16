@@ -1,0 +1,90 @@
+# A release: push a tag v<package.json version> (see docs/operations.md, "Releases").
+# Builds the Windows and both macOS installers with signed update bundles, uploads them to the
+# download site (supermarket.remixt.app), deploys the site and keeps a GitHub release as an archive.
+# Run by hand (Actions tab) it only builds, and the installers are the run's artifacts.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, arch: x64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, arch: aarch64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: desktop/src-tauri, key: "release-${{ matrix.target }}" }
+      - run: npm ci
+      - name: The tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: node scripts/desktop-prepare.ts --target ${{ matrix.target }}
+      - run: npx tauri build --target ${{ matrix.target }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Collect the installers
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          b="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
+          mkdir out
+          if [ -d "$b/nsis" ]; then
+            cp "$b"/nsis/*-setup.exe "$b"/nsis/*-setup.exe.sig out/
+          else
+            cp "$b"/dmg/*.dmg out/
+            # Both Mac builds name the update bundle Supermarket.app.tar.gz: name it by chip.
+            cp "$b/macos/Supermarket.app.tar.gz" "out/Supermarket_${v}_${{ matrix.arch }}.app.tar.gz"
+            cp "$b/macos/Supermarket.app.tar.gz.sig" "out/Supermarket_${v}_${{ matrix.arch }}.app.tar.gz.sig"
+          fi
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: supermarket-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { path: release }
+      - name: Upload to the download site
+        run: node scripts/release-publish.ts release
+      - name: Deploy the site
+        run: npm run site:deploy
+      - name: GitHub release (archive)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node -p "require('./release/release.json').notes" > release/notes.md
+          gh release create "$GITHUB_REF_NAME" release/supermarket-*/* --title "$GITHUB_REF_NAME" --notes-file release/notes.md

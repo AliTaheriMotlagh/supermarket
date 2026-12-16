@@ -15,3 +15,7 @@ desktop/build/
 desktop/src-tauri/target/
 desktop/src-tauri/binaries/
 desktop/src-tauri/gen/
+.e2e-shots/
+site/dist/
+.wrangler/
+release/

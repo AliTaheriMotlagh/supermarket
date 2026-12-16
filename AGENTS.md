@@ -23,7 +23,7 @@ A standalone POS and double-entry accounting system for Iranian supermarkets: on
 
 `npm run dev` starts the server (port 3000) and Vite (5173) together. `SEED_DEMO=true` fills an empty database with a demo store; staff log in with password `demo1234` (`cashier`, `manager`, `accountant`, `warehouse`, `purchaser`, `visitor`, `auditor`), the administrator with `admin` and `ADMIN_PASSWORD`. Configuration and operations: [docs/operations.md](docs/operations.md).
 
-Releases: raise `version` in `package.json`, add its `CHANGELOG.md` section, push to `main`; GitHub Actions checks, builds the installers and publishes them to the download site https://supermarket.remixt.app (`site/`). `docs/user-guide.fa.md` is also the site's guide page; after a visible change to a screen, `npm run site:shots` retakes its screenshots.
+Releases: raise `version` in `package.json`, add its `CHANGELOG.md` section, push to `main`; GitHub Actions checks, builds the installers and publishes them as a GitHub release; the download site is GitHub Pages https://alitaherimotlagh.github.io/supermarket/ (`site/`). `docs/user-guide.fa.md` is also the site's guide page; after a visible change to a screen, `npm run site:shots` retakes its screenshots.
 
 The e2e tests drive the installed Google Chrome, because Playwright's browser download is blocked from Iran; set `PW_CHANNEL=chromium` where Playwright's own browser is installed.
 

@@ -1,47 +1,27 @@
-# The download and user-guide site, when its pages or the user guide change on main (a release deploys
-# it too): Cloudflare (supermarket.remixt.app), and a copy on GitHub Pages once the repository variable
-# PAGES_ENABLED is "true" (Pages needs a public repository or a paid plan for a private one).
+# The download and user-guide site on GitHub Pages (alitaherimotlagh.github.io/supermarket): when its
+# pages or the user guide change on main, and after each release (called by release.yml). The page
+# shows the latest release from its release.json, an asset of that GitHub release.
 name: site
 on:
   push:
     branches: [main]
     paths: ["site/**", "docs/user-guide.fa.md", "scripts/site-build.ts", ".github/workflows/site.yml"]
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: site
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 jobs:
-  cloudflare:
+  pages:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-    steps:
-      - name: No Cloudflare token yet
-        if: env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "::warning::CLOUDFLARE_API_TOKEN is not set; the site was not deployed (docs/operations.md, Releases)"
-      - uses: actions/checkout@v7
-        if: env.CLOUDFLARE_API_TOKEN != ''
-      - uses: actions/setup-node@v7
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-        if: env.CLOUDFLARE_API_TOKEN != ''
-      - run: npm run site:deploy
-        if: env.CLOUDFLARE_API_TOKEN != ''
-
-  github-pages:
-    if: vars.PAGES_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      pages: write
-      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -50,7 +30,13 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npm run site:build
+      - name: The latest release's release.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern release.json --dir latest || echo "no release yet"
+      - run: |
+          if [ -f latest/release.json ]; then node scripts/site-build.ts --release latest/release.json
+          else node scripts/site-build.ts; fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with: { path: site/dist }

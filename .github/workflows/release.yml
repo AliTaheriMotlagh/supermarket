@@ -3,9 +3,8 @@
 #   1. sees that v<version> is not released yet (other pushes stop here),
 #   2. runs the full checks,
 #   3. builds the Windows installer and both macOS installers with their signed update bundles,
-#   4. uploads them to the download site (supermarket.remixt.app), which the installed apps read for
-#      updates, deploys the site, and tags the commit with a GitHub release holding the same files
-#      (the second download and update source, scripts/release-mirror.ts).
+#   4. publishes them as the GitHub release v<version> (scripts/release-github.ts), which the
+#      installed apps read for updates, and rebuilds the download site on GitHub Pages.
 # Run by hand (Actions tab) it checks and builds only; the installers are the run's artifacts.
 name: release
 on:
@@ -127,29 +126,29 @@ jobs:
     permissions:
       contents: write
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      V: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Cloudflare token
-        run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN secret (docs/operations.md, Releases), then re-run this job."; exit 1; }
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
+        with: { node-version: 24 }
       - uses: actions/download-artifact@v8
         with: { path: release, pattern: supermarket-* }
-      - name: Upload to the download site
-        run: node scripts/release-publish.ts release
-      - name: WebView2 offline installer on the site (for Windows PCs without it or without internet)
+      - name: GitHub release (installers, update bundles, latest.json, release.json)
+        run: node scripts/release-github.ts release --target "$GITHUB_SHA"
+      # Microsoft's WebView2 offline installer, for Windows PCs that lack it and have no internet: kept
+      # once in its own release ("webview2"), linked from the download page.
+      - name: WebView2 offline installer
         run: |
-          url=https://supermarket.remixt.app/files/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
-          if curl -sfI "$url" >/dev/null; then echo "already on the site"; exit 0; fi
-          curl -sSfL --retry 5 -o webview2.exe "https://go.microsoft.com/fwlink/?linkid=2124701"
-          cd site && npx --yes wrangler@4 r2 object put supermarket-downloads/files/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe \
-            --file ../webview2.exe --remote --content-type application/vnd.microsoft.portable-executable
-      - name: Deploy the site
-        run: npm run site:deploy
-      - name: Tag and mirror to a GitHub release (second download and update source)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-mirror.ts --target "$GITHUB_SHA"
+          if gh release view webview2 >/dev/null 2>&1; then echo "already published"; exit 0; fi
+          curl -sSfL --retry 5 -o MicrosoftEdgeWebView2RuntimeInstallerX64.exe "https://go.microsoft.com/fwlink/?linkid=2124701"
+          gh release create webview2 MicrosoftEdgeWebView2RuntimeInstallerX64.exe --target "$GITHUB_SHA" --latest=false \
+            --title "WebView2 (Windows)" \
+            --notes "نصب‌کننده آفلاین WebView2 مایکروسافت، برای رایانه‌های ویندوزی بدون WebView2 یا بدون اینترنت. Microsoft Edge WebView2 Runtime offline installer (x64), redistributed for Supermarket."
+
+  site:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml

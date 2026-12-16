@@ -1,11 +1,13 @@
 /**
- * Builds the download and user-guide site (supermarket.remixt.app) into site/dist:
+ * Builds the download and user-guide site (GitHub Pages: alitaherimotlagh.github.io/supermarket) into
+ * site/dist:
  *   - site/public as it is (home page, styles, screenshots);
  *   - the Vazirmatn font from node_modules and the app's icon from the desktop app;
  *   - site/dist/guide/index.html: docs/user-guide.fa.md rendered into site/guide.html, so the guide
  *     has one home (the Markdown file) and the site follows it.
  *
- *   node scripts/site-build.ts        then: cd site && npx wrangler deploy
+ *   node scripts/site-build.ts [--release <release.json>]   the site; with the current release's
+ *     release.json (an asset of the GitHub release) placed beside the page, which shows its downloads
  *   node scripts/site-build.ts --app dist/web/help   the same guide inside the store app (npm run build)
  */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -156,15 +158,16 @@ function guidePage(variant: 'site' | 'app'): string {
         '<nav aria-label="بخش‌ها"><a href="/">بازگشت به برنامه</a></nav>',
       )
       .replace(/<a class="brand" href="[^"]*">/, '<a class="brand" href="/">')
-      .replace('href="./#download"', 'href="https://supermarket.remixt.app/#download"')
+      .replace('href="./#download"', 'href="https://alitaherimotlagh.github.io/supermarket/#download"')
       .replace(/<script>[\s\S]*?<\/script>/, '');
   }
   return page;
 }
 
-function build() {
+function build(release: string | null) {
   rmSync(dist, { recursive: true, force: true });
   cpSync(join(site, 'public'), dist, { recursive: true });
+  if (release) cpSync(release, join(dist, 'release.json'));
   copyShared(dist);
   mkdirSync(join(dist, 'guide'), { recursive: true });
   writeFileSync(join(dist, 'guide', 'index.html'), guidePage('site'));
@@ -183,6 +186,7 @@ function buildAppHelp(out: string) {
 
 if (import.meta.main) {
   const app = process.argv.indexOf('--app');
+  const release = process.argv.indexOf('--release');
   if (app > 0) buildAppHelp(resolve(process.argv[app + 1]!));
-  else build();
+  else build(release > 0 ? resolve(process.argv[release + 1]!) : null);
 }

@@ -48,10 +48,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE3OUFGNjMxQjgwOUMzNEUKUldST3d3bTRNZmFhcDduVjFOa2FkL0JQTFlGOGxyTU1maGZzTkFUQnVDVm93UnhqMWR6cUFxZkYK",
-      "endpoints": [
-        "https://supermarket.remixt.app/updates/latest.json",
-        "https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/latest.json"
-      ],
+      "endpoints": ["https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"
       }

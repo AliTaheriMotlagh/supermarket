@@ -55,7 +55,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
                 <div><h3>ویندوز</h3><small>ویندوز ۱۰ و ۱۱، ۶۴ بیتی</small></div>
               </div>
-              <a class="btn btn-primary" href="https://supermarket.remixt.app/download/windows">دانلود برای ویندوز</a>
+              <a class="btn btn-primary" href="https://github.com/AliTaheriMotlagh/supermarket/releases/latest">دانلود برای ویندوز</a>
               <div class="facts"></div>
             </div>
             <div class="card dl" data-platform="mac-arm">
@@ -63,7 +63,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10"/><path d="M2 20h20l-2-4H4z"/></svg>
                 <div><h3>مک، تراشه اپل</h3><small>M1، M2، M3، M4 و جدیدتر</small></div>
               </div>
-              <a class="btn btn-primary" href="https://supermarket.remixt.app/download/mac-arm">دانلود برای مک (Apple)</a>
+              <a class="btn btn-primary" href="https://github.com/AliTaheriMotlagh/supermarket/releases/latest">دانلود برای مک (Apple)</a>
               <div class="facts"></div>
             </div>
             <div class="card dl" data-platform="mac-intel">
@@ -71,7 +71,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10"/><path d="M2 20h20l-2-4H4z"/></svg>
                 <div><h3>مک، پردازنده اینتل</h3><small>مک‌های پیش از ۲۰۲۱</small></div>
               </div>
-              <a class="btn btn-primary" href="https://supermarket.remixt.app/download/mac-intel">دانلود برای مک (Intel)</a>
+              <a class="btn btn-primary" href="https://github.com/AliTaheriMotlagh/supermarket/releases/latest">دانلود برای مک (Intel)</a>
               <div class="facts"></div>
             </div>
           </div>
@@ -105,7 +105,7 @@
                 <li>
                   برنامه به WebView2 ویندوز نیاز دارد که در ویندوز ۱۱ و ویندوز ۱۰ به‌روز وجود دارد. اگر نصب با پیام
                   WebView2 متوقف شد یا رایانه اینترنت ندارد، ابتدا
-                  <a href="https://supermarket.remixt.app/files/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe">نصب‌کننده آفلاین WebView2</a>
+                  <a href="https://github.com/AliTaheriMotlagh/supermarket/releases/download/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe">نصب‌کننده آفلاین WebView2</a>
                   را از همین سایت دانلود و اجرا کنید، سپس برنامه را دوباره نصب کنید.
                 </li>
 
@@ -236,8 +236,9 @@
             <summary>دانلود شروع نمی‌شود یا وسط کار قطع شد.</summary>
             <p>
               دوباره روی دکمه دانلود بزنید؛ دانلود از جای قطع‌شده ادامه پیدا می‌کند (با مرورگر یا برنامه مدیریت
-              دانلود). اگر سایت باز نشد، از «لینک دوم» زیر هر دکمه دانلود کنید که همان فایل را از گیت‌هاب می‌دهد؛ با
-              کد SHA-256 زیر دکمه می‌توانید درستی فایل را بررسی کنید.
+              دانلود). همه نسخه‌ها در
+              <a href="https://github.com/AliTaheriMotlagh/supermarket/releases">صفحه نسخه‌ها در گیت‌هاب</a> هم هست؛ با
+              کد SHA-256 زیر هر دکمه می‌توانید درستی فایل دانلودشده را بررسی کنید.
             </p>
           </details>
           <details>
@@ -300,8 +301,9 @@
 
     <script>
       // Fills the download cards from the current release (served by the site's worker from storage).
-      // Installers and the release manifest are served by the Cloudflare site (also for the GitHub Pages copy).
-      const DOWNLOADS = location.hostname.endsWith('.github.io') ? 'https://supermarket.remixt.app' : '';
+      // The installers are the files of the GitHub release; release.json beside this page describes it.
+      const RELEASES = 'https://github.com/AliTaheriMotlagh/supermarket/releases';
+      const fileUrl = (release, file) => `${RELEASES}/download/v${release.version}/${encodeURIComponent(file.name)}`;
       const fa = (n, digits = 0) => n.toLocaleString('fa-IR', { maximumFractionDigits: digits });
       const mb = (bytes) => `${fa(bytes / 1048576)} مگابایت`;
       const date = (iso) => new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'long' }).format(new Date(iso));
@@ -329,13 +331,11 @@
         const platform = await guessPlatform();
         if (platform) {
           document.querySelector(`[data-platform="${platform}"]`).classList.add('recommended');
-          const hero = document.getElementById('hero-download');
-          hero.href = `${DOWNLOADS}/download/${platform}`;
           document.getElementById('hero-label').textContent = LABELS[platform];
         }
         let release;
         try {
-          const res = await fetch(`${DOWNLOADS}/release.json`, { cache: 'no-cache' });
+          const res = await fetch('release.json', { cache: 'no-cache' });
           if (!res.ok) throw new Error(String(res.status));
           release = await res.json();
         } catch {
@@ -366,10 +366,9 @@
           const details = document.createElement('details');
           details.innerHTML = '<summary>کد بررسی SHA-256</summary><code class="hash"></code>';
           details.querySelector('code').textContent = file.sha256;
-          const mirror = document.createElement('a');
-          mirror.href = `https://github.com/AliTaheriMotlagh/supermarket/releases/download/v${release.version}/${encodeURIComponent(file.name)}`;
-          mirror.textContent = 'لینک دوم (گیت‌هاب)';
-          facts.append(size, mirror, details);
+          card.querySelector('.btn').href = fileUrl(release, file);
+          if (card.dataset.platform === platform) document.getElementById('hero-download').href = fileUrl(release, file);
+          facts.append(size, details);
         }
       }
       main();

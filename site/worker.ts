@@ -54,6 +54,9 @@ async function manifest(env: Env, key: string, request: Request): Promise<Respon
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'public, max-age=60',
+    // The GitHub Pages copy of the site reads the release from here.
+    'access-control-allow-origin': '*',
+    'x-content-type-options': 'nosniff',
     etag: object.httpEtag,
   });
   if (request.method === 'HEAD') return new Response(null, { headers });
@@ -81,6 +84,7 @@ async function file(env: Env, request: Request, key: string): Promise<Response> 
     'accept-ranges': 'bytes',
     'cache-control': 'public, max-age=31536000, immutable',
     'content-disposition': `attachment; filename="${name}"`,
+    'x-content-type-options': 'nosniff',
   });
   if (request.method === 'HEAD') {
     const head = await env.DOWNLOADS.head(key);

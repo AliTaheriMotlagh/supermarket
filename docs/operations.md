@@ -43,12 +43,13 @@ Updates: the app checks `https://supermarket.remixt.app/updates/latest.json` 20 
 
 The download and user-guide site, **https://supermarket.remixt.app**, is a Cloudflare Worker (`site/`): the pages are static assets built by `npm run site:build` (the guide page is rendered from `docs/user-guide.fa.md`, so edit the guide there), and the installers are in the R2 bucket `supermarket-downloads`. `/download/windows`, `/download/mac-arm` and `/download/mac-intel` redirect to the current installer, and `/files/…` supports resumed downloads.
 
-To release a version:
+To release a version, raise `version` in `package.json` (the desktop app takes its version from there), add a `## <version>` section to `CHANGELOG.md` (it becomes the release notes), and push to `main`. Pushes that leave the version alone release nothing.
 
-1. Raise `version` in `package.json` (the desktop app takes its version from there) and add a `## <version>` section to `CHANGELOG.md`.
-2. Commit, then `git tag v<version> && git push origin main v<version>`.
+`.github/workflows/release.yml` sees that `v<version>` has no tag yet, runs `npm run check` and the e2e tests, builds the Windows installer and both macOS installers with their signed update bundles, and publishes them with `scripts/release-publish.ts`: it refuses a version older than the published one, uploads the files with retries, writes `release.json` (the site) and `updates/latest.json` (the apps) only after the files, and finally reads every file back from the public site. Then it deploys the site and creates the tag `v<version>` with a GitHub release holding the same files. Installed apps offer the update within six hours; the updater only moves to a higher version, so a bad release is fixed by releasing a higher one. Run by hand from the Actions tab, the workflow checks and builds without publishing (the installers are the run's artifacts).
 
-`.github/workflows/release.yml` then builds the Windows installer and both macOS installers with their signed update bundles, uploads them with `scripts/release-publish.ts` (files first, then `release.json` for the site and `updates/latest.json` for the apps), deploys the site, and keeps a GitHub release as an archive. Installed apps offer the update within six hours. `.github/workflows/site.yml` redeploys the site when the site or the guide changes on `main`; `ci.yml` runs `npm run check`, the e2e tests and a Windows and macOS compile of the desktop app on every push.
+`ci.yml` runs `npm run check`, the e2e tests and a Windows compile of the desktop app on every push and pull request. `site.yml` redeploys the site when the site or the guide changes on `main`, and also deploys it to GitHub Pages when the repository variable `PAGES_ENABLED` is `true` (Pages needs a public repository or a paid plan; the Pages copy takes its downloads and release information from supermarket.remixt.app).
+
+The macOS builds run on GitHub's macOS runners, whose minutes count ten times against a private repository's plan: if the macOS jobs wait in the queue and end as "cancelled", the account's Actions minutes or spending limit for macOS are exhausted (Settings → Billing). Meanwhile a Mac can build both macOS installers (`node scripts/desktop-prepare.ts --target <aarch64|x86_64>-apple-darwin && npx tauri build --target …` with the signing key in the environment) and publish them with the CI's Windows installer: `node scripts/release-publish.ts <folder>`.
 
 GitHub secrets the workflows use:
 

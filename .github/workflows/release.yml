@@ -1,21 +1,63 @@
-# A release: push a tag v<package.json version> (see docs/operations.md, "Releases").
-# Builds the Windows and both macOS installers with signed update bundles, uploads them to the
-# download site (supermarket.remixt.app), deploys the site and keeps a GitHub release as an archive.
-# Run by hand (Actions tab) it only builds, and the installers are the run's artifacts.
+# Releases from main: raise "version" in package.json (and add its CHANGELOG.md section), push to
+# main, and this workflow
+#   1. sees that v<version> is not released yet (other pushes stop here),
+#   2. runs the full checks,
+#   3. builds the Windows installer and both macOS installers with their signed update bundles,
+#   4. uploads them to the download site (supermarket.remixt.app), which the installed apps read for
+#      updates, deploys the site, and tags the commit with a GitHub release as an archive.
+# Run by hand (Actions tab) it checks and builds only; the installers are the run's artifacts.
 name: release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, fetch-tags: true }
+      - id: v
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+            echo "v$v is already released: nothing to publish."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            grep -q "^## $v\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $v' section"; exit 1; }
+            echo "Releasing v$v."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env: { PW_CHANNEL: chromium }
+
   build:
+    needs: [version, check]
     strategy:
       fail-fast: true
       matrix:
@@ -26,18 +68,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: desktop/src-tauri, key: "release-${{ matrix.target }}" }
       - run: npm ci
-      - name: The tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - run: node scripts/desktop-prepare.ts --target ${{ matrix.target }}
       - run: npx tauri build --target ${{ matrix.target }}
         env:
@@ -45,8 +83,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Collect the installers
         shell: bash
+        env:
+          V: ${{ needs.version.outputs.version }}
         run: |
-          v=$(node -p "require('./package.json').version")
           b="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
           mkdir out
           if [ -d "$b/nsis" ]; then
@@ -54,37 +93,42 @@ jobs:
           else
             cp "$b"/dmg/*.dmg out/
             # Both Mac builds name the update bundle Supermarket.app.tar.gz: name it by chip.
-            cp "$b/macos/Supermarket.app.tar.gz" "out/Supermarket_${v}_${{ matrix.arch }}.app.tar.gz"
-            cp "$b/macos/Supermarket.app.tar.gz.sig" "out/Supermarket_${v}_${{ matrix.arch }}.app.tar.gz.sig"
+            cp "$b/macos/Supermarket.app.tar.gz" "out/Supermarket_${V}_${{ matrix.arch }}.app.tar.gz"
+            cp "$b/macos/Supermarket.app.tar.gz.sig" "out/Supermarket_${V}_${{ matrix.arch }}.app.tar.gz.sig"
           fi
           ls -la out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: supermarket-${{ matrix.target }}
           path: out/*
           if-no-files-found: error
 
   publish:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      V: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Cloudflare token
+        run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN secret (docs/operations.md, Releases), then re-run this job."; exit 1; }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - uses: actions/download-artifact@v4
-        with: { path: release }
+      - uses: actions/download-artifact@v8
+        with: { path: release, pattern: supermarket-* }
       - name: Upload to the download site
         run: node scripts/release-publish.ts release
       - name: Deploy the site
         run: npm run site:deploy
-      - name: GitHub release (archive)
+      - name: Tag and GitHub release (archive)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node -p "require('./release/release.json').notes" > release/notes.md
-          gh release create "$GITHUB_REF_NAME" release/supermarket-*/* --title "$GITHUB_REF_NAME" --notes-file release/notes.md
+          node -p "require('./release/release.json').notes" > notes.md
+          find release -type f -name 'Supermarket_*' -print0 | xargs -0 gh release create "v$V" --target "$GITHUB_SHA" --title "v$V" --notes-file notes.md

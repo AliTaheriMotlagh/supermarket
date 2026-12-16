@@ -17,8 +17,8 @@ const dist = join(site, 'dist');
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Images in the guide point at site/public/img from docs/; on the site they are served from /img. */
-const imageSrc = (src: string) => src.replace(/^(\.\.\/)+site\/public\//, '/');
+/** Images in the guide point at site/public/img from docs/; the guide page (/guide/) reaches them at ../img. */
+const imageSrc = (src: string) => src.replace(/^(\.\.\/)+site\/public\//, '../');
 
 function inline(text: string): string {
   return esc(text)

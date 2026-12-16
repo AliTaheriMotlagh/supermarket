@@ -1,5 +1,6 @@
 # Every push and pull request: the done-gate (npm run check), the end-to-end tests, and the desktop
-# app compiling for Windows and macOS.
+# app compiling for Windows (the platform no developer machine here builds). The release workflow runs
+# the same checks before it builds.
 name: ci
 on:
   push:
@@ -11,44 +12,40 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run check
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
         env: { PW_CHANNEL: chromium }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: e2e-results, path: test-results, if-no-files-found: ignore }
 
-  desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: .exe }
-          - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: desktop/src-tauri, key: "${{ matrix.target }}" }
+        with: { workspaces: desktop/src-tauri }
       # The build script wants the Node sidecar and the staged server to exist; a compile check needs
       # neither's contents.
       - name: Stand-ins for the bundled files
         shell: bash
         run: |
           mkdir -p desktop/build/app desktop/src-tauri/binaries
-          touch "desktop/src-tauri/binaries/node-${{ matrix.target }}${{ matrix.ext }}"
-      - run: cargo check --locked --target ${{ matrix.target }}
+          touch desktop/src-tauri/binaries/node-x86_64-pc-windows-msvc.exe
+      - run: cargo check --locked
         working-directory: desktop/src-tauri

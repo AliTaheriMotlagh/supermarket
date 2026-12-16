@@ -8,9 +8,10 @@
  *   Supermarket_<v>_x64-setup.exe(.sig)       Windows installer, also its update bundle
  *   Supermarket_<v>_aarch64.dmg, Supermarket_<v>_aarch64.app.tar.gz(.sig)   Mac, Apple chip
  *   Supermarket_<v>_x64.dmg, Supermarket_<v>_x64.app.tar.gz(.sig)           Mac, Intel
- * The version is package.json's; on a tag build (GITHUB_REF_NAME) the tag must be v<version>.
+ * The version is package.json's, and never older than the one already published.
  * Uses wrangler: logged in locally, or CLOUDFLARE_API_TOKEN in CI. Files go up first and the
- * manifests last, so neither the site nor the updater ever points at a file that is not there yet.
+ * manifests last, so neither the site nor the updater ever points at a file that is not there yet;
+ * at the end every file is read back from the public site.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -28,9 +29,6 @@ const local = process.argv.includes('--local');
 if (!dir) throw new Error('usage: node scripts/release-publish.ts <folder> [--dry-run | --local]');
 
 const version = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version;
-const tag = process.env.GITHUB_REF_NAME;
-if (tag?.startsWith('v') && tag !== `v${version}`)
-  throw new Error(`tag ${tag} does not match package.json version ${version}`);
 
 const all = (d: string): string[] =>
   readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? all(join(d, n)) : [join(d, n)]));
@@ -57,9 +55,43 @@ const CONTENT_TYPES: Record<string, string> = {
 const contentType = (name: string) =>
   CONTENT_TYPES[name.slice(name.lastIndexOf('.'))] ?? 'application/octet-stream';
 
+/** -1, 0 or 1, comparing "1.2.10" with "1.2.9" numerically. */
+function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.-]/).map(Number);
+  const pb = b.split(/[.-]/).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return Math.sign(d);
+  }
+  return 0;
+}
+
 function put(key: string, path: string) {
   console.log(`  ↑ ${key}`);
   if (dryRun) return;
+  // Uploads of large files over a poor connection fail now and then: try three times.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      upload(key, path);
+      return;
+    } catch (e) {
+      if (attempt === 3) throw e;
+      console.log(`    retrying (${attempt})`);
+    }
+  }
+}
+
+/** A release file, skipped when the site already serves it with the same size (a re-run). */
+async function putFile(key: string, path: string) {
+  if (online) {
+    const res = await fetch(`${SITE}/${key}`, { method: 'HEAD' }).catch(() => null);
+    if (res?.ok && Number(res.headers.get('content-length')) === statSync(path).size)
+      return console.log(`  = ${key} (already there)`);
+  }
+  put(key, path);
+}
+
+function upload(key: string, path: string) {
   execFileSync(
     'npx',
     [
@@ -79,6 +111,8 @@ function put(key: string, path: string) {
       cwd: join(root, 'site'),
       env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
       stdio: ['ignore', 'ignore', 'inherit'],
+      // A stalled upload is retried rather than waited on forever.
+      timeout: 20 * 60_000,
       shell: process.platform === 'win32',
     },
   );
@@ -94,6 +128,35 @@ function notes(): string {
   return (end < 0 ? body : body.slice(0, end)).trim();
 }
 
+/** A release never goes below the version installed apps already have (the updater only moves up). */
+async function checkLive() {
+  const res = await fetch(`${SITE}/release.json`, { cache: 'no-store' });
+  if (res.status === 404) return console.log('  no release published yet');
+  if (!res.ok) throw new Error(`${SITE}/release.json: ${res.status}`);
+  const live = ((await res.json()) as { version: string }).version;
+  const order = compareVersions(version, live);
+  if (order < 0) throw new Error(`${version} is older than the published ${live}`);
+  console.log(order === 0 ? `  republishing ${live}` : `  published now: ${live}`);
+}
+
+/** Reads back every file from the public site: same size, and the manifests name this version. */
+async function verify(names: string[]) {
+  for (const name of names) {
+    const res = await fetch(`${SITE}/${prefix}/${encodeURIComponent(name)}`, { method: 'HEAD' });
+    const size = Number(res.headers.get('content-length'));
+    if (!res.ok || size !== statSync(files.find((f) => basename(f) === name)!).size)
+      throw new Error(`${name} is not served correctly (${res.status}, ${size} bytes)`);
+  }
+  for (const path of ['release.json', 'updates/latest.json']) {
+    const live = (await (await fetch(`${SITE}/${path}`, { cache: 'no-store' })).json()) as {
+      version: string;
+    };
+    if (live.version !== version) throw new Error(`${path} names ${live.version}, not ${version}`);
+  }
+  console.log(`  ✓ ${names.length} files and both manifests verified on ${SITE}`);
+}
+
+const online = !dryRun && !local;
 const prefix = `files/v${version}`;
 const release = {
   version,
@@ -108,7 +171,9 @@ const latest = {
   platforms: {} as Record<string, unknown>,
 };
 
-console.log(`Publishing ${version}${dryRun ? ' (dry run)' : ''}`);
+console.log(`Publishing ${version}${dryRun ? ' (dry run)' : local ? ' (local)' : ''}`);
+if (online) await checkLive();
+const uploaded: string[] = [];
 for (const p of PLATFORMS) {
   const installer = find(p.installer);
   const bytes = readFileSync(installer);
@@ -117,10 +182,14 @@ for (const p of PLATFORMS) {
     size: bytes.length,
     sha256: createHash('sha256').update(bytes).digest('hex'),
   };
-  put(`${prefix}/${basename(installer)}`, installer);
+  await putFile(`${prefix}/${basename(installer)}`, installer);
+  uploaded.push(basename(installer));
   const bundle = find(p.bundle);
   const signature = readFileSync(find(`${p.bundle}.sig`), 'utf8').trim();
-  if (bundle !== installer) put(`${prefix}/${basename(bundle)}`, bundle);
+  if (bundle !== installer) {
+    await putFile(`${prefix}/${basename(bundle)}`, bundle);
+    uploaded.push(basename(bundle));
+  }
   latest.platforms[p.updater] = {
     signature,
     url: `${SITE}/${prefix}/${encodeURIComponent(basename(bundle))}`,
@@ -132,4 +201,5 @@ writeFileSync(join(out, 'latest.json'), `${JSON.stringify(latest, null, 2)}\n`);
 writeFileSync(join(out, 'release.json'), `${JSON.stringify(release, null, 2)}\n`);
 put('updates/latest.json', join(out, 'latest.json'));
 put('release.json', join(out, 'release.json'));
+if (online) await verify(uploaded);
 console.log(`✓ ${version} published: ${SITE}`);

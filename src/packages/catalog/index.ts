@@ -338,6 +338,11 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
         category ? inCategory(category.code) : undefined,
         q.brandId ? eq(products.brandId, q.brandId) : undefined,
         q.status === 'all' ? undefined : eq(products.isActive, q.status === 'active'),
+        q.priceChangedSince
+          ? sql`${products.id} = any(array(
+              select product_id from price_changes
+              where field = 'salePrice' and at >= (${q.priceChangedSince}::date)::timestamp at time zone 'Asia/Tehran'))`
+          : undefined,
         // Each branch is indexed (code, primary key, trigram), so the planner combines them in one
         // bitmap scan; an EXISTS here would force a scan of every product.
         text

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gtinCheckDigit, isValidGtin } from '#barcode/index.ts';
+import { todayIso } from '#iran/jalali.ts';
 import { toErrorResponse } from '#platform/errors.ts';
 import { createTestSystem, type TestSystem } from '#system/testing.ts';
 
@@ -287,6 +288,29 @@ describe('price rules', () => {
     });
     expect(r).toEqual({ changed: 1, cappedAtConsumerPrice: 1 });
     expect((await s.catalog.get(cheap)).salePrice).toBe(52_000);
+  });
+});
+
+describe('shelf labels after a price change', () => {
+  it('lists the products whose sale price changed since a day', async () => {
+    const { id: changed } = await s.catalog.create(s.admin, {
+      name: 'عدس',
+      unitId: unit['عدد']!,
+      salePrice: 300_000,
+    });
+    const { id: same } = await s.catalog.create(s.admin, {
+      name: 'لپه',
+      unitId: unit['عدد']!,
+      salePrice: 300_000,
+    });
+    const p = await s.catalog.get(changed);
+    await s.catalog.update(s.admin, changed, { ...p, salePrice: 320_000, barcodes: [], units: [] });
+    const ids = (await s.catalog.list({ priceChangedSince: todayIso(), pageSize: 500 })).rows.map(
+      (r) => r.id,
+    );
+    expect(ids).toContain(changed);
+    expect(ids).not.toContain(same);
+    expect((await s.catalog.list({ priceChangedSince: '2099-01-01' })).total).toBe(0);
   });
 });
 

@@ -6,6 +6,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { Brand, Category, PriceChange, Product, ProductRow, Unit } from '#contracts/catalog.ts';
 import type { Page } from '#contracts/common.ts';
+import { todayIso } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
 import {
   Amount,
@@ -16,6 +17,7 @@ import {
   Checkbox,
   type Column,
   DataTable,
+  DateInput,
   Dialog,
   Field,
   fa,
@@ -39,6 +41,17 @@ import { ProductPicker } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
+import {
+  LABEL_JOB,
+  LABEL_SIZES,
+  type LabelItem,
+  type LabelJob,
+  type LabelKind,
+  type LabelSize,
+  labelItem,
+  savedLabelSize,
+  saveLabelSize,
+} from '../lib/labels.ts';
 import { useSession } from '../lib/session.tsx';
 
 /** Categories as an indented list (tree order). */
@@ -1084,38 +1097,47 @@ export function BulkPricePage() {
   );
 }
 
-export type LabelJob = {
-  kind: 'barcode' | 'shelf';
-  items: {
-    name: string;
-    code: string;
-    barcode: string | null;
-    price: number;
-    consumerPrice: number;
-    unit: string;
-    copies: number;
-  }[];
-};
-export const LABEL_JOB = 'label-job';
-
 export function LabelsPage() {
-  const [kind, setKind] = useState<LabelJob['kind']>('shelf');
-  const [items, setItems] = useState<LabelJob['items']>([]);
+  const { toast } = useFeedback();
+  const categories = useCategoryOptions();
+  const [kind, setKind] = useState<LabelKind>('shelf');
+  const [size, setSize] = useState<LabelSize>(savedLabelSize);
+  const [items, setItems] = useState<LabelItem[]>([]);
+  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [since, setSince] = useState<string | null>(todayIso());
+  const [adding, setAdding] = useState(false);
+  const total = items.reduce((a, i) => a + i.copies, 0);
+  const add = (more: LabelItem[]) =>
+    setItems((list) => [...list, ...more.filter((m) => !list.some((i) => i.code === m.code))]);
+  /** Adds a whole category, or every product whose price changed since a day (reprint shelf labels). */
+  const addMany = async (query: Record<string, unknown>, none: string) => {
+    setAdding(true);
+    try {
+      const page = await api.get<Page<ProductRow>>('/products', { ...query, pageSize: 500 });
+      if (!page.rows.length) toast(none, 'info');
+      add(page.rows.map(labelItem));
+    } finally {
+      setAdding(false);
+    }
+  };
+  const setCopies = (code: string, copies: number) =>
+    setItems((list) => list.map((x) => (x.code === code ? { ...x, copies } : x)));
   return (
     <>
       <PageHeader
         title="چاپ برچسب"
-        subtitle="برچسب بارکد برای کالاها یا برچسب قیمت قفسه"
+        subtitle="برچسب بارکد برای کالاها یا برچسب قیمت قفسه؛ روی برگه A4 یا رول لیبل‌پرینتر"
         actions={
           <Button
             icon={<Printer className="size-4.5" />}
-            disabled={items.length === 0}
+            disabled={total === 0}
             onClick={() => {
-              localStorage.setItem(LABEL_JOB, JSON.stringify({ kind, items } satisfies LabelJob));
+              saveLabelSize(size);
+              localStorage.setItem(LABEL_JOB, JSON.stringify({ kind, size, items } satisfies LabelJob));
               printDocument('/print/labels');
             }}
           >
-            چاپ {fa(items.reduce((a, i) => a + i.copies, 0))} برچسب
+            چاپ {fa(total)} برچسب
           </Button>
         }
       />
@@ -1127,26 +1149,77 @@ export function LabelsPage() {
           { value: 'barcode', label: 'برچسب بارکد' },
         ]}
       />
+      <Card className="mb-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Field label="کاغذ یا رول برچسب" hint="برای همین رایانه به خاطر سپرده می‌شود">
+            {(id) => (
+              <Select id={id} value={size} onChange={(e) => setSize(e.target.value as LabelSize)}>
+                {Object.entries(LABEL_SIZES).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="افزودن همه کالاهای یک گروه">
+            {(id) => (
+              <div className="flex gap-2">
+                <Select
+                  id={id}
+                  value={categoryId ?? ''}
+                  onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">انتخاب گروه</option>
+                  {categories.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  variant="secondary"
+                  disabled={!categoryId}
+                  loading={adding}
+                  onClick={() => addMany({ categoryId }, 'این گروه کالای فعالی ندارد')}
+                >
+                  افزودن
+                </Button>
+              </div>
+            )}
+          </Field>
+          <Field
+            label="کالاهایی که قیمتشان عوض شده، از تاریخ"
+            hint="برای عوض کردن برچسب قفسه پس از تغییر قیمت"
+          >
+            {(id) => (
+              <div className="flex gap-2">
+                <DateInput id={id} value={since} onChange={setSince} />
+                <Button
+                  variant="secondary"
+                  disabled={!since}
+                  loading={adding}
+                  onClick={() =>
+                    addMany({ priceChangedSince: since }, 'از این تاریخ قیمت کالایی تغییر نکرده است')
+                  }
+                >
+                  افزودن
+                </Button>
+              </div>
+            )}
+          </Field>
+        </div>
+      </Card>
       <Card padded={false}>
-        <div className="border-b border-line p-3">
-          <ProductPicker
-            value={null}
-            onPick={(p) => {
-              if (!p || items.some((i) => i.code === p.product.code)) return;
-              setItems([
-                ...items,
-                {
-                  name: p.product.name,
-                  code: p.product.code,
-                  barcode: p.product.barcode,
-                  price: p.product.salePrice,
-                  consumerPrice: p.product.consumerPrice,
-                  unit: p.product.unitName,
-                  copies: 1,
-                },
-              ]);
-            }}
-          />
+        <div className="flex items-center gap-2 border-b border-line p-3">
+          <div className="grow">
+            <ProductPicker value={null} onPick={(p) => p && add([labelItem(p.product)])} />
+          </div>
+          {items.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setItems([])}>
+              پاک کردن فهرست
+            </Button>
+          )}
         </div>
         <DataTable
           rows={items}
@@ -1161,7 +1234,7 @@ export function LabelsPage() {
                 i.barcode ? (
                   <span className="num">{fa(i.barcode)}</span>
                 ) : (
-                  <Badge tone="warn">بارکد ندارد</Badge>
+                  <span className="text-xs text-ink-2">کد کالا چاپ می‌شود</span>
                 ),
             },
             { key: 'p', header: 'قیمت', align: 'end', cell: (i) => <Amount rial={i.price} /> },
@@ -1169,26 +1242,12 @@ export function LabelsPage() {
               key: 'c',
               header: 'تعداد برچسب',
               cell: (i) => (
-                <TextInput
+                <QtyInput
                   className="w-24"
-                  dir="ltr"
-                  inputMode="numeric"
-                  value={i.copies}
-                  onChange={(e) =>
-                    setItems(
-                      items.map((x) =>
-                        x.code === i.code
-                          ? {
-                              ...x,
-                              copies: Math.max(
-                                1,
-                                Math.min(500, Number(e.target.value.replace(/\D/g, '')) || 1),
-                              ),
-                            }
-                          : x,
-                      ),
-                    )
-                  }
+                  aria-label={`تعداد برچسب ${i.name}`}
+                  value={i.copies ? i.copies * 1000 : null}
+                  onChange={(q) => setCopies(i.code, Math.min(500, Math.round((q ?? 0) / 1000)))}
+                  invalid={i.copies < 1}
                 />
               ),
             },

@@ -19,8 +19,8 @@ import { amountToWords } from '#iran/words.ts';
 import { Barcode, Button, cx, fa } from '#ui/index.ts';
 import { printNow } from '../lib/desktop.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
+import { LABEL_SIZES, type LabelItem, readLabelJob } from '../lib/labels.ts';
 import { useSession } from '../lib/session.tsx';
-import { LABEL_JOB, type LabelJob } from '../pages/catalog.tsx';
 
 const money = (rial: number) => formatMoney(rial, { label: false });
 
@@ -40,12 +40,16 @@ function PrintShell({
   children,
 }: {
   ready: boolean;
-  page: 'a4' | 'receipt58' | 'receipt80' | 'labels';
+  /** A named page, or the exact size of a label on a roll. */
+  page: 'a4' | 'receipt58' | 'receipt80' | 'labels' | { size: string; margin: string };
   children: ReactNode;
 }) {
   usePrintOnce(ready);
-  const size = { a4: 'A4', receipt58: '58mm auto', receipt80: '80mm auto', labels: 'A4' }[page];
-  const margin = page.startsWith('receipt') ? '0' : '10mm';
+  const size =
+    typeof page === 'object'
+      ? page.size
+      : { a4: 'A4', receipt58: '58mm auto', receipt80: '80mm auto', labels: 'A4' }[page];
+  const margin = typeof page === 'object' ? page.margin : page.startsWith('receipt') ? '0' : '10mm';
   return (
     <div className="min-h-dvh bg-surface-2 print:bg-white">
       <style>{`@page { size: ${size}; margin: ${margin}; } @media print { html, body { background: #fff !important; color: #000 !important; } }`}</style>
@@ -525,27 +529,57 @@ export function VoucherPrint() {
 
 // ———————————————————————————————— Labels
 
-function readJob(): LabelJob | null {
-  try {
-    const raw = localStorage.getItem(LABEL_JOB);
-    return raw ? (JSON.parse(raw) as LabelJob) : null;
-  } catch {
-    return null;
-  }
-}
-
 export function LabelsPrint() {
-  const job = readJob();
+  const job = readLabelJob();
   const copies = job
-    ? job.items.flatMap((item) => Array.from({ length: Math.max(1, Math.min(item.copies, 500)) }, () => item))
+    ? job.items.flatMap((item) => Array.from({ length: Math.max(0, Math.min(item.copies, 500)) }, () => item))
     : [];
   const today = formatJalali(new Date());
+  const roll = job && job.size !== 'a4' ? LABEL_SIZES[job.size] : null;
+  // A product without a manufacturer barcode gets its product code as a barcode: the register finds
+  // products by code too, so every label scans.
+  const scan = (l: LabelItem) => l.barcode ?? l.code;
   return (
-    <PrintShell ready={!!job} page="labels">
+    <PrintShell ready={!!job} page={roll ? { size: `${roll.w}mm ${roll.h}mm`, margin: '0' } : 'labels'}>
       {!job || copies.length === 0 ? (
         <p className="p-10 text-center">
           برچسبی برای چاپ انتخاب نشده است؛ از صفحه «برچسب و بارکد» کالاها را انتخاب کنید.
         </p>
+      ) : roll ? (
+        // Label printer: one label per page, exactly the size of the label.
+        <div className="flex flex-col items-center gap-2 py-2 print:block print:gap-0 print:py-0">
+          {copies.map((l, i) => (
+            <div
+              key={i}
+              style={{ width: `${roll.w}mm`, height: `${roll.h}mm` }}
+              className="flex flex-col items-center justify-between overflow-hidden bg-white p-[1.5mm] text-center text-black outline outline-1 outline-neutral-300 break-after-page print:outline-0"
+            >
+              <div
+                className={cx(
+                  'w-full font-bold leading-tight',
+                  job.kind === 'shelf' ? 'line-clamp-2 text-[10px]' : 'line-clamp-1 text-[8px]',
+                )}
+              >
+                {l.name}
+              </div>
+              {job.kind === 'shelf' && (
+                <div className="num text-[16px] font-black leading-none">
+                  {money(l.price)} <span className="text-[7px] font-medium">تومان / {l.unit}</span>
+                </div>
+              )}
+              <Barcode
+                code={scan(l)}
+                height={job.kind === 'shelf' ? Math.max(14, roll.h * 0.6) : Math.max(22, roll.h * 1.1)}
+                // 1px = 0.26 mm a bar: the smallest EAN-13 a scanner still reads (80% size).
+                moduleWidth={1}
+                showText={job.kind === 'barcode'}
+              />
+              {job.kind === 'barcode' && (
+                <div className="num text-[8px] font-bold">{money(l.price)} تومان</div>
+              )}
+            </div>
+          ))}
+        </div>
       ) : job.kind === 'barcode' ? (
         <div className="mx-auto grid w-[190mm] grid-cols-5 gap-[2mm] bg-white p-2 text-black print:p-0">
           {copies.map((l, i) => (
@@ -554,11 +588,7 @@ export function LabelsPrint() {
               className="flex h-[25mm] flex-col items-center justify-between overflow-hidden rounded-sm border border-dashed border-neutral-400 p-[1mm] text-center text-[8px] break-inside-avoid print:border-neutral-300"
             >
               <div className="line-clamp-1 w-full font-bold">{l.name}</div>
-              {l.barcode ? (
-                <Barcode code={l.barcode} height={34} moduleWidth={1} />
-              ) : (
-                <span className="num text-[11px]">{fa(l.code)}</span>
-              )}
+              <Barcode code={scan(l)} height={34} moduleWidth={1} />
               <div className="num font-bold">{money(l.price)} تومان</div>
             </div>
           ))}
@@ -589,7 +619,7 @@ export function LabelsPrint() {
               </div>
               <div className="flex items-end justify-between text-[7px]">
                 <span className="num">{fa(l.code)}</span>
-                {l.barcode && <Barcode code={l.barcode} height={16} moduleWidth={0.7} showText={false} />}
+                <Barcode code={scan(l)} height={16} moduleWidth={0.7} showText={false} />
                 <span className="num">{today}</span>
               </div>
             </div>

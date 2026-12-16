@@ -3,6 +3,7 @@ import { formatMoney, lineAmount } from '#iran/money.ts';
 import { toEnDigits, toFaDigits } from '#iran/text.ts';
 import {
   id,
+  isoDate,
   ListQuery,
   MAX_QTY_MILLI,
   MAX_RIAL,
@@ -101,6 +102,8 @@ export const ProductQuery = ListQuery.extend({
   categoryId: queryId,
   brandId: queryId,
   status: z.enum(['all', 'active', 'inactive']).default('active'),
+  /** Only products whose sale price changed on or after this day (Tehran): shelf labels to reprint. */
+  priceChangedSince: isoDate.optional(),
 });
 
 export const BulkPriceInput = z

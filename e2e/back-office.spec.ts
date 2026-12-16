@@ -123,3 +123,31 @@ test('the demo store offers one-tap sign-in as each role and says it is a demo',
   await expect(page.getByRole('note')).toContainText('نسخه نمایشی');
   expect(errors).toEqual([]);
 });
+
+test('labels for a whole category print one per page on a label roll, typed counts in Persian digits', async ({
+  page,
+  context,
+}) => {
+  const errors = watchErrors(page);
+  // The print view prints on its own; here the test reads it instead.
+  await context.addInitScript(() => {
+    (globalThis as unknown as { print: () => void }).print = () => {};
+  });
+  await login(page, 'manager');
+  await page.goto('/labels');
+  await page.getByLabel('افزودن همه کالاهای یک گروه').selectOption({ index: 2 });
+  await page.getByRole('button', { name: 'افزودن', exact: true }).first().click();
+  const counts = page.getByLabel(/^تعداد برچسب/);
+  await expect(counts.first()).toBeVisible();
+  const products = await counts.count();
+  await counts.first().fill('۳');
+  await page.getByRole('tab', { name: 'برچسب بارکد' }).click();
+  await page.getByLabel('کاغذ یا رول برچسب').selectOption('40x30');
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: `چاپ ${(products + 2).toLocaleString('fa-IR')} برچسب` }).click();
+  const print = await popup;
+  const labels = print.locator('.break-after-page');
+  await expect(labels).toHaveCount(products + 2);
+  await expect(labels.locator('svg')).toHaveCount(products + 2);
+  expect(errors).toEqual([]);
+});

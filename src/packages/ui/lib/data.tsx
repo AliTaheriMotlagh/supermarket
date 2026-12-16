@@ -209,6 +209,11 @@ export function Picker({
   const listId = useId();
   const searchRef = useRef(search);
   searchRef.current = search;
+  /** The query `options` answer; a scanner's Enter comes before the search for its code returns. */
+  const optionsFor = useRef<string | null>(null);
+  /** Enter was pressed before the options for the query arrived: pick the first when they do. */
+  const enterWaiting = useRef(false);
+  const pickRef = useRef<(o: PickerOption | null) => void>(() => {});
 
   useEffect(() => {
     if (!editing) return;
@@ -220,6 +225,11 @@ export function Picker({
         if (live) {
           setOptions(found);
           setActive(0);
+          optionsFor.current = q;
+          if (enterWaiting.current) {
+            enterWaiting.current = false;
+            if (found[0]) pickRef.current(found[0]);
+          }
         }
       } finally {
         if (live) setBusy(false);
@@ -236,6 +246,7 @@ export function Picker({
     setEditing(false);
     setQ('');
   };
+  pickRef.current = pick;
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -243,6 +254,9 @@ export function Picker({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActive((a) => Math.max(a - 1, 0));
+    } else if (e.key === 'Enter' && editing && q !== '' && optionsFor.current !== q) {
+      e.preventDefault();
+      enterWaiting.current = true;
     } else if (e.key === 'Enter' && editing && options[active]) {
       e.preventDefault();
       pick(options[active]!);
@@ -268,7 +282,9 @@ export function Picker({
         value={editing ? q : (selected?.label ?? '')}
         onFocus={() => setEditing(true)}
         onBlur={() => setTimeout(() => setEditing(false), 150)}
+        data-scan
         onChange={(e) => {
+          enterWaiting.current = false;
           setEditing(true);
           setQ(e.target.value);
           if (clearable && e.target.value === '') onPick(null);

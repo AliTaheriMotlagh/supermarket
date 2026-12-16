@@ -96,3 +96,20 @@ test('the user guide opens from the top bar, served by the store server (works o
   expect(errors).toEqual([]);
   expect(failed).toEqual([]);
 });
+
+test('a barcode scanned into an invoice adds its own product, even when Enter comes before the search', async ({
+  page,
+}) => {
+  const errors = watchErrors(page);
+  await login(page, 'purchaser');
+  await page.goto('/purchases/new');
+  const add = page.getByPlaceholder('افزودن کالا: نام، کد یا اسکن بارکد…');
+  await expect(add).toBeFocused();
+  // The list for the empty field is showing; a scanner types the barcode and Enter at once.
+  await expect(page.getByRole('listbox').getByRole('option').first()).toBeVisible();
+  await add.fill('6260100316768');
+  await add.press('Enter');
+  await expect(page.locator('tbody tr').first()).toContainText('ماست کم‌چرب');
+  await expect(page.locator('tbody tr')).toHaveCount(2); // the line and the «add» row
+  expect(errors).toEqual([]);
+});

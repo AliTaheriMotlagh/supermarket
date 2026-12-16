@@ -87,3 +87,75 @@ test('a card payment is charged on the register card reader and saved with its r
   ]);
   expect(errors).toEqual([]);
 });
+
+test('a lettered barcode scanned with the Persian keyboard layout on finds its product, with Enter or Tab after it', async ({
+  page,
+  request,
+}) => {
+  // The manager gives a product the barcode «AB-12».
+  await request.post('/api/auth/login', { data: { username: 'manager', password: 'demo1234' } });
+  const list = (await (await request.get('/api/products', { params: { q: 'ماست' } })).json()) as {
+    rows: { id: number }[];
+  };
+  const id = list.rows[0]!.id;
+  const product = (await (await request.get(`/api/products/${id}`)).json()) as {
+    barcodes: { code: string; unitId: number | null }[];
+  };
+  const put = await request.put(`/api/products/${id}`, {
+    data: { ...product, barcodes: [...product.barcodes, { code: 'AB-12', unitId: null }] },
+  });
+  expect(put.ok(), await put.text()).toBe(true);
+
+  const errors = watchErrors(page);
+  await login(page, 'cashier');
+  const scan = page.getByLabel('بارکد یا نام کالا');
+  // The shift may still be open from an earlier test.
+  const start = page.getByRole('button', { name: 'شروع فروش' });
+  await expect(start.or(scan)).toBeVisible();
+  if (await start.isVisible()) await start.click();
+  // Straight away, before the register has its catalog: the scan waits for it.
+  await scan.focus();
+
+  // What Chrome receives from a scanner while Windows' Persian layout is on: the physical keys of
+  // «AB-12» (Shift for capitals), typing Persian marks and digits, at scanner speed.
+  const cdp = await page.context().newCDPSession(page);
+  const SHIFT = 8;
+  const scanKeys = async (suffix: 'Enter' | 'Tab') => {
+    for (const [text, code, modifiers] of [
+      ['َ', 'KeyA', SHIFT],
+      ['إ', 'KeyB', SHIFT],
+      ['-', 'Minus', 0],
+      ['۱', 'Digit1', 0],
+      ['۲', 'Digit2', 0],
+    ] as const) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: text, code, text, modifiers });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: text, code, modifiers });
+    }
+    const vk = suffix === 'Enter' ? 13 : 9;
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: suffix,
+      code: suffix,
+      windowsVirtualKeyCode: vk,
+      ...(suffix === 'Enter' ? { text: '\r' } : {}),
+    });
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: suffix,
+      code: suffix,
+      windowsVirtualKeyCode: vk,
+    });
+  };
+
+  await scanKeys('Enter');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.locator('tbody tr').first()).toContainText('ماست');
+  await expect(scan).toHaveValue('');
+
+  await scanKeys('Tab');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.locator('tbody tr').first().locator('td').nth(2)).toHaveText(/^۲/);
+  await expect(scan).toBeFocused();
+  await expect(page.getByText(/پیدا نشد/)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

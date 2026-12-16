@@ -4,7 +4,8 @@
 //
 // Keys: type or scan + Enter · «۳*» before a code sells three · ↑↓ choose a line · + / − change it ·
 // Delete removes it · F2 edit line · F3 return · F4 customer · F7 invoice discount · F8 hold ·
-// F9 recall · F10 or Enter on an empty box: payment.
+// F9 recall · F10 or Enter on an empty box: payment (there F6 cash · F7 card reader · F8 card to card ·
+// F9 credit). Scans through any keyboard layout: see lib/scanner.ts.
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -326,14 +327,9 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     beep(true);
   };
 
-  const onEnter = () => {
-    if (results.length)
-      return add(results[Math.min(active, results.length - 1)]!, null, null, parseMultiplier(query).times);
-    const { times, code } = parseMultiplier(query);
-    if (!code) {
-      if (cart.lines.length) setModal('pay');
-      return;
-    }
+  /** A code scanned or typed with Enter: a barcode, product code or scale label, else a name. */
+  const enterCode = (text: string) => {
+    const { times, code } = parseMultiplier(text);
     const hit = resolveScan(index, toEnDigits(code), settings.scale);
     if (hit) return add(hit.item, hit.unitId, hit.qty, times);
     const found = searchItems(catalog?.items ?? [], code, 2);
@@ -341,6 +337,30 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     beep(false);
     toast(`کالایی با «${code}» پیدا نشد`, 'error');
     setQuery('');
+  };
+
+  // Scans made while the catalog is still loading wait for it instead of being lost.
+  const waiting = useRef<string[]>([]);
+  useEffect(() => {
+    if (!catalog || !waiting.current.length) return;
+    const codes = waiting.current;
+    waiting.current = [];
+    for (const c of codes) enterCode(c);
+  });
+
+  const onEnter = () => {
+    if (results.length)
+      return add(results[Math.min(active, results.length - 1)]!, null, null, parseMultiplier(query).times);
+    if (!parseMultiplier(query).code) {
+      if (cart.lines.length) setModal('pay');
+      return;
+    }
+    if (!catalog) {
+      waiting.current.push(query);
+      setQuery('');
+      return;
+    }
+    enterCode(query);
   };
 
   const hold = async () => {
@@ -466,6 +486,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             <ScanLine className="pointer-events-none absolute inset-y-0 right-4 my-auto size-6 text-ink-3" />
             <input
               ref={scan}
+              data-scan
               autoFocus
               value={query}
               onChange={(e) => {
@@ -1037,12 +1058,32 @@ function PaymentDialog({
     }
   };
   const go = () => void (needsCharge ? charge() : submit());
-  const allTo = (method: 'card' | 'transfer' | 'credit') => {
-    setCard(method === 'card' ? total : 0);
+  const allTo = (method: 'cash' | 'card' | 'transfer' | 'credit') => {
+    if (approval && method !== 'card') return;
+    if (!approval) setCard(method === 'card' ? total : 0);
     setTransfer(method === 'transfer' ? total : 0);
     setCredit(method === 'credit' ? total : 0);
-    setTendered(0);
+    setTendered(method === 'cash' ? null : 0);
   };
+  // F6–F9 put the whole amount on one method: most sales are paid one way.
+  const keys = useRef(allTo);
+  keys.current = allTo;
+  useEffect(() => {
+    const methods: Record<string, 'cash' | 'card' | 'transfer' | 'credit'> = {
+      F6: 'cash',
+      F7: 'card',
+      F8: 'transfer',
+      F9: 'credit',
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const m = methods[e.key];
+      if (!m || (m === 'credit' && (!canCredit || !customer))) return;
+      e.preventDefault();
+      keys.current(m);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canCredit, customer]);
   return (
     <Dialog
       open
@@ -1098,25 +1139,18 @@ function PaymentDialog({
           </span>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => {
-              allTo('card');
-              setCard(0);
-              setTendered(null);
-            }}
-          >
-            همه نقد
+          <Button variant="secondary" disabled={!!approval} onClick={() => allTo('cash')}>
+            همه نقد <Kbd>F6</Kbd>
           </Button>
           <Button variant="secondary" disabled={!!approval} onClick={() => allTo('card')}>
-            همه کارتخوان
+            همه کارتخوان <Kbd>F7</Kbd>
           </Button>
-          <Button variant="secondary" onClick={() => allTo('transfer')}>
-            همه کارت به کارت
+          <Button variant="secondary" disabled={!!approval} onClick={() => allTo('transfer')}>
+            همه کارت به کارت <Kbd>F8</Kbd>
           </Button>
           {canCredit && (
-            <Button variant="secondary" disabled={!customer} onClick={() => allTo('credit')}>
-              همه نسیه
+            <Button variant="secondary" disabled={!customer || !!approval} onClick={() => allTo('credit')}>
+              همه نسیه <Kbd>F9</Kbd>
             </Button>
           )}
         </div>

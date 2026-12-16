@@ -3,7 +3,7 @@
  * unit prices, unit factors, VAT rates, consumer prices and cash rounding), so the amount the cashier
  * collects is the amount the server accepts. Also: finding what a scanned code means.
  */
-import { parseScaleBarcode, type ScaleFormat } from '#barcode/index.ts';
+import { normalizeBarcode, parseScaleBarcode, type ScaleFormat } from '#barcode/index.ts';
 import type { PosItem } from '#contracts/catalog.ts';
 import { lineAmount, type Rial, type RoundingMode } from '#iran/money.ts';
 import { type PricedDoc, priceDocument } from './index.ts';
@@ -87,7 +87,8 @@ export type ScanResult = { item: PosItem; unitId: number | null; qty: number | n
  */
 export function resolveScan(index: CatalogIndex, raw: string, scale: ScaleFormat): ScanResult | null {
   const code = raw.trim();
-  const barcode = index.byBarcode.get(code);
+  // Barcodes are stored as normalizeBarcode leaves them (upper case): Caps Lock must not matter.
+  const barcode = index.byBarcode.get(code) ?? index.byBarcode.get(normalizeBarcode(code));
   if (barcode) return { item: index.byId.get(barcode.id)!, unitId: barcode.unitId, qty: null };
   const byCode = index.byCode.get(code);
   if (byCode !== undefined) return { item: index.byId.get(byCode)!, unitId: null, qty: null };

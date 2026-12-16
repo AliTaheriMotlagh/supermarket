@@ -606,6 +606,8 @@ function ProductEditor({ product }: { product: Product | null }) {
                           dir="ltr"
                           className="num"
                           placeholder="اسکن یا تایپ کنید"
+                          // The scanner's Enter ends the barcode; it must not save the form half filled.
+                          onKeyDown={(x) => x.key === 'Enter' && x.preventDefault()}
                           value={b.code}
                           onChange={(x) =>
                             form.set(

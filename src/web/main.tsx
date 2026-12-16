@@ -4,7 +4,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FeedbackProvider } from '#ui/index.ts';
 import { App } from './app.tsx';
+import { installScannerFix } from './lib/scanner.ts';
 import { SessionProvider } from './lib/session.tsx';
+
+installScannerFix();
 
 const theme = localStorage.getItem('theme');
 if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;

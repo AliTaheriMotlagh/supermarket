@@ -8,13 +8,13 @@ Each folder is a module with a small interface and a deep implementation.
 
 `npm run lint:boundaries` enforces these rules and the layers below.
 
-| Layer                       | Modules                                                                                                                       | May depend on                                                             |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Shared (browser and server) | `iran`, `barcode`, `pricing`, `contracts`                                                                                     | each other; no Node built-ins                                             |
-| Foundation                  | `db`, `platform`                                                                                                              | shared                                                                    |
-| Business                    | `settings`, `auth`, `accounting`, `parties`, `catalog`, `inventory`, `treasury`, `sales`, `purchasing`, `visitors`, `reports` | foundation, shared, other business modules                                |
-| Composition root            | `system`                                                                                                                      | everything server-side; nothing depends on it except the server and tests |
-| Browser                     | `ui`                                                                                                                          | shared                                                                    |
+| Layer                       | Modules                                                                                                                                                | May depend on                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Shared (browser and server) | `iran`, `barcode`, `pricing`, `contracts`                                                                                                              | each other; no Node built-ins                                             |
+| Foundation                  | `db`, `platform`                                                                                                                                       | shared                                                                    |
+| Business                    | `settings`, `auth`, `accounting`, `parties`, `catalog`, `inventory`, `treasury`, `sales`, `purchasing`, `visitors`, `reports`, `moadian`, `cardreader` | foundation, shared, other business modules                                |
+| Composition root            | `system`                                                                                                                                               | everything server-side; nothing depends on it except the server and tests |
+| Browser                     | `ui`                                                                                                                                                   | shared                                                                    |
 
 | Module       | Owns                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,5 +35,7 @@ Each folder is a module with a small interface and a deep implementation.
 | `purchasing` | Purchases and purchase returns                                                                                                                                      |
 | `visitors`   | Orders, commissions                                                                                                                                                 |
 | `reports`    | Dashboard and management reports                                                                                                                                    |
+| `moadian`    | Electronic invoices to سامانه مؤدیان: tax id, invoice JSON, JWS/JWE client, queue, follow-up                                                                        |
+| `cardreader` | Charging a register's card reader through a driver (simulator, bridge); the trail of card requests                                                                  |
 | `system`     | Builds and wires every module; bootstrap and demo data                                                                                                              |
 | `ui`         | Design system ([README](ui/README.md))                                                                                                                              |

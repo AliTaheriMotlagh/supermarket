@@ -37,6 +37,7 @@ const PAGES = [
   '/ledger',
   '/statements',
   '/fiscal-years',
+  '/moadian',
   '/reports/sales',
   '/reports/vat',
   '/reports/valuation',

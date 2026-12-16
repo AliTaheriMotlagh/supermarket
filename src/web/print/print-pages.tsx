@@ -7,6 +7,7 @@ import { Printer } from 'lucide-react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
 import type { Voucher } from '#contracts/accounting.ts';
+import type { SaleTaxInfo } from '#contracts/moadian.ts';
 import type { Party } from '#contracts/parties.ts';
 import type { Purchase } from '#contracts/purchasing.ts';
 import { PAYMENT_METHODS, type SaleDetail } from '#contracts/sales.ts';
@@ -70,24 +71,36 @@ export function SalePrint() {
       ? `/parties/${sale.customerId}`
       : null,
   ).data;
+  const tax = useApi<SaleTaxInfo | null>(`/sales/${id}/tax`);
+  const taxid = tax.data && !tax.data.taxid.startsWith('LOCAL') ? tax.data.taxid : null;
   const needsCustomer = sale?.channel === 'invoice' && !!sale.customerId && can('parties.read');
-  const ready = !!sale && !!settings && (!needsCustomer || !!customer);
+  const ready = !!sale && !!settings && !tax.isLoading && (!needsCustomer || !!customer);
   if (sale?.channel === 'pos' || !sale) {
     const width = settings?.pos.receiptWidthMm ?? 80;
     return (
       <PrintShell ready={ready} page={width === 58 ? 'receipt58' : 'receipt80'}>
-        {sale && settings && <Receipt sale={sale} settings={settings} width={width} />}
+        {sale && settings && <Receipt sale={sale} settings={settings} width={width} taxid={taxid} />}
       </PrintShell>
     );
   }
   return (
     <PrintShell ready={ready} page="a4">
-      {settings && <InvoiceA4 sale={sale} settings={settings} customer={customer ?? null} />}
+      {settings && <InvoiceA4 sale={sale} settings={settings} customer={customer ?? null} taxid={taxid} />}
     </PrintShell>
   );
 }
 
-function Receipt({ sale, settings, width }: { sale: SaleDetail; settings: Settings; width: 58 | 80 }) {
+function Receipt({
+  sale,
+  settings,
+  width,
+  taxid,
+}: {
+  sale: SaleDetail;
+  settings: Settings;
+  width: 58 | 80;
+  taxid: string | null;
+}) {
   const s = settings.store;
   const isReturn = sale.kind === 'return';
   return (
@@ -115,6 +128,14 @@ function Receipt({ sale, settings, width }: { sale: SaleDetail; settings: Settin
         <span>صندوقدار: {sale.cashierName}</span>
       </div>
       {sale.customerName && <div>مشتری: {sale.customerName}</div>}
+      {taxid && (
+        <div className="flex justify-between">
+          <span>شماره مالیاتی</span>
+          <span dir="ltr" className="num">
+            {taxid}
+          </span>
+        </div>
+      )}
       <table className="mt-1 w-full border-y border-dashed border-black">
         <thead>
           <tr className="border-b border-dashed border-black">
@@ -181,15 +202,17 @@ function InvoiceA4({
   sale,
   settings,
   customer,
+  taxid,
 }: {
   sale: SaleDetail;
   settings: Settings;
   customer: Party | null;
+  taxid: string | null;
 }) {
   const s = settings.store;
   const title = sale.kind === 'return' ? 'صورتحساب برگشت از فروش' : 'صورتحساب فروش کالا و خدمات';
   return (
-    <A4 title={title} number={sale.number} date={sale.date} storeName={s.name}>
+    <A4 title={title} number={sale.number} date={sale.date} storeName={s.name} taxid={taxid}>
       <PartyBox
         title="مشخصات فروشنده"
         rows={[
@@ -262,12 +285,15 @@ function A4({
   number,
   date,
   storeName,
+  taxid,
   children,
 }: {
   title: string;
   number: number;
   date: string;
   storeName: string;
+  /** شماره منحصربه‌فرد مالیاتی, when the invoice has one. */
+  taxid?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -282,6 +308,14 @@ function A4({
           <div>
             تاریخ: <span className="num">{formatJalali(date)}</span>
           </div>
+          {taxid && (
+            <div>
+              شماره مالیاتی:{' '}
+              <span dir="ltr" className="num">
+                {taxid}
+              </span>
+            </div>
+          )}
         </div>
       </header>
       {children}

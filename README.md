@@ -13,6 +13,8 @@
 - **Visitors**: phone app for field sales reps (their customers with balances, orders at wholesale price, saved drafts), order approval into invoices, commission by period.
 - **Treasury**: cash boxes and bank accounts (Sheba, card), receipts and payments, transfers, Sayad cheques with their full life cycle and endorsement.
 - **Accounting**: three-level chart with detail accounts, automatic vouchers for every event, manual vouchers, reversals, six-column trial balance, ledgers, income statement, balance sheet, year-end closing, renumbering.
+- **سامانه مؤدیان**: every sale and return becomes a signed, encrypted electronic invoice, sent in the background and followed to acceptance; the tax id prints on receipts and invoices; rejections show the tax administration's messages, with one-click resend.
+- **Card readers**: the register charges its card reader and saves the reference number; a bridge contract for any PSP, a simulator for training, and a warning for approved charges without a receipt.
 - **Reports**: live dashboard, sales by product/day/category/cashier/hour, VAT return figures, Excel export.
 - **Administration**: roles with fine-grained permissions, users, audit log, settings, daily backups, CLI for restore and password reset.
 

@@ -2,7 +2,8 @@
  * Server configuration from environment variables (documented in .env.example). Parsed once at
  * start-up: a bad value stops the server with a message naming the variable, instead of failing later.
  */
-import { existsSync } from 'node:fs';
+import { createPrivateKey, X509Certificate } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -24,6 +25,9 @@ const EnvSchema = z.object({
   BACKUP_KEEP: z.coerce.number().int().min(1).default(14),
   WEB_ROOT: z.string().optional(),
   SECURE_COOKIES: flag.default(false),
+  MOADIAN_PRIVATE_KEY_FILE: z.string().optional(),
+  MOADIAN_CERTIFICATE_FILE: z.string().optional(),
+  MOADIAN_URL: z.url().optional(),
 });
 
 export type Config = {
@@ -39,6 +43,8 @@ export type Config = {
   /** Built web app to serve, or null when it is not built (development: Vite serves it). */
   webRoot: string | null;
   secureCookies: boolean;
+  /** Signing key and certificate for سامانه مؤدیان, read from the files named in the environment. */
+  moadian: { privateKey: string; certificate: string; baseUrl?: string } | null;
 };
 
 export class ConfigError extends Error {}
@@ -69,5 +75,35 @@ export function loadConfig(
     backupKeep: e.BACKUP_KEEP,
     webRoot: existsSync(join(webRoot, 'index.html')) ? webRoot : null,
     secureCookies: e.SECURE_COOKIES,
+    moadian: moadianCredentials(e, cwd),
   };
+}
+
+function moadianCredentials(e: z.infer<typeof EnvSchema>, cwd: string): Config['moadian'] {
+  const keyFile = e.MOADIAN_PRIVATE_KEY_FILE;
+  const certFile = e.MOADIAN_CERTIFICATE_FILE;
+  if (!keyFile && !certFile) return null;
+  if (!keyFile || !certFile)
+    throw new ConfigError(
+      'Invalid configuration: set both MOADIAN_PRIVATE_KEY_FILE and MOADIAN_CERTIFICATE_FILE',
+    );
+  const read = (name: string, file: string) => {
+    const path = resolve(cwd, file);
+    if (!existsSync(path)) throw new ConfigError(`Invalid configuration: ${name}: file not found (${path})`);
+    return readFileSync(path, 'utf8');
+  };
+  const privateKey = read('MOADIAN_PRIVATE_KEY_FILE', keyFile);
+  const certificate = read('MOADIAN_CERTIFICATE_FILE', certFile);
+  try {
+    createPrivateKey(privateKey);
+  } catch {
+    throw new ConfigError('Invalid configuration: MOADIAN_PRIVATE_KEY_FILE is not a PEM private key');
+  }
+  if (certificate.includes('BEGIN CERTIFICATE'))
+    try {
+      new X509Certificate(certificate);
+    } catch {
+      throw new ConfigError('Invalid configuration: MOADIAN_CERTIFICATE_FILE is not a valid certificate');
+    }
+  return { privateKey, certificate, baseUrl: e.MOADIAN_URL };
 }

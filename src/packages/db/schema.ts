@@ -259,6 +259,8 @@ export const units = pgTable('units', {
   id: pk(),
   name: text().notNull().unique(),
   isDecimal: boolean().notNull().default(false),
+  /** Measurement unit code of سامانه مؤدیان (mu), e.g. 1627 for عدد. */
+  taxCode: text(),
 });
 
 export const brands = pgTable('brands', {
@@ -574,6 +576,13 @@ export const registers = pgTable('registers', {
     .references(() => cashBoxes.id),
   bankAccountId: ref().references(() => bankAccounts.id),
   isActive: boolean().notNull().default(true),
+  /** How this register reaches its card reader (کارتخوان); null = card payments are keyed in by hand. */
+  cardReader: jsonb().$type<{
+    driver: 'simulator' | 'bridge';
+    url?: string;
+    terminalId?: string;
+    timeoutSec?: number;
+  }>(),
 });
 
 export const shifts = pgTable(
@@ -826,4 +835,68 @@ export const commissionRuns = pgTable(
     createdAt: now(),
   },
   (t) => [index().on(t.visitorId, t.fromDate)],
+);
+
+// ─── سامانه مؤدیان ─────────────────────────────────────────────────────────────────────────
+
+/** The electronic invoice sent to سامانه مؤدیان for a sale or a return, and its fate. */
+export const taxInvoices = pgTable(
+  'tax_invoices',
+  {
+    id: pk(),
+    saleId: ref()
+      .notNull()
+      .references(() => sales.id),
+    /** ins: 1 original, 3 cancellation, 4 return from sale. */
+    subject: smallint().notNull(),
+    /** inty: 1 with buyer identity, 2 buyer optional. */
+    invoiceType: smallint().notNull(),
+    serial: bigint({ mode: 'number' }).notNull().unique(),
+    taxid: text().notNull().unique(),
+    irtaxid: text(),
+    /** Invoice time in milliseconds since 1970 (part of the tax id). */
+    indatim: bigint({ mode: 'number' }).notNull(),
+    status: text({ enum: ['queued', 'sent', 'success', 'failed'] })
+      .notNull()
+      .default('queued'),
+    /** requestTraceId of the last send. */
+    uid: text().notNull().unique(),
+    referenceNumber: text(),
+    payload: text(),
+    errors: jsonb().$type<string[]>().notNull().default([]),
+    warnings: jsonb().$type<string[]>().notNull().default([]),
+    attempts: integer().notNull().default(0),
+    createdAt: now(),
+    sentAt: instant(),
+    decidedAt: instant(),
+  },
+  (t) => [uniqueIndex().on(t.saleId), index().on(t.status)],
+);
+
+/** Every request sent to a register's card reader, approved or not: the trail for disputes. */
+export const cardTransactions = pgTable(
+  'card_transactions',
+  {
+    id: pk(),
+    clientUuid: text().notNull().unique(),
+    registerId: ref()
+      .notNull()
+      .references(() => registers.id),
+    shiftId: ref().references(() => shifts.id),
+    amount: amount(),
+    status: text({ enum: ['pending', 'approved', 'declined', 'error'] })
+      .notNull()
+      .default('pending'),
+    /** شماره مرجع (RRN) of an approved payment. */
+    rrn: text(),
+    trace: text(),
+    maskedPan: text(),
+    terminalId: text(),
+    message: text(),
+    createdBy: ref()
+      .notNull()
+      .references(() => users.id),
+    at: now(),
+  },
+  (t) => [index().on(t.shiftId)],
 );

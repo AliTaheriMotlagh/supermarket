@@ -26,7 +26,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { PosItem } from '#contracts/catalog.ts';
-import type { Register, SaleDetail, ShiftSummary } from '#contracts/sales.ts';
+import type { CardPayment, Register, SaleDetail, ShiftSummary } from '#contracts/sales.ts';
 import { DEFAULT_SETTINGS } from '#contracts/settings.ts';
 import { formatJalaliDateTime } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
@@ -224,6 +224,9 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   const { me, can, logout } = useSession();
   const { toast } = useFeedback();
   const settings = useSettings() ?? DEFAULT_SETTINGS;
+  const register = useApi<Register[]>('/registers', undefined, { staleTime: 5 * 60_000 }).data?.find(
+    (r) => r.id === shift.registerId,
+  );
   const [catalog, setCatalog] = useState<LocalCatalog | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [online, setOnline] = useState(navigator.onLine);
@@ -691,9 +694,14 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
           total={priced.total}
           customer={cart.customer}
           canCredit={can('pos.credit')}
+          shiftId={shift.id}
+          cardReader={!!register?.cardReader}
           onClose={closeModal}
           onPay={async (t) => {
             const p = paymentsOf(priced.total, t);
+            const payments = p.payments.map((x) =>
+              x.method === 'card' && t.cardReference ? { ...x, reference: t.cardReference } : x,
+            );
             const body = {
               clientUuid: crypto.randomUUID(),
               shiftId: shift.id,
@@ -706,7 +714,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
                 discount: l.discount,
               })),
               invoiceDiscount: cart.invoiceDiscount || undefined,
-              payments: p.payments,
+              payments,
               cashTendered: t.tendered || undefined,
             };
             try {
@@ -962,16 +970,30 @@ function PaymentDialog({
   total,
   customer,
   canCredit,
+  shiftId,
+  cardReader,
   onClose,
   onPay,
 }: {
   total: number;
   customer: { id: number; name: string } | null;
   canCredit: boolean;
+  shiftId: number;
+  /** The register has a connected card reader: the card amount is charged on it before saving. */
+  cardReader: boolean;
   onClose: () => void;
-  onPay: (t: { card: number; transfer: number; credit: number; tendered: number }) => Promise<void>;
+  onPay: (t: {
+    card: number;
+    transfer: number;
+    credit: number;
+    tendered: number;
+    cardReference?: string;
+  }) => Promise<void>;
 }) {
   const [card, setCard] = useState(0);
+  const [approval, setApproval] = useState<CardPayment | null>(null);
+  const [charging, setCharging] = useState(false);
+  const [manualCard, setManualCard] = useState(false);
   const [transfer, setTransfer] = useState(0);
   const [credit, setCredit] = useState(0);
   const [tendered, setTendered] = useState<number | null>(null);
@@ -982,17 +1004,44 @@ function PaymentDialog({
   const p = paymentsOf(total, t);
   const problem =
     p.problem ?? (credit > 0 && !customer ? 'برای فروش نسیه ابتدا مشتری را انتخاب کنید (F4)' : null);
-  const submit = async () => {
+  const needsCharge = cardReader && card > 0 && !approval && !manualCard;
+  const submit = async (cardReference = approval?.rrn ?? undefined) => {
     if (problem || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await onPay(t);
+      await onPay({ ...t, cardReference });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
     }
   };
+  /** Sends the card amount to the terminal and waits; on approval the sale is saved with its RRN. */
+  const charge = async () => {
+    if (problem || charging || busy) return;
+    setCharging(true);
+    setError(null);
+    try {
+      const r = await api.post<CardPayment>('/pos/card-payments', {
+        clientUuid: crypto.randomUUID(),
+        shiftId,
+        amount: card,
+      });
+      if (r.status === 'approved') {
+        setApproval(r);
+        beep(true);
+        await submit(r.rrn ?? undefined);
+      } else {
+        beep(false);
+        setError(r.message ?? 'تراکنش ناموفق بود');
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCharging(false);
+    }
+  };
+  const go = () => void (needsCharge ? charge() : submit());
   const allTo = (method: 'card' | 'transfer' | 'credit') => {
     setCard(method === 'card' ? total : 0);
     setTransfer(method === 'transfer' ? total : 0);
@@ -1006,18 +1055,47 @@ function PaymentDialog({
       size="lg"
       title="دریافت وجه"
       footer={
-        <Button size="lg" loading={busy} disabled={!!problem} onClick={() => void submit()}>
-          ثبت فروش (Enter)
-        </Button>
+        <>
+          {cardReader && card > 0 && !approval && (
+            <Button variant="ghost" onClick={() => setManualCard((m) => !m)}>
+              {manualCard ? 'ارسال به کارتخوان' : 'کارت روی دستگاه کشیده شد (ثبت دستی)'}
+            </Button>
+          )}
+          <span className="grow" />
+          <Button size="lg" loading={busy || charging} disabled={!!problem} onClick={go}>
+            {needsCharge ? `ارسال ${formatMoney(card)} به کارتخوان (Enter)` : 'ثبت فروش (Enter)'}
+          </Button>
+        </>
       }
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          go();
         }}
         className="flex flex-col gap-4"
       >
+        {charging && (
+          <div className="flex items-center gap-3 rounded-xl bg-info-soft px-4 py-3 text-info-ink">
+            <Spinner />
+            <span className="text-base font-semibold">
+              مبلغ به کارتخوان ارسال شد؛ منتظر کشیدن کارت مشتری…
+            </span>
+          </div>
+        )}
+        {approval && (
+          <div className="rounded-xl bg-good-soft px-4 py-3 text-good-ink">
+            پرداخت کارتی تأیید شد — شماره مرجع{' '}
+            <span className="num" dir="ltr">
+              {approval.rrn}
+            </span>
+            {approval.maskedPan && (
+              <span className="num ms-2" dir="ltr">
+                {approval.maskedPan}
+              </span>
+            )}
+          </div>
+        )}
         <div className="flex items-end justify-between rounded-xl bg-surface-2 px-4 py-3">
           <span className="text-ink-2">مبلغ فاکتور</span>
           <span className="text-3xl font-black">
@@ -1035,7 +1113,7 @@ function PaymentDialog({
           >
             همه نقد
           </Button>
-          <Button variant="secondary" onClick={() => allTo('card')}>
+          <Button variant="secondary" disabled={!!approval} onClick={() => allTo('card')}>
             همه کارتخوان
           </Button>
           <Button variant="secondary" onClick={() => allTo('transfer')}>
@@ -1049,7 +1127,14 @@ function PaymentDialog({
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="کارتخوان">
-            {(id) => <MoneyInput id={id} value={card || null} onChange={(v) => setCard(v ?? 0)} />}
+            {(id) => (
+              <MoneyInput
+                id={id}
+                value={card || null}
+                disabled={!!approval || charging}
+                onChange={(v) => setCard(v ?? 0)}
+              />
+            )}
           </Field>
           <Field label="کارت به کارت">
             {(id) => <MoneyInput id={id} value={transfer || null} onChange={(v) => setTransfer(v ?? 0)} />}
@@ -1453,6 +1538,9 @@ function CloseShiftDialog({
 }) {
   const qc = useQueryClient();
   const summary = useApi<ShiftSummary>(`/shifts/${shiftId}`).data;
+  const unmatched = (useApi<CardPayment[]>('/pos/card-payments', { shiftId }).data ?? []).filter(
+    (c) => c.unmatched,
+  );
   const [counted, setCounted] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [closed, setClosed] = useState<ShiftSummary | null>(null);
@@ -1509,6 +1597,26 @@ function CloseShiftDialog({
             <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">
               {fa(pending)} فروش آفلاین هنوز ارسال نشده است. پیش از بستن شیفت، ارتباط با سرور را برقرار کنید.
             </p>
+          )}
+          {unmatched.length > 0 && (
+            <div className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">
+              <p className="font-semibold">پرداخت کارتی تأییدشده بدون رسید فروش:</p>
+              <ul className="mt-1 list-disc ps-5">
+                {unmatched.map((c) => (
+                  <li key={c.id}>
+                    <Amount rial={c.amount} label /> — مرجع{' '}
+                    <span className="num" dir="ltr">
+                      {c.rrn}
+                    </span>{' '}
+                    — {formatJalaliDateTime(c.at)}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1">
+                پول از کارت مشتری کسر شده ولی فروشی با این مرجع ثبت نشده است؛ فروش را ثبت یا مبلغ را از طریق
+                کارتخوان برگشت دهید.
+              </p>
+            </div>
           )}
           {summary && (
             <dl className="grid grid-cols-2 gap-3 text-sm">

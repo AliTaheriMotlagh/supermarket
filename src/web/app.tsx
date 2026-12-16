@@ -22,6 +22,7 @@ const treasury = () => import('./pages/treasury.tsx');
 const accounting = () => import('./pages/accounting.tsx');
 const reports = () => import('./pages/reports.tsx');
 const admin = () => import('./pages/admin.tsx');
+const moadian = () => import('./pages/moadian.tsx');
 const print = () => import('./print/print-pages.tsx');
 
 function Home() {
@@ -75,6 +76,7 @@ const router = createBrowserRouter([
       { path: 'ledger', lazy: page(accounting, 'LedgerPage') },
       { path: 'statements', lazy: page(accounting, 'StatementsPage') },
       { path: 'fiscal-years', lazy: page(accounting, 'FiscalYearsPage') },
+      { path: 'moadian', lazy: page(moadian, 'MoadianPage') },
       { path: 'reports/sales', lazy: page(reports, 'SalesReportsPage') },
       { path: 'reports/vat', lazy: page(reports, 'VatReportPage') },
       { path: 'reports/valuation', lazy: page(reports, 'ValuationPage') },

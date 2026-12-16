@@ -19,18 +19,21 @@ With Docker: `docker compose up -d` runs the server with its data in a volume; `
 
 All settings are environment variables (or `.env`); an invalid value stops the server with a message naming the variable.
 
-| Variable         | Default   | Meaning                                                                    |
-| ---------------- | --------- | -------------------------------------------------------------------------- |
-| `PORT`           | 3000      | HTTP port                                                                  |
-| `HOST`           | 0.0.0.0   | Interface to listen on                                                     |
-| `DATABASE_URL`   | empty     | `postgres://…` to use a PostgreSQL server instead of the embedded database |
-| `DATA_DIR`       | ./data/db | Folder of the embedded database                                            |
-| `ADMIN_PASSWORD` | admin1234 | Password of `admin`, set only when the user is first created               |
-| `SEED_DEMO`      | false     | Load the demo store into an empty database                                 |
-| `BACKUP_DIR`     | ./backups | Daily backups of the embedded database                                     |
-| `BACKUP_KEEP`    | 14        | How many daily backups to keep                                             |
-| `WEB_ROOT`       | dist/web  | Built web app to serve (ignored if it has no index.html)                   |
-| `SECURE_COOKIES` | false     | Set to true behind HTTPS                                                   |
+| Variable                   | Default                         | Meaning                                                                    |
+| -------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
+| `PORT`                     | 3000                            | HTTP port                                                                  |
+| `HOST`                     | 0.0.0.0                         | Interface to listen on                                                     |
+| `DATABASE_URL`             | empty                           | `postgres://…` to use a PostgreSQL server instead of the embedded database |
+| `DATA_DIR`                 | ./data/db                       | Folder of the embedded database                                            |
+| `ADMIN_PASSWORD`           | admin1234                       | Password of `admin`, set only when the user is first created               |
+| `SEED_DEMO`                | false                           | Load the demo store into an empty database                                 |
+| `BACKUP_DIR`               | ./backups                       | Daily backups of the embedded database                                     |
+| `BACKUP_KEEP`              | 14                              | How many daily backups to keep                                             |
+| `WEB_ROOT`                 | dist/web                        | Built web app to serve (ignored if it has no index.html)                   |
+| `SECURE_COOKIES`           | false                           | Set to true behind HTTPS                                                   |
+| `MOADIAN_PRIVATE_KEY_FILE` |                                 | سامانه مؤدیان signing key (PEM), a file on the server                      |
+| `MOADIAN_CERTIFICATE_FILE` |                                 | The matching signature certificate (PEM)                                   |
+| `MOADIAN_URL`              | the tax administration's v2 API | Only to point at another endpoint                                          |
 
 Store details, VAT rate, cash rounding, scale-label format and receipt width are set in the app under **تنظیمات**.
 
@@ -39,6 +42,33 @@ Store details, VAT rate, cash rounding, scale-label format and receipt width are
 - **Barcode scanners**: any USB scanner in keyboard mode, ending with Enter. Scale labels (prefix 21–29 by default) are decoded per the settings.
 - **Receipt printers**: 80 or 58 mm thermal printers installed in the operating system; the register prints through the browser. In Chrome, start the register with `--kiosk-printing` to print without a dialog.
 - **Label printers**: barcode stickers (5 per row, A4) and shelf labels (3 per row) from **چاپ برچسب و بارکد**.
+
+## سامانه مؤدیان
+
+Every sale and return from a start date becomes an electronic invoice, sent in the background every minute and followed until the tax administration accepts or rejects it. Sales never wait for it.
+
+1. Get the memory id (شناسه یکتای حافظه مالیاتی) from the taxpayer's portal, and the signing key and certificate registered there.
+2. Put the key and certificate on the server, in `secrets/` (ignored by git) or outside the project folder, and name them in `MOADIAN_PRIVATE_KEY_FILE` and `MOADIAN_CERTIFICATE_FILE`. They never go into the database or the browser.
+3. In **تنظیمات**: the store's economic code, then under سامانه مؤدیان the memory id, the start date, and "ارسال خودکار". **بررسی اتصال** asks the tax administration about the memory and proves the key works.
+4. Give every product its 13-digit goods/service id (شناسه کالا، from stuffid.tax.gov.ir) on its page, and units their measurement code in **برندها و واحدها**.
+
+**حسابداری → سامانه مؤدیان** shows the counts, the last error (network, rejected token…), and every invoice with the tax administration's messages. A rejected invoice is rebuilt from the current data and sent again with **ساخت دوباره و ارسال**, for example after a product's id is fixed.
+
+What is sent: a checkout receipt as type 2 (buyer optional); a wholesale invoice to a buyer with an economic code (or national id and postal code) as type 1 on credit; a partial return as "return from sale" carrying what remains of the original, and a return of everything as a cancellation, each referring to the latest accepted invoice of that sale. VAT is truncated per line as the tax administration requires, so an invoice's VAT can differ from the books by under one Rial per line.
+
+## Card readers
+
+A register can charge its card reader (کارتخوان) directly: the cashier presses **ارسال به کارتخوان** in the payment dialog, the customer taps the card, and the sale is saved with the approval's reference number (RRN). Every request, approved or not, is kept; at shift close the register lists approved charges no receipt refers to.
+
+PSPs (به‌پرداخت، سامان کیش، ایران کیش …) each have their own PC-POS protocol, mostly as a Windows library, so the server talks to a **bridge**: a small service beside the terminal that wraps the PSP's library and answers one HTTP call (the contract is in `src/packages/cardreader/drivers.ts`):
+
+```
+POST {url}/pay   {"amount": <Rial>, "reference": "<unique id>", "terminalId": "<optional>"}
+200              {"approved": true, "rrn": "...", "trace": "...", "pan": "603799******1234", "terminalId": "...", "message": "..."}
+200              {"approved": false, "message": "موجودی کافی نیست", "code": "51"}
+```
+
+A repeated `reference` must return the first answer without charging again. Set it up per register in **صندوق‌های فروش**: "کارتخوان متصل" = bridge, its address, the terminal number and how long the customer has. Before the PSP's connector is installed, `node scripts/card-bridge-simulator.ts` runs a stand-in bridge on port 8085, and the "شبیه‌ساز" driver approves without any network, for training. Without a connected reader the card amount is keyed in by hand as before, and the cashier can always choose "ثبت دستی" when the reader is out of order.
 
 ## Backups
 

@@ -5,6 +5,7 @@ import { FilePlus2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Page } from '#contracts/common.ts';
+import { type SaleTaxInfo, TAX_STATUS } from '#contracts/moadian.ts';
 import { PAYMENT_METHODS, type SaleDetail, type SaleRow, type ShiftSummary } from '#contracts/sales.ts';
 import { todayIso } from '#iran/jalali.ts';
 import {
@@ -36,6 +37,7 @@ import { PartyPicker, WarehouseSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useListState, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
+import { TAX_TONE } from '../lib/tax.ts';
 
 export function SalesPage() {
   const nav = useNavigate();
@@ -136,6 +138,7 @@ export function SalePage() {
   const { id } = useParams();
   const { can } = useSession();
   const sale = useApi<SaleDetail>(`/sales/${id}`).data;
+  const tax = useApi<SaleTaxInfo | null>(`/sales/${id}/tax`).data;
   const [returning, setReturning] = useState(false);
   if (!sale) return <div className="py-20 text-center text-ink-3">در حال بارگذاری…</div>;
   const title = `${sale.kind === 'return' ? 'مرجوعی' : sale.channel === 'pos' ? 'رسید فروش' : 'فاکتور فروش'} شماره ${fa(sale.number)}`;
@@ -192,6 +195,19 @@ export function SalePage() {
               value: sale.originalSaleId ? (
                 <Link className="text-primary" to={`/sales/${sale.originalSaleId}`}>
                   مشاهده
+                </Link>
+              ) : null,
+            },
+            {
+              label: 'سامانه مؤدیان',
+              value: tax ? (
+                <Link to="/moadian" className="inline-flex flex-col gap-0.5">
+                  <Badge tone={TAX_TONE[tax.status]}>{TAX_STATUS[tax.status]}</Badge>
+                  {!tax.taxid.startsWith('LOCAL') && (
+                    <span dir="ltr" className="num text-xs text-ink-2">
+                      {tax.taxid}
+                    </span>
+                  )}
                 </Link>
               ) : null,
             },

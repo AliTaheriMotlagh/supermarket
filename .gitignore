@@ -10,3 +10,4 @@ playwright-report/
 .DS_Store
 .scratch/*.tmp
 .e2e/
+secrets/

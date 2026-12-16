@@ -11,7 +11,7 @@ One server process per store. It owns the database, serves the JSON API under `/
  src/packages/system   composition root: builds every module and wires their dependencies
         │
  business modules      settings · auth · accounting · parties · catalog · inventory · treasury ·
-        │              sales · purchasing · visitors · reports
+        │              sales · purchasing · visitors · reports · moadian · cardreader
  foundation            db (schema, migrations, client) · platform (errors, audit, actor)
  shared (browser too)  contracts (zod API shapes) · iran (money, Jalali, digits, words, validators)
                        barcode (EAN/Code 128, scale labels) · pricing (documents and carts)
@@ -36,6 +36,11 @@ A module is a factory, `createSales({ db, catalog, accounting, … })`, returnin
 ## The register
 
 The checkout screen (`src/web/pos`) keeps the whole catalog in memory and in IndexedDB, syncs it by version delta every minute (an ETag makes an unchanged catalog a `304`), and prices carts with `#pricing`, the same code the server runs ([ADR 0005](adr/0005-terminal-prices-locally.md)). A sale carries a client-generated `clientUuid`; when the server cannot be reached the sale waits in an outbox and is sent later, and the server records each id once. The server posts the shift's receipts as one voucher at shift close ([ADR 0004](adr/0004-one-voucher-per-shift.md)).
+
+## Integrations
+
+- **سامانه مؤدیان** (`#moadian`): a queue of electronic invoices (`tax_invoices`), filled from sales and returns and drained every minute by the server: build, sign (JWS RS256), encrypt (JWE RSA-OAEP-256 + A256GCM), send, then ask for the outcome. The invoice and tax id follow INTA's documents and are tested against their official examples ([ADR 0008](adr/0008-tax-invoices-from-a-queue.md)).
+- **Card readers** (`#cardreader`): the register asks the server to charge; the server calls the register's reader through a driver, a simulator or a bridge service per PSP ([ADR 0009](adr/0009-card-readers-through-a-bridge.md)).
 
 ## The web app
 

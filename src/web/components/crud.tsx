@@ -205,6 +205,7 @@ export function EntityPage<T extends { id: number; isActive?: boolean }>({
   fields,
   blank,
   toForm = (r) => r as unknown as Values,
+  toInput = (v) => v,
   canWrite = true,
   extra,
 }: {
@@ -216,6 +217,8 @@ export function EntityPage<T extends { id: number; isActive?: boolean }>({
   fields: FieldDef[];
   blank: Values;
   toForm?: (row: T) => Values;
+  /** Shapes the form's flat values into the request body (e.g. nested settings). */
+  toInput?: (values: Values) => Values;
   canWrite?: boolean;
   extra?: ReactNode;
 }) {
@@ -277,7 +280,9 @@ export function EntityPage<T extends { id: number; isActive?: boolean }>({
           onClose={() => setEditing(null)}
           fields={fields}
           initial={editing === 'new' ? blank : toForm(editing)}
-          submit={(v) => (editing === 'new' ? api.post(path, v) : api.put(`${path}/${editing.id}`, v))}
+          submit={(v) =>
+            editing === 'new' ? api.post(path, toInput(v)) : api.put(`${path}/${editing.id}`, toInput(v))
+          }
         />
       )}
     </>

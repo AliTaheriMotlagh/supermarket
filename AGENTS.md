@@ -15,6 +15,7 @@ A standalone POS and double-entry accounting system for Iranian supermarkets: on
 - **Gregorian in, Jalali out.** Store ISO dates; the store's "today" is `todayIso()` (Tehran); show dates with `JDate`.
 - **Persian messages.** Every message a user can see is Persian: business rule failures through `ensure`/`rule` from `#platform/errors.ts`, validation through the zod contracts in `#contracts`.
 - **One pricing code.** Checkout prices live in `#pricing`; the register and the server both run it, and `src/packages/sales/tests/pos-agreement.test.ts` proves they agree on random carts. Change pricing there, never in one side only.
+- **Tax invoices.** `src/packages/moadian/invoice.ts` follows INTA's documents; its tests hold the official tax-id vectors and example invoice, so change it only with them green.
 - **Database invariants.** Posted vouchers balance and never change, stock moves and the audit log are append-only, stock levels are maintained by a trigger: see [docs/database.md](docs/database.md) before touching vouchers, stock or migrations. Change the schema in `src/packages/db/schema.ts`, then `npm run db:generate`.
 - **Design tokens.** Screens use the components and colour tokens of `#ui` ([src/packages/ui/README.md](src/packages/ui/README.md)). Text on a `*-soft` background uses the matching `*-soft-ink`.
 

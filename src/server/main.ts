@@ -23,7 +23,8 @@ async function main() {
   const database = await openStoreDatabase(config, { migrate: true });
   log(`database: ${database.kind === 'pglite' ? `embedded (${config.dataDir})` : 'PostgreSQL'}`);
 
-  const system = createSystem(database.db);
+  const system = createSystem(database.db, { moadian: config.moadian });
+  if (config.moadian) log('سامانه مؤدیان: signing key and certificate loaded');
   const { adminCreated } = await system.bootstrap({ adminPassword: config.adminPassword });
   if (adminCreated)
     log('created user "admin" with the password in ADMIN_PASSWORD: change it after the first login');
@@ -47,6 +48,11 @@ async function main() {
     log,
   });
   void maintenance.runNow();
+  // Electronic invoices go out in the background; a failure only delays them to the next round.
+  const taxTimer = setInterval(() => {
+    system.moadian.sync().catch((e) => log('سامانه مؤدیان sync failed', e));
+  }, 60_000);
+  taxTimer.unref();
 
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () => {
     log(`ready on http://localhost:${config.port}`);
@@ -68,6 +74,7 @@ async function main() {
     stopping = true;
     log(`${signal}: shutting down`);
     maintenance.stop();
+    clearInterval(taxTimer);
     const force = setTimeout(() => process.exit(1), 10_000);
     await new Promise<void>((done) => server.close(() => done()));
     await database.close();

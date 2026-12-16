@@ -163,6 +163,38 @@ A Sayad cheque (چک صیادی), received from or issued to a **Party**, follow
 **Endorsement**:
 Paying a **Supplier** with a **Customer**'s cheque instead of depositing it (خرج چک).
 
+## Tax administration
+
+**Electronic invoice**:
+The tax administration's copy of a **Sale** or a **Return** (صورتحساب الکترونیکی), sent to سامانه مؤدیان and accepted or rejected there.
+_Avoid_: e-invoice, tax receipt
+
+**Tax id**:
+The 22-character number that identifies an **Electronic invoice** nationally (شماره منحصربه‌فرد مالیاتی), printed on the receipt or invoice.
+_Avoid_: tax number, invoice id
+
+**Memory id**:
+The store's six-character identity at the tax administration (شناسه یکتای حافظه مالیاتی); every **Tax id** begins with it.
+_Avoid_: fiscal id, client id
+
+**Goods id**:
+The 13-digit national identifier of a **Product** for tax purposes (شناسه کالا/خدمت).
+_Avoid_: tax code, SSTID
+
+## Card payments
+
+**Card reader**:
+The bank terminal at a **Register** that charges a customer's card (کارتخوان).
+_Avoid_: POS (for the terminal), PIN pad
+
+**Bridge**:
+The small service beside a **Card reader** that translates the store's charge request into its PSP's own protocol.
+_Avoid_: driver, middleware
+
+**Reference number**:
+The number a **Card reader** returns for an approved charge (شماره مرجع، RRN), recorded on the **Receipt**'s card payment.
+_Avoid_: tracking code, transaction id
+
 ## Books
 
 **Account**:

@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
 
-export function salesRoutes({ sales, catalog, settings }: System) {
+export function salesRoutes({ sales, catalog, settings, cardReader }: System) {
   return (
     new Hono<Env>()
       .get('/registers', async (c) => c.json(await sales.listRegisters()))
@@ -36,6 +36,12 @@ export function salesRoutes({ sales, catalog, settings }: System) {
       )
       .get('/pos/receipts/:number', perm('pos.return'), async (c) =>
         c.json(await sales.findReceipt(idParam(c, 'number'))),
+      )
+      .post('/pos/card-payments', perm('pos.sell'), async (c) =>
+        c.json(await cardReader.pay(actor(c), await body(c))),
+      )
+      .get('/pos/card-payments', perm('pos.sell'), async (c) =>
+        c.json(await cardReader.forShift(Number(c.req.query('shiftId')) || 0)),
       )
       .post('/pos/returns', perm('pos.return'), async (c) =>
         c.json(await sales.posReturn(actor(c), await body(c)), 201),

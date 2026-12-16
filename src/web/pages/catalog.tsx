@@ -889,12 +889,23 @@ export function CatalogSetupPage() {
               cell: (u) =>
                 u.isDecimal ? <Badge tone="info">اعشاری (وزن، حجم)</Badge> : <Badge>شمارشی</Badge>,
             },
+            {
+              key: 'tax',
+              header: 'کد مؤدیان',
+              cell: (u) => <span className="num text-ink-2">{u.taxCode ? fa(u.taxCode) : '—'}</span>,
+            },
           ]}
           fields={[
             { name: 'name', label: 'نام واحد', required: true },
+            {
+              name: 'taxCode',
+              label: 'کد واحد در سامانه مؤدیان',
+              type: 'ltr',
+              hint: 'از جدول واحدهای اندازه‌گیری سامانه؛ مثلاً ۱۶۲۷ برای عدد',
+            },
             { name: 'isDecimal', label: 'اعشاری (کیلوگرم، لیتر، متر)', type: 'checkbox' },
           ]}
-          blank={{ name: '', isDecimal: false }}
+          blank={{ name: '', isDecimal: false, taxCode: '' }}
         />
       </div>
     </div>

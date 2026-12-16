@@ -96,6 +96,7 @@ export const NAV: NavSection[] = [
       { to: '/ledger', label: 'دفتر حساب', perm: 'accounting.read' },
       { to: '/statements', label: 'صورت‌های مالی', perm: 'accounting.read' },
       { to: '/fiscal-years', label: 'سال مالی', perm: 'accounting.read' },
+      { to: '/moadian', label: 'سامانه مؤدیان', perm: 'accounting.read' },
     ],
   },
   {

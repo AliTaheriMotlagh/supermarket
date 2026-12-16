@@ -36,7 +36,7 @@ Moving average cost per product and warehouse ([ADR 0006](adr/0006-moving-averag
 
 ## VAT
 
-The default rate is 10% (set in settings; products may be exempt or carry their own rate). Checkout prices include VAT; invoices and purchases add it on top. The VAT report gives the output tax of sales, the input tax of purchases and their difference for the quarterly return.
+The default rate is 10% (set in settings; products may be exempt or carry their own rate). Checkout prices include VAT; invoices and purchases add it on top. Electronic invoices to سامانه مؤدیان truncate VAT per line, as the tax administration requires; the books keep the VAT the receipt charged, so the two can differ by under one Rial per line. The VAT report gives the output tax of sales, the input tax of purchases and their difference for the quarterly return.
 
 ## Year-end closing
 

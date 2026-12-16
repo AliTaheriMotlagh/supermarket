@@ -50,6 +50,25 @@ export const SettingsSchema = z.object({
         .default('200'),
     })
     .prefault({}),
+  /** Electronic invoices to سامانه مؤدیان. The signing key and certificate are files on the server. */
+  moadian: z
+    .object({
+      enabled: z.boolean().default(false),
+      /** شناسه یکتای حافظه مالیاتی, e.g. A11216. */
+      memoryId: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^([A-Z0-9]{6})?$/, 'شناسه یکتای حافظه مالیاتی ۶ حرف یا رقم انگلیسی است')
+        .default(''),
+      /** Sales from this date on are sent; earlier ones are not. */
+      startDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .default(null),
+    })
+    .prefault({}),
   /** Overrides of the default account code per posting role, e.g. { "sales": "60101" }. */
   accounts: z.record(z.string(), z.string()).default({}),
 });

@@ -251,7 +251,7 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
       return rows<Register>(
         db,
         sql`select r.id, r.name, r.warehouse_id as "warehouseId", w.name as "warehouseName", r.cash_box_id as "cashBoxId",
-              c.name as "cashBoxName", r.bank_account_id as "bankAccountId", b.name as "bankAccountName", r.is_active as "isActive",
+              c.name as "cashBoxName", r.bank_account_id as "bankAccountId", b.name as "bankAccountName", r.is_active as "isActive", r.card_reader as "cardReader",
               (select id from shifts s where s.register_id = r.id and s.status = 'open') as "openShiftId"
             from registers r join warehouses w on w.id = r.warehouse_id join cash_boxes c on c.id = r.cash_box_id
             left join bank_accounts b on b.id = r.bank_account_id order by r.id`,

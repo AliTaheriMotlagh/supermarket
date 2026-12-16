@@ -1,7 +1,17 @@
 import { z } from 'zod';
 import { id, ListQuery, optionalId, qtyMilli, queryId, requiredText, rial } from './common.ts';
 
-export const UnitInput = z.object({ name: requiredText('نام واحد'), isDecimal: z.boolean().default(false) });
+export const UnitInput = z.object({
+  name: requiredText('نام واحد'),
+  isDecimal: z.boolean().default(false),
+  /** Measurement unit code of سامانه مؤدیان (mu), e.g. 1627 for عدد. */
+  taxCode: z
+    .string()
+    .trim()
+    .regex(/^(\d{1,8})?$/, 'کد واحد در سامانه مؤدیان عددی است')
+    .nullish()
+    .transform((v) => v || null),
+});
 export const BrandInput = z.object({ name: requiredText('نام برند') });
 export const CategoryInput = z.object({
   name: requiredText('نام گروه'),
@@ -58,7 +68,7 @@ export const BulkPriceInput = z
   })
   .refine((v) => v.productIds?.length || v.categoryId || v.brandId, 'کالا، گروه یا برند را انتخاب کنید');
 
-export type Unit = { id: number; name: string; isDecimal: boolean };
+export type Unit = { id: number; name: string; isDecimal: boolean; taxCode: string | null };
 export type Brand = { id: number; name: string };
 export type Category = { id: number; parentId: number | null; code: string; name: string; isActive: boolean };
 

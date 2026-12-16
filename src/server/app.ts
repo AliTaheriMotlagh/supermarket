@@ -20,6 +20,7 @@ import { accountingRoutes } from './routes/accounting.ts';
 import { authRoutes } from './routes/auth.ts';
 import { catalogRoutes } from './routes/catalog.ts';
 import { inventoryRoutes } from './routes/inventory.ts';
+import { moadianRoutes } from './routes/moadian.ts';
 import { partyRoutes } from './routes/parties.ts';
 import { purchasingRoutes } from './routes/purchasing.ts';
 import { reportRoutes } from './routes/reports.ts';
@@ -90,6 +91,7 @@ export function createApp(system: System, opts: AppOptions = {}) {
     visitorRoutes(system),
     accountingRoutes(system),
     reportRoutes(system),
+    moadianRoutes(system),
     systemRoutes(system, opts.database),
   ])
     api.route('/', routes);

@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,5 +44,26 @@ describe('server configuration', () => {
       /PORT[\s\S]*DATABASE_URL[\s\S]*ADMIN_PASSWORD|PORT[\s\S]*ADMIN_PASSWORD/,
     );
     expect(() => loadConfig({ SEED_DEMO: 'maybe' })).toThrow(/SEED_DEMO/);
+  });
+
+  test('سامانه مؤدیان credentials: both files, readable, a real private key', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'cfg-'));
+    const key = generateKeyPairSync('rsa', { modulusLength: 2048 })
+      .privateKey.export({ format: 'pem', type: 'pkcs8' })
+      .toString();
+    writeFileSync(join(cwd, 'key.pem'), key);
+    writeFileSync(join(cwd, 'cert.txt'), 'MIIB');
+    writeFileSync(join(cwd, 'bad.pem'), 'not a key');
+    expect(loadConfig({}, cwd).moadian).toBeNull();
+    expect(
+      loadConfig({ MOADIAN_PRIVATE_KEY_FILE: 'key.pem', MOADIAN_CERTIFICATE_FILE: 'cert.txt' }, cwd).moadian,
+    ).toMatchObject({ privateKey: key, certificate: 'MIIB' });
+    expect(() => loadConfig({ MOADIAN_PRIVATE_KEY_FILE: 'key.pem' }, cwd)).toThrow(/set both/);
+    expect(() =>
+      loadConfig({ MOADIAN_PRIVATE_KEY_FILE: 'nope.pem', MOADIAN_CERTIFICATE_FILE: 'cert.txt' }, cwd),
+    ).toThrow(/file not found/);
+    expect(() =>
+      loadConfig({ MOADIAN_PRIVATE_KEY_FILE: 'bad.pem', MOADIAN_CERTIFICATE_FILE: 'cert.txt' }, cwd),
+    ).toThrow(/not a PEM private key/);
   });
 });

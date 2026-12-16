@@ -8,7 +8,7 @@ import type { AuditEntry, Role, User } from '#contracts/auth.ts';
 import type { Page } from '#contracts/common.ts';
 import type { Warehouse } from '#contracts/inventory.ts';
 import { PERMISSION_GROUPS, PERMISSIONS, type Permission } from '#contracts/permissions.ts';
-import type { Register } from '#contracts/sales.ts';
+import { CARD_READER_DRIVERS, type Register } from '#contracts/sales.ts';
 import type { Settings } from '#contracts/settings.ts';
 import type { BankAccount, CashBox } from '#contracts/treasury.ts';
 import {
@@ -17,6 +17,7 @@ import {
   Card,
   Checkbox,
   DataTable,
+  DateInput,
   Dialog,
   EmptyState,
   Field,
@@ -31,6 +32,7 @@ import {
   Tabs,
   TextArea,
   TextInput,
+  useFeedback,
 } from '#ui/index.ts';
 import { EntityDialog, EntityPage } from '../components/crud.tsx';
 import { FormSection, Toolbar } from '../components/page.tsx';
@@ -189,6 +191,12 @@ function SettingsForm({ initial }: { initial: Settings }) {
             </Field>
           </div>
         </FormSection>
+        <MoadianSettings
+          v={v.moadian}
+          set={(patch) => set('moadian', patch)}
+          err={err}
+          economicCode={v.store.economicCode}
+        />
         <FormSection title="صندوق فروش">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Field label="گرد کردن مبلغ رسید" hint="مبلغ پایه گرد کردن (تومان)">
@@ -364,6 +372,16 @@ export function RegistersPage() {
           header: 'حساب کارتخوان',
           cell: (r) => r.bankAccountName ?? <span className="text-ink-3">—</span>,
         },
+        {
+          key: 'cr',
+          header: 'کارتخوان متصل',
+          cell: (r) =>
+            r.cardReader ? (
+              <Badge tone="primary">{CARD_READER_DRIVERS[r.cardReader.driver]}</Badge>
+            ) : (
+              <span className="text-ink-3">دستی</span>
+            ),
+        },
       ]}
       fields={[
         { name: 'name', label: 'نام صندوق', required: true },
@@ -387,6 +405,16 @@ export function RegistersPage() {
           type: 'select',
           options: banks.filter((b) => b.isActive).map((b) => ({ value: b.id, label: b.name })),
         },
+        {
+          name: 'crDriver',
+          label: 'کارتخوان متصل',
+          type: 'select',
+          hint: 'خالی: مبلغ کارتخوان دستی ثبت می‌شود',
+          options: Object.entries(CARD_READER_DRIVERS).map(([value, label]) => ({ value, label })),
+        },
+        { name: 'crUrl', label: 'نشانی رابط کارتخوان', type: 'ltr', hint: 'مثلاً http://192.168.1.50:8085' },
+        { name: 'crTerminal', label: 'شماره پایانه', type: 'ltr' },
+        { name: 'crTimeout', label: 'مهلت کشیدن کارت (ثانیه)', type: 'number' },
         { name: 'isActive', label: 'فعال', type: 'checkbox' },
       ]}
       blank={{
@@ -394,9 +422,25 @@ export function RegistersPage() {
         warehouseId: warehouses[0]?.id ?? null,
         cashBoxId: cash[0]?.id ?? null,
         bankAccountId: banks[0]?.id ?? null,
+        crTimeout: 90,
         isActive: true,
       }}
+      toInput={({ crDriver, crUrl, crTerminal, crTimeout, ...v }) => ({
+        ...v,
+        cardReader: crDriver
+          ? {
+              driver: crDriver,
+              url: crUrl || undefined,
+              terminalId: crTerminal || undefined,
+              timeoutSec: crTimeout || 90,
+            }
+          : null,
+      })}
       toForm={(r) => ({
+        crDriver: r.cardReader?.driver ?? null,
+        crUrl: r.cardReader?.url ?? '',
+        crTerminal: r.cardReader?.terminalId ?? '',
+        crTimeout: r.cardReader?.timeoutSec ?? 90,
         name: r.name,
         warehouseId: r.warehouseId,
         cashBoxId: r.cashBoxId,
@@ -780,5 +824,80 @@ export function NotFoundPage() {
         بازگشت به صفحه اصلی
       </Link>
     </EmptyState>
+  );
+}
+
+function MoadianSettings({
+  v,
+  set,
+  err,
+  economicCode,
+}: {
+  v: Settings['moadian'];
+  set: (p: Partial<Settings['moadian']>) => void;
+  err: (path: string) => string | undefined;
+  economicCode: string;
+}) {
+  const { toast } = useFeedback();
+  const check = useAction(
+    () => api.post<{ nameTrade?: string; fiscalStatus?: string; economicCode?: string }>('/moadian/check'),
+    {
+      onSuccess: (r) =>
+        toast(
+          `اتصال برقرار است: ${r.nameTrade ?? ''} — وضعیت حافظه ${r.fiscalStatus ?? 'نامشخص'}${r.economicCode ? ` — شماره اقتصادی ${r.economicCode}` : ''}`,
+        ),
+    },
+  );
+  return (
+    <FormSection
+      title="سامانه مؤدیان (صورتحساب الکترونیکی)"
+      actions={
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={check.isPending}
+          onClick={() => check.mutate(undefined)}
+        >
+          بررسی اتصال
+        </Button>
+      }
+    >
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="md:col-span-3">
+          <Checkbox
+            label="ارسال خودکار صورتحساب‌ها به سامانه مؤدیان"
+            hint="هر فروش و برگشت از فروش از تاریخ شروع، در پس‌زمینه ارسال و پیگیری می‌شود"
+            checked={v.enabled}
+            onChange={(c) => set({ enabled: c })}
+          />
+        </div>
+        <Field
+          label="شناسه یکتای حافظه مالیاتی"
+          hint="۶ حرف و رقم، از کارپوشه سامانه مؤدیان"
+          error={err('moadian.memoryId')}
+        >
+          {(id) => (
+            <TextInput
+              id={id}
+              dir="ltr"
+              maxLength={6}
+              value={v.memoryId}
+              onChange={(e) => set({ memoryId: e.target.value.toUpperCase() })}
+            />
+          )}
+        </Field>
+        <Field label="ارسال فروش‌ها از تاریخ" hint="فروش‌های پیش از این تاریخ ارسال نمی‌شوند">
+          {(id) => <DateInput id={id} value={v.startDate} onChange={(d) => set({ startDate: d })} />}
+        </Field>
+        <Field label="شماره اقتصادی فروشنده" hint="در بخش مشخصات فروشگاه وارد می‌شود">
+          {(id) => <TextInput id={id} dir="ltr" value={economicCode} disabled />}
+        </Field>
+      </div>
+      <p className="mt-3 text-xs text-ink-3">
+        کلید خصوصی و گواهی امضا روی سرور نگه داشته می‌شوند و هرگز در پایگاه داده ذخیره نمی‌شوند. شناسه ۱۳ رقمی
+        هر کالا را در صفحه کالا و کد واحد اندازه‌گیری را در «برندها و واحدها» وارد کنید. وضعیت ارسال‌ها در منوی
+        حسابداری ← سامانه مؤدیان است.
+      </p>
+    </FormSection>
   );
 }

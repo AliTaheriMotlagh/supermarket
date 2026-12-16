@@ -22,7 +22,7 @@ One installer for every computer in the store; on first start it asks what the c
 - **سرور فروشگاه** (the store server): the app runs the server and keeps the database in the user's application data (`%APPDATA%\com.supermarket.pos` on Windows, `~/Library/Application Support/com.supermarket.pos` on macOS), with daily backups in `backups/` there. Only one computer is the server; it must stay on during business hours. Registers find its address in **تنظیمات → نشانی این سرور در شبکه فروشگاه**.
 - **صندوق یا رایانه دفتر**: the app opens the server's address. Nothing is stored on that computer.
 
-The mode can be changed later from the top bar (the monitor icon). Closing the app on the server stops the server cleanly; its log is `server.log` in the app's log folder (`~/Library/Logs/com.supermarket.pos`, `%LOCALAPPDATA%\com.supermarket.pos\logs`).
+The mode can be changed later from the account menu (**حالت این رایانه**). After the first start the window shows only the app's mark until the store opens, and the setup page appears only when the store did not open. Closing the app on the server stops the server cleanly; its log is `server.log` in the app's log folder (`~/Library/Logs/com.supermarket.pos`, `%LOCALAPPDATA%\com.supermarket.pos\logs`).
 
 Printing: on Windows, receipts and shift reports go straight to the **default printer** without a dialog (set the receipt printer as the default on registers); other documents, and everything on macOS, open the print dialog.
 
@@ -46,7 +46,7 @@ Building needs Rust (rustup) and, on Windows, the WebView2 runtime and Visual St
 
 The installers have no Apple or Microsoft code signature (the Mac app is ad-hoc signed, without the hardened runtime, which Node's JIT would need entitlements for). So the first start warns once: on Windows, SmartScreen's "More info → Run anyway"; on macOS, "Done", then **System Settings → Privacy & Security → Open Anyway**. The download site shows these steps to users.
 
-Updates: the app checks `https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/latest.json` 20 seconds after start and every six hours, and asks before installing. It installs only a bundle signed by the update key (public key in `tauri.conf.json`); on the store server it stops the server cleanly first. The data folder is untouched. Without internet the check fails quietly; the app works the same.
+Updates happen only when someone asks: the account menu's **بررسی به‌روزرسانی** (also at the foot of the setup page) reads `https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/latest.json` (commands `update_check`, `update_install`, `update_progress` in `desktop/src-tauri/src/lib.rs`). Installing downloads the bundle with a progress bar while the store keeps working, then stops the store server and the demo store cleanly (nothing may hold the app's files, which Windows' installer needs), installs and restarts. It installs only a bundle signed by the update key (public key in `tauri.conf.json`). The data folder is untouched. Without internet the check says so and offers the download site. Apps of version 0.3.0 and older check on a timer instead and are best updated once by hand.
 
 ## Releases and the download site
 
@@ -56,7 +56,7 @@ The download and user-guide site, **https://alitaherimotlagh.github.io/supermark
 
 To release a version, raise `version` in `package.json` (the desktop app takes its version from there), add a `## <version>` section to `CHANGELOG.md` (it becomes the release notes), and push to `main`. Pushes that leave the version alone release nothing.
 
-`.github/workflows/release.yml` sees that `v<version>` has no tag yet, runs `npm run check` and the e2e tests, and builds the Windows installer and both macOS installers with their signed update bundles. Then `scripts/release-github.ts` creates the release as a draft, uploads the files, checks their sizes, and only then publishes it as the latest release, so apps never see a manifest whose files are missing. Last it rebuilds the site (`site.yml`). Installed apps offer the update within six hours; the updater only moves to a higher version, so a bad release is fixed by releasing a higher one. Run by hand from the Actions tab, the workflow checks and builds without publishing (the installers are the run's artifacts).
+`.github/workflows/release.yml` sees that `v<version>` has no tag yet, runs `npm run check` and the e2e tests, and builds the Windows installer and both macOS installers with their signed update bundles. Then `scripts/release-github.ts` creates the release as a draft, uploads the files, checks their sizes, and only then publishes it as the latest release, so apps never see a manifest whose files are missing. Last it rebuilds the site (`site.yml`). Installed apps get it when someone asks for an update; the updater only moves to a higher version, so a bad release is fixed by releasing a higher one. Run by hand from the Actions tab, the workflow checks and builds without publishing (the installers are the run's artifacts).
 
 `ci.yml` runs `npm run check`, the e2e tests and a Windows compile of the desktop app on every push and pull request. `site.yml` redeploys the site when the site or the guide changes on `main`.
 

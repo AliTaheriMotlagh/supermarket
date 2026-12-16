@@ -7,7 +7,7 @@
 ## Features
 
 - **Checkout register**: scanner- and keyboard-first; 50,000+ products in memory; scale labels (weight or price); packs and cartons; multiplier (`3*`); split payment (cash with change, card reader, card-to-card, credit to a customer); held carts; returns against a receipt; offline selling with an outbox; 58/80 mm receipts with "سود شما از این خرید"; Z report at shift close.
-- **Catalog**: product coding by category tree, multiple barcodes per product and per pack, internal EAN-13 generation, retail/wholesale/consumer prices with history, bulk price change, barcode stickers and shelf labels.
+- **Catalog**: import from Excel (xlsx) or CSV of any program, in any Persian encoding (UTF-8, UTF-16, Windows-1256), checked before it is written; product coding by category tree, multiple barcodes per product and per pack, internal EAN-13 generation, retail/wholesale/consumer prices with history, bulk price change, barcode stickers and shelf labels.
 - **Inventory**: multiple warehouses, moving average cost, opening stock, adjustments, transfers, stocktake by scanning, kardex, low-stock alerts, stock valuation.
 - **Purchasing and sales**: purchase invoices and returns, wholesale invoices and returns on customer accounts with credit limits, official A4 invoice layout.
 - **Visitors**: phone app for field sales reps (their customers with balances, orders at wholesale price, saved drafts), order approval into invoices, commission by period.
@@ -32,6 +32,7 @@ Development: `npm run dev`. Docker: `docker compose up -d`. Desktop app for Wind
 
 |                                              |                                                          |
 | -------------------------------------------- | -------------------------------------------------------- |
+| [docs/development.md](docs/development.md)   | Step by step: run, find your way, change, check, release |
 | [docs/operations.md](docs/operations.md)     | Install, configure, hardware, backups, recovery          |
 | [docs/architecture.md](docs/architecture.md) | How the system is built                                  |
 | [docs/accounting.md](docs/accounting.md)     | The accounting model and what each event posts           |

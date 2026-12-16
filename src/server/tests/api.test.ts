@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createTestSystem, type TestSystem } from '#system/testing.ts';
 import { type App, createApp } from '../app.ts';
@@ -311,5 +312,24 @@ describe('web app hosting', () => {
     expect(page.text).toContain('<title>app</title>');
     expect(page.headers.get('cache-control')).toBe('no-cache');
     expect((await call('GET', '/api/missing', {}, web)).status).toBe(401);
+  });
+
+  test('a browser that accepts gzip gets the file gzipped at build time', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'web-'));
+    mkdirSync(join(root, 'assets'));
+    writeFileSync(join(root, 'index.html'), '<!doctype html>');
+    const js = 'console.log("register");'.repeat(100);
+    writeFileSync(join(root, 'assets', 'pos-9f8e.js'), js);
+    writeFileSync(join(root, 'assets', 'pos-9f8e.js.gz'), gzipSync(js));
+    const web = createApp(s, { webRoot: root, log: () => {} });
+
+    const res = await web.request('/assets/pos-9f8e.js', { headers: { 'accept-encoding': 'gzip, deflate' } });
+    expect(res.headers.get('content-encoding')).toBe('gzip');
+    expect(res.headers.get('content-type')).toMatch(/javascript/);
+    expect(res.headers.get('vary')).toMatch(/accept-encoding/i);
+    expect(gunzipSync(Buffer.from(await res.arrayBuffer())).toString()).toBe(js);
+    const plain = await web.request('/assets/pos-9f8e.js');
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    expect(await plain.text()).toBe(js);
   });
 });

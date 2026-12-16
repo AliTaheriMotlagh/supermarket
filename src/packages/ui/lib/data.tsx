@@ -12,7 +12,12 @@ export type Column<T> = {
   align?: 'start' | 'end' | 'center';
   className?: string;
   footer?: ReactNode;
+  /** On phones rows become cards of «label: value»; `hide` leaves this column out there. */
+  mobile?: 'hide';
 };
+
+/** The column's name beside its value in a phone card (a header that is not text names nothing). */
+const labelOf = (header: ReactNode) => (typeof header === 'string' ? header : undefined);
 
 export function DataTable<T>({
   columns,
@@ -39,7 +44,8 @@ export function DataTable<T>({
   const pad = dense ? 'px-3 py-1.5' : 'px-4 py-2.5';
   return (
     <div className={cx('relative overflow-x-auto', className)}>
-      <table className="w-full border-collapse text-sm">
+      {/* table-stack: on phones each row is a card (theme.css), so nothing scrolls sideways. */}
+      <table className="table-stack w-full border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-surface-2">
           <tr>
             {columns.map((c) => (
@@ -71,7 +77,12 @@ export function DataTable<T>({
               )}
             >
               {columns.map((c) => (
-                <td key={c.key} className={cx(pad, align(c.align), c.align === 'end' && 'num', c.className)}>
+                <td
+                  key={c.key}
+                  data-label={labelOf(c.header)}
+                  data-mobile={c.mobile}
+                  className={cx(pad, align(c.align), c.align === 'end' && 'num', c.className)}
+                >
                   {c.cell(row, i)}
                 </td>
               ))}
@@ -84,6 +95,7 @@ export function DataTable<T>({
               {columns.map((c) => (
                 <td
                   key={c.key}
+                  data-label={c.footer === undefined || c.footer === null ? undefined : labelOf(c.header)}
                   className={cx('border-t border-line', pad, align(c.align), c.align === 'end' && 'num')}
                 >
                   {c.footer}

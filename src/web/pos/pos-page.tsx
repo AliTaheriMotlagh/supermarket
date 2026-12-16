@@ -466,19 +466,21 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   return (
     <div className="flex h-dvh flex-col bg-page">
       <DemoBanner />
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 max-sm:gap-2 max-sm:px-2">
         {leaveForAdmin && (
           <Link to="/" className="flex items-center gap-1 text-sm text-ink-2 hover:text-primary">
             <ArrowRight className="size-4" />
             مدیریت
           </Link>
         )}
-        <div className="flex items-center gap-2 font-semibold">
+        <div className="flex items-center gap-2 font-semibold whitespace-nowrap">
           <ShoppingCart className="size-5 text-primary" />
           {shift.registerName}
         </div>
-        <span className="text-sm text-ink-2">{me.fullName}</span>
-        <Clock />
+        <span className="truncate text-sm text-ink-2 max-sm:hidden">{me.fullName}</span>
+        <span className="max-md:hidden">
+          <Clock />
+        </span>
         <span className="grow" />
         {outbox.length > 0 && (
           <button type="button" onClick={() => setModal('outbox')}>
@@ -579,13 +581,14 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-surface-2 text-xs text-ink-2">
                   <tr>
-                    <th className="w-10 px-3 py-2 text-start font-medium">#</th>
+                    {/* Phones: quantity × price go under the name, so the total and +/− stay in view. */}
+                    <th className="w-10 px-3 py-2 text-start font-medium max-sm:hidden">#</th>
                     <th className="px-3 py-2 text-start font-medium">کالا</th>
-                    <th className="px-3 py-2 text-end font-medium">مقدار</th>
-                    <th className="px-3 py-2 text-end font-medium">فی</th>
-                    <th className="px-3 py-2 text-end font-medium">تخفیف</th>
+                    <th className="px-3 py-2 text-end font-medium max-sm:hidden">مقدار</th>
+                    <th className="px-3 py-2 text-end font-medium max-sm:hidden">فی</th>
+                    <th className="px-3 py-2 text-end font-medium max-sm:hidden">تخفیف</th>
                     <th className="px-3 py-2 text-end font-medium">جمع</th>
-                    <th className="w-24" />
+                    <th className="w-24 max-sm:w-20" />
                   </tr>
                 </thead>
                 <tbody>
@@ -966,27 +969,41 @@ function CartRow({
         selected ? 'bg-primary-soft' : 'hover:bg-surface-2',
       )}
     >
-      <td className="num px-3 py-2 text-ink-3">{fa(n)}</td>
-      <td className="px-3 py-2">
+      <td className="num px-3 py-2 text-ink-3 max-sm:hidden">{fa(n)}</td>
+      <td className="px-3 py-2 max-sm:ps-3 max-sm:pe-1">
         <div className="font-medium">{item.name}</div>
+        <div className="text-xs text-ink-2 sm:hidden">
+          <Qty milli={line.qty} unit={unit.name} /> × <Amount rial={line.unitPrice ?? unit.price} />
+          {line.discount ? (
+            <>
+              {' '}
+              − <Amount rial={line.discount} />
+            </>
+          ) : null}
+        </div>
         {saving > 0 && (
           <div className="text-xs text-good-ink">
-            قیمت مصرف‌کننده <Amount rial={item.consumerPrice} /> · سود شما <Amount rial={saving} />
+            <span className="max-sm:hidden">
+              قیمت مصرف‌کننده <Amount rial={item.consumerPrice} /> ·{' '}
+            </span>
+            سود شما <Amount rial={saving} />
           </div>
         )}
       </td>
-      <td className="px-3 py-2 text-end">
+      <td className="px-3 py-2 text-end max-sm:hidden">
         <Qty milli={line.qty} unit={unit.name} />
       </td>
-      <td className="px-3 py-2 text-end">
+      <td className="px-3 py-2 text-end max-sm:hidden">
         <Amount rial={line.unitPrice ?? unit.price} />
         {line.unitPrice !== undefined && <span className="ms-1 text-xs text-warn-ink">*</span>}
       </td>
-      <td className="px-3 py-2 text-end">{line.discount ? <Amount rial={line.discount} /> : ''}</td>
-      <td className="px-3 py-2 text-end font-semibold">
+      <td className="px-3 py-2 text-end max-sm:hidden">
+        {line.discount ? <Amount rial={line.discount} /> : ''}
+      </td>
+      <td className="px-3 py-2 text-end font-semibold max-sm:px-1">
         <Amount rial={total} />
       </td>
-      <td className="px-2 py-1">
+      <td className="px-2 py-1 max-sm:px-1">
         {!line.weighed && (
           <span className="flex justify-end gap-1">
             <IconButton

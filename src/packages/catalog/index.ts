@@ -4,7 +4,7 @@
  * repricing. POS terminals keep the whole active catalog in memory and pull deltas by `version`.
  */
 
-import { and, asc, count, desc, eq, exists, inArray, max, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, max, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { internalEan13, isValidGtin, normalizeBarcode, parseScaleBarcode } from '#barcode/index.ts';
 import {
@@ -338,15 +338,12 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
         category ? inCategory(category.code) : undefined,
         q.brandId ? eq(products.brandId, q.brandId) : undefined,
         q.status === 'all' ? undefined : eq(products.isActive, q.status === 'active'),
+        // Each branch is indexed (code, primary key, trigram), so the planner combines them in one
+        // bitmap scan; an EXISTS here would force a scan of every product.
         text
           ? or(
               eq(products.code, text),
-              exists(
-                db
-                  .select({ one: sql`1` })
-                  .from(barcodes)
-                  .where(and(eq(barcodes.productId, products.id), eq(barcodes.code, normalizeBarcode(text)))),
-              ),
+              sql`${products.id} = any(array(select product_id from barcodes where code = ${normalizeBarcode(text)}))`,
               searchWords(products.searchKey, text),
             )
           : undefined,

@@ -193,6 +193,13 @@
       border-color 0.15s,
       box-shadow 0.15s;
   }
+  /* Touch screens: a field a finger can hit, and 16px text so phones do not zoom in on focus. */
+  @media (pointer: coarse) {
+    .input {
+      height: 2.75rem;
+      font-size: 1rem;
+    }
+  }
   .input:focus {
     outline: none;
     border-color: var(--primary);
@@ -211,6 +218,51 @@
 }
 
 /* Paper must win over every screen style, so print rules use !important. */
+/* Tables on phones: every row a card of «label: value» lines (DataTable sets data-label). Unlayered,
+   so these win over the layered Tailwind utilities on the same cells without !important. */
+@media (max-width: 639.98px) {
+  .table-stack thead {
+    display: none;
+  }
+  .table-stack,
+  .table-stack tbody,
+  .table-stack tfoot,
+  .table-stack tr {
+    display: block;
+  }
+  .table-stack tr {
+    padding-block: 0.5rem;
+  }
+  .table-stack td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.2rem 1rem;
+    border: 0;
+    text-align: end;
+  }
+  /* Inputs in a card line take the room the label leaves. */
+  .table-stack td > * {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .table-stack td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    color: var(--color-ink-3);
+    text-align: start;
+  }
+  .table-stack td:empty,
+  .table-stack td[data-mobile="hide"] {
+    display: none;
+  }
+  .table-stack tfoot tr {
+    border-top: 1px solid var(--color-line);
+  }
+}
+
 @media print {
   .no-print {
     /* biome-ignore lint/complexity/noImportantStyles: print override */

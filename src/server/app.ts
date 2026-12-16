@@ -109,20 +109,23 @@ export function createApp(system: System, opts: AppOptions = {}) {
   api.all('*', (c) => c.json({ error: { code: 'NOT_FOUND', message: 'مسیر درخواست‌شده وجود ندارد' } }, 404));
   app.route('/api', api);
 
+  // The built web app; its assets are gzipped at build time (vite.config.ts), never per request.
   if (opts.webRoot) {
     const root = opts.webRoot;
     app.use(
       '/assets/*',
       serveStatic({
         root,
+        precompressed: true,
         onFound: (_p, c) => c.header('cache-control', 'public, max-age=31536000, immutable'),
       }),
     );
-    app.use('/*', serveStatic({ root }));
+    app.use('/*', serveStatic({ root, precompressed: true }));
     app.get(
       '*',
       serveStatic({
         path: join(root, 'index.html'),
+        precompressed: true,
         onFound: (_p, c) => c.header('cache-control', 'no-cache'),
       }),
     );

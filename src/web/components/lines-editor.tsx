@@ -5,7 +5,7 @@ import { Trash2 } from 'lucide-react';
 import type { Product, Unit } from '#contracts/catalog.ts';
 import { lineAmount } from '#iran/money.ts';
 import { documentProblem, type PriceDocInput, priceDocument } from '#pricing/index.ts';
-import { Amount, cx, IconButton, MoneyInput, QtyInput, Select } from '#ui/index.ts';
+import { Amount, cx, fa, IconButton, MoneyInput, QtyInput, Select } from '#ui/index.ts';
 import { useApi } from '../lib/hooks.ts';
 import { loadProduct, ProductPicker } from './pickers.tsx';
 
@@ -94,7 +94,8 @@ export function LinesEditor({
 
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
-      <table className="w-full min-w-[720px] text-sm">
+      {/* On phones each line is a card of labelled fields (table-stack in the design system). */}
+      <table className="table-stack w-full text-sm sm:min-w-[720px]">
         <thead className="bg-surface-2 text-ink-2">
           <tr>
             <th className="w-10 px-3 py-2 text-start font-medium">#</th>
@@ -112,16 +113,18 @@ export function LinesEditor({
         <tbody>
           {lines.map((l, i) => (
             <tr key={l.key} className="border-t border-line align-top">
-              <td className="num px-3 py-3 text-ink-3">{i + 1}</td>
-              <td className="px-3 py-3">
+              <td className="num px-3 py-3 text-ink-3" data-label="ردیف">
+                {fa(i + 1)}
+              </td>
+              <td className="px-3 py-3" data-label="کالا">
                 <div className="font-medium">{l.product.name}</div>
-                <div className="num text-xs text-ink-3">{l.product.code}</div>
+                <div className="num text-xs text-ink-3">{fa(l.product.code)}</div>
                 {errors[`lines.${i}.productId`] && (
                   <p className="text-xs text-bad-ink">{errors[`lines.${i}.productId`]}</p>
                 )}
               </td>
               {config.units !== false && (
-                <td className="px-3 py-2">
+                <td className="px-3 py-2" data-label="واحد">
                   <Select
                     value={l.unitId}
                     onChange={(e) => {
@@ -142,7 +145,7 @@ export function LinesEditor({
                   </Select>
                 </td>
               )}
-              <td className="px-3 py-2">
+              <td className="px-3 py-2" data-label="مقدار">
                 <QtyInput
                   value={l.qty}
                   decimal={decimal(l.unitId)}
@@ -152,7 +155,7 @@ export function LinesEditor({
                 />
               </td>
               {price !== 'none' && (
-                <td className="px-3 py-2">
+                <td className="px-3 py-2" data-label={config.priceLabel ?? 'قیمت واحد'}>
                   {price === 'edit' ? (
                     <MoneyInput
                       value={l.price}
@@ -168,7 +171,7 @@ export function LinesEditor({
                 </td>
               )}
               {config.discount && (
-                <td className="px-3 py-2">
+                <td className="px-3 py-2" data-label="تخفیف">
                   <MoneyInput
                     value={l.discount}
                     invalid={discountTooBig(l)}
@@ -179,11 +182,11 @@ export function LinesEditor({
                 </td>
               )}
               {price !== 'none' && (
-                <td className="px-3 py-3 text-end font-medium">
+                <td className="px-3 py-3 text-end font-medium" data-label="مبلغ">
                   <Amount rial={priced.lines[i]!.gross - priced.lines[i]!.discount} />
                 </td>
               )}
-              <td className="px-2 py-2">
+              <td className="px-2 py-2" data-label="">
                 <IconButton label="حذف ردیف" onClick={() => onChange(lines.filter((x) => x.key !== l.key))}>
                   <Trash2 className="size-4" />
                 </IconButton>
@@ -191,7 +194,9 @@ export function LinesEditor({
             </tr>
           ))}
           <tr className="border-t border-line bg-surface-2/40">
-            <td className="px-3 py-2 text-ink-3">+</td>
+            <td className="px-3 py-2 text-ink-3" data-mobile="hide">
+              +
+            </td>
             <td className="px-3 py-2" colSpan={2}>
               <ProductPicker
                 value={null}

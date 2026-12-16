@@ -25,8 +25,8 @@ const VARIANTS = {
   danger: 'bg-bad text-white hover:opacity-90 shadow-card',
 };
 const SIZES = {
-  sm: 'h-8 px-3 text-sm gap-1.5',
-  md: 'h-10 px-4 text-[0.9375rem] gap-2',
+  sm: 'h-8 px-3 text-sm gap-1.5 pointer-coarse:h-10',
+  md: 'h-10 px-4 text-[0.9375rem] gap-2 pointer-coarse:h-11',
   lg: 'h-12 px-6 text-base gap-2',
 };
 
@@ -71,7 +71,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        'inline-grid size-9 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink',
+        'inline-grid size-9 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink pointer-coarse:size-11',
         className,
       )}
       {...rest}

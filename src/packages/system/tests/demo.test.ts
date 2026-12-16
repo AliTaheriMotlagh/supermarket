@@ -13,6 +13,18 @@ beforeAll(async () => {
 afterAll(() => s.close());
 
 describe('demo store', () => {
+  it('has done every first-start step', async () => {
+    expect(await s.setupProgress()).toEqual({
+      store: true,
+      bank: true,
+      users: true,
+      products: true,
+      parties: true,
+      stock: true,
+      sale: true,
+    });
+  });
+
   it('runs only once', async () => {
     expect(await seedDemo(s, s.admin)).toBe(false);
   });

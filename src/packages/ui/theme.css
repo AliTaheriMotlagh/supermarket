@@ -201,7 +201,19 @@
     opacity: 0;
   }
 }
+/* The camera's scan line sweeping the frame. */
+@keyframes scan-sweep {
+  from {
+    top: 10%;
+  }
+  to {
+    top: 90%;
+  }
+}
 @layer utilities {
+  .animate-scan-sweep {
+    animation: scan-sweep 1.6s ease-in-out infinite alternate;
+  }
   .animate-page-in {
     animation: page-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
   }

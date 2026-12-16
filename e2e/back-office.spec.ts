@@ -62,6 +62,35 @@ test('admin sees every back-office page', async ({ page }) => {
   }
 });
 
+test('on a phone every page renders without sideways scrolling, and explains itself', async ({ browser }) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const errors = watchErrors(page);
+  await login(page, 'admin', 'admin1234');
+  for (const path of PAGES) {
+    await page.goto(path);
+    await expect(page.locator('main h1').first(), path).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(errors, path).toEqual([]);
+    // The page itself never scrolls sideways (wide tables scroll inside their own box).
+    const overflow = await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        document: { documentElement: { scrollWidth: number } };
+        innerWidth: number;
+      };
+      return g.document.documentElement.scrollWidth - g.innerWidth;
+    });
+    expect(overflow, path).toBeLessThanOrEqual(1);
+  }
+  await page.goto('/stocktakes');
+  await page.getByRole('button', { name: 'راهنمای این صفحه' }).click();
+  await expect(page.getByRole('dialog', { name: 'انبارگردانی' })).toBeVisible();
+  await page.close();
+});
+
 test('the trial balance of the demo books balances, and a row opens its ledger', async ({ page }) => {
   await login(page, 'accountant');
   await page.goto('/trial-balance');
@@ -77,16 +106,29 @@ test('an unknown address shows the not-found page', async ({ page }) => {
   await expect(page.getByText('این صفحه پیدا نشد')).toBeVisible();
 });
 
-test('the user guide opens from the top bar, served by the store server (works offline)', async ({
+test('each page explains itself, and its help opens the guide at its section, served by the store server (works offline)', async ({
   page,
 }) => {
   const errors = watchErrors(page);
   await login(page, 'manager');
   const failed: string[] = [];
   page.on('response', (r) => r.status() >= 400 && failed.push(`${r.status()} ${r.url()}`));
-  await page.getByRole('link', { name: 'راهنما' }).click();
-  await expect(page).toHaveURL(/\/help\/$/);
-  await expect(page.getByRole('heading', { name: 'راهنمای کاربران', level: 1 })).toBeVisible();
+  await page.goto('/products');
+  await page.getByRole('button', { name: 'راهنمای این صفحه' }).click();
+  const help = page.getByRole('dialog', { name: 'کالاها' });
+  await expect(help.getByText(/ورود از اکسل/)).toBeVisible();
+  // The tour can be seen again from the help.
+  await help.getByRole('button', { name: 'معرفی برنامه' }).click();
+  const tour = page.getByRole('dialog', { name: 'معرفی برنامه' });
+  await expect(tour.getByRole('heading', { name: 'خوش آمدید' })).toBeVisible();
+  for (let i = 0; i < 4; i++) await tour.getByRole('button', { name: 'بعدی' }).click();
+  await tour.getByRole('button', { name: 'شروع کنیم' }).click();
+  await expect(tour).toBeHidden();
+  await page.getByRole('button', { name: 'راهنمای این صفحه' }).click();
+  await page.getByRole('link', { name: 'راهنمای کامل این بخش' }).click();
+  await expect(page).toHaveURL(/\/help\/#/);
+  await expect(page.getByRole('heading', { name: 'ورود کالا از اکسل یا برنامه دیگر' })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'راهنمای کاربران', level: 1 })).toBeAttached();
   await expect(page.getByRole('navigation', { name: 'فهرست راهنما' }).getByRole('link')).not.toHaveCount(0);
   const picture = page.getByRole('img', { name: /صندوق فروش/ }).first();
   await picture.scrollIntoViewIfNeeded();

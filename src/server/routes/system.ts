@@ -8,13 +8,16 @@ import type { System } from '#system/index.ts';
 import { actor, body, type Env, perm } from '../http.ts';
 import { lanAddresses } from '../network.ts';
 
-export function systemRoutes({ settings }: System, database?: Pick<Database, 'kind' | 'dump'>) {
+export function systemRoutes(system: System, database?: Pick<Database, 'kind' | 'dump'>) {
+  const { settings } = system;
   return (
     new Hono<Env>()
       .get('/settings', async (c) => c.json(await settings.get()))
       .put('/settings', perm('settings.manage'), async (c) =>
         c.json(await settings.update(actor(c), await body(c))),
       )
+      // The dashboard's «شروع کار» checklist for a new store.
+      .get('/system/setup', perm('reports.read'), async (c) => c.json(await system.setupProgress()))
       // Where registers and other PCs reach this server (shown in settings, and by the desktop app).
       .get('/system/addresses', async (c) => {
         const port = new URL(c.req.url).port || '80';

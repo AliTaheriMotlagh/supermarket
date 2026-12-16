@@ -3,6 +3,7 @@
  * runs the idempotent first-run setup, optionally loads demo data, then serves the API and the web
  * app to every register and back-office PC on the store network. Stops cleanly on Ctrl+C / SIGTERM.
  */
+import { createServer as createHttpsServer } from 'node:https';
 import { serve } from '@hono/node-server';
 import { seedDemo } from '#system/demo.ts';
 import { createSystem } from '#system/index.ts';
@@ -11,6 +12,7 @@ import { ConfigError, loadConfig } from './config.ts';
 import { startMaintenance } from './maintenance.ts';
 import { lanAddresses } from './network.ts';
 import { DatabaseInUseError, openStoreDatabase } from './runtime.ts';
+import { storeCertificate } from './tls.ts';
 
 const log = (message: string, error?: unknown) => {
   const line = `${new Date().toISOString()} ${message}`;
@@ -34,7 +36,10 @@ async function main() {
     if (await seedDemo(system, admin!)) log('demo data loaded (staff users have the password "demo1234")');
   }
 
+  // Set once the HTTPS port is listening; the health check tells phones where it is.
+  let httpsPort: number | null = null;
   const app = createApp(system, {
+    httpsPort: () => httpsPort,
     webRoot: config.webRoot,
     secureCookies: config.secureCookies,
     database,
@@ -60,6 +65,34 @@ async function main() {
     for (const ip of lanAddresses()) log(`  registers and PCs on the network: http://${ip}:${config.port}`);
     if (!config.webRoot) log('web app not built: run "npm run build", or "npm run dev" for development');
   });
+  // HTTPS beside HTTP, for phones' cameras. Optional: if it cannot start, the store still works.
+  let secure: ReturnType<typeof serve> | null = null;
+  if (config.httpsPort)
+    try {
+      const tls = storeCertificate(config.tlsDir, lanAddresses());
+      secure = serve(
+        {
+          fetch: app.fetch,
+          port: config.httpsPort,
+          hostname: config.host,
+          createServer: createHttpsServer,
+          serverOptions: tls,
+        },
+        () => {
+          httpsPort = config.httpsPort;
+          for (const ip of lanAddresses())
+            log(`  phones (camera barcode scanning): https://${ip}:${config.httpsPort}`);
+        },
+      );
+      secure.on('error', (e: NodeJS.ErrnoException) => {
+        secure = null;
+        log(
+          `HTTPS port ${config.httpsPort} not available (${e.code ?? e.message}); phones scan by photo instead`,
+        );
+      });
+    } catch (e) {
+      log('HTTPS not started', e);
+    }
   server.on('error', async (e: NodeJS.ErrnoException) => {
     log(
       e.code === 'EADDRINUSE' ? `port ${config.port} is already in use (set PORT in .env)` : 'server error',
@@ -77,6 +110,7 @@ async function main() {
     maintenance.stop();
     clearInterval(taxTimer);
     const force = setTimeout(() => process.exit(1), 10_000);
+    secure?.close();
     await new Promise<void>((done) => server.close(() => done()));
     await database.close();
     clearTimeout(force);

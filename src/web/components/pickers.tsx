@@ -11,6 +11,7 @@ import { normalizeFa, toEnDigits } from '#iran/text.ts';
 import { fa, Picker, type PickerOption, Select } from '#ui/index.ts';
 import { api } from '../lib/api.ts';
 import { useApi } from '../lib/hooks.ts';
+import { CameraScanButton } from './camera-scan.tsx';
 
 export type PickedProduct = PickerOption & { product: ProductRow };
 
@@ -29,23 +30,37 @@ export function ProductPicker({
   placeholder?: string;
   price?: 'salePrice' | 'wholesalePrice' | 'lastCost';
 }) {
+  const option = (p: ProductRow): PickedProduct => ({
+    id: p.id,
+    label: p.name,
+    hint: `${fa(p.code)} · ${formatMoney(p[price])}`,
+    product: p,
+  });
   return (
-    <Picker
-      selected={value}
-      autoFocus={autoFocus}
-      invalid={invalid}
-      placeholder={placeholder}
-      onPick={(o) => onPick(o as PickedProduct | null)}
-      search={async (q) => {
-        const page = await api.get<Page<ProductRow>>('/products', { q, pageSize: 20 });
-        return page.rows.map((p) => ({
-          id: p.id,
-          label: p.name,
-          hint: `${fa(p.code)} · ${formatMoney(p[price])}`,
-          product: p,
-        }));
-      }}
-    />
+    <div className="flex items-center gap-1">
+      <div className="min-w-0 grow">
+        <Picker
+          selected={value}
+          autoFocus={autoFocus}
+          invalid={invalid}
+          placeholder={placeholder}
+          onPick={(o) => onPick(o as PickedProduct | null)}
+          search={async (q) => {
+            const page = await api.get<Page<ProductRow>>('/products', { q, pageSize: 20 });
+            return page.rows.map(option);
+          }}
+        />
+      </div>
+      <CameraScanButton
+        onCode={async (code) => {
+          const { rows } = await api.get<Page<ProductRow>>('/products', { q: code, pageSize: 5 });
+          const row = rows.find((r) => r.barcode === code) ?? (rows.length === 1 ? rows[0] : undefined);
+          if (!row) return { ok: false, text: `کالایی با بارکد «${code}» پیدا نشد` };
+          onPick(option(row));
+          return { ok: true, text: row.name };
+        }}
+      />
+    </div>
   );
 }
 

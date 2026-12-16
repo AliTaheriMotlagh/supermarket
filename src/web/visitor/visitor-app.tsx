@@ -28,6 +28,7 @@ import {
   type Tone,
   useFeedback,
 } from '#ui/index.ts';
+import { CameraScanButton, type ScanOutcome } from '../components/camera-scan.tsx';
 import { DemoBanner } from '../layout/app-shell.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi } from '../lib/hooks.ts';
@@ -230,7 +231,7 @@ function OrderForm({
       },
     },
   );
-  const add = async (row: ProductRow) => {
+  const add = async (row: ProductRow): Promise<boolean> => {
     setAdding(row.id);
     try {
       const p = await api.get<Product>(`/products/${row.id}`);
@@ -260,10 +261,23 @@ function OrderForm({
         };
       });
       setQ('');
+      return true;
     } catch (e) {
       toast((e as Error).message, 'error');
+      return false;
     } finally {
       setAdding(null);
+    }
+  };
+  /** A code from the camera: the product with that barcode goes into the order. */
+  const cameraCode = async (code: string): Promise<ScanOutcome> => {
+    try {
+      const { rows } = await api.get<Page<ProductRow>>('/products', { q: code, pageSize: 5 });
+      const row = rows.find((r) => r.barcode === code) ?? (rows.length === 1 ? rows[0] : undefined);
+      if (!row) return { ok: false, text: `کالایی با بارکد «${code}» پیدا نشد` };
+      return (await add(row)) ? { ok: true, text: row.name } : { ok: false, text: 'افزوده نشد' };
+    } catch (e) {
+      return { ok: false, text: (e as Error).message };
     }
   };
   const update = (i: number, patch: Partial<DraftLine>) =>
@@ -278,7 +292,16 @@ function OrderForm({
         <span className="text-sm text-ink-2">مشتری</span>
         <span className="font-semibold">{draft.customer?.name ?? 'انتخاب مشتری'}</span>
       </button>
-      <SearchBox value={q} onChange={setQ} placeholder="افزودن کالا: نام، کد یا بارکد…" />
+      <div className="flex items-center gap-2">
+        <div className="grow">
+          <SearchBox value={q} onChange={setQ} placeholder="افزودن کالا: نام، کد یا بارکد…" />
+        </div>
+        <CameraScanButton
+          continuous
+          onCode={cameraCode}
+          className="shrink-0 border border-line bg-surface text-primary shadow-card"
+        />
+      </div>
       {searching && (
         <ul className="flex flex-col gap-1 rounded-xl border border-line bg-surface p-1 shadow-card">
           {products.isFetching && !products.data && <Spinner />}
@@ -333,6 +356,7 @@ function OrderForm({
                 </IconButton>
                 <div className="w-20">
                   <QtyInput
+                    aria-label="تعداد"
                     decimal={false}
                     value={l.qty}
                     onChange={(v) => v && v > 0 && update(i, { qty: v })}

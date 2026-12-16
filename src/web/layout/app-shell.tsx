@@ -3,7 +3,6 @@
 import {
   ALargeSmall,
   ChevronDown,
-  CircleHelp,
   Download,
   GraduationCap,
   KeyRound,
@@ -25,6 +24,7 @@ import { desktop, isDesktop } from '../lib/desktop.ts';
 import { useSettings } from '../lib/hooks.ts';
 import { NAV } from '../lib/nav.ts';
 import { useSession } from '../lib/session.tsx';
+import { HelpButton, useFirstVisitTour, WelcomeTour } from './page-help.tsx';
 import { UpdateDialog } from './update-dialog.tsx';
 
 export function AppShell() {
@@ -35,6 +35,7 @@ export function AppShell() {
   // Close the mobile drawer whenever the route changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the pathname is the trigger, not an input
   useEffect(() => setOpen(false), [location.pathname]);
+  const [tour, setTour] = useFirstVisitTour();
   const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => can(i.perm)) })).filter(
     (s) => s.items.length,
   );
@@ -71,7 +72,7 @@ export function AppShell() {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <DemoBanner />
-        <TopBar onMenu={() => setOpen(true)} />
+        <TopBar onMenu={() => setOpen(true)} onTour={() => setTour(true)} />
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 lg:p-6">
           <Suspense
             fallback={
@@ -87,6 +88,7 @@ export function AppShell() {
           </Suspense>
         </main>
       </div>
+      {tour && <WelcomeTour onClose={() => setTour(false)} />}
     </div>
   );
 }
@@ -108,7 +110,7 @@ export function DemoBanner({ floating = false }: { floating?: boolean }) {
   );
 }
 
-function TopBar({ onMenu }: { onMenu: () => void }) {
+function TopBar({ onMenu, onTour }: { onMenu: () => void; onTour: () => void }) {
   const { can } = useSession();
   return (
     <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-surface px-3 lg:px-6">
@@ -125,16 +127,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             صندوق فروش
           </a>
         )}
-        {/* The user guide, served by the store server itself: works without the internet. */}
-        <a
-          href="/help/"
-          aria-label="راهنما"
-          title="راهنما"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2 hover:bg-surface-2"
-        >
-          <CircleHelp className="size-4.5" />
-          <span className="hidden md:inline">راهنما</span>
-        </a>
+        <HelpButton onTour={onTour} />
         <AccountMenu />
       </div>
     </header>

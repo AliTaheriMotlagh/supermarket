@@ -89,3 +89,11 @@ export const SettingsSchema = z.object({
 
 export type Settings = z.infer<typeof SettingsSchema>;
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
+
+/**
+ * The first-start steps of a new store, in order (the dashboard's «شروع کار»): store details, a bank
+ * account, staff accounts, products, customers or suppliers, opening stock, and a first sale.
+ */
+export const SETUP_STEPS = ['store', 'bank', 'users', 'products', 'parties', 'stock', 'sale'] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+export type SetupProgress = Record<SetupStep, boolean>;

@@ -35,6 +35,7 @@ import {
   TextInput,
   useFeedback,
 } from '#ui/index.ts';
+import { CameraScanButton } from '../components/camera-scan.tsx';
 import { EntityPage } from '../components/crud.tsx';
 import { BackLink, ExportAllButton, FormSection, Toolbar } from '../components/page.tsx';
 import { ProductPicker } from '../components/pickers.tsx';
@@ -194,6 +195,12 @@ export function ProductsPage() {
             onChange={s.setQ}
             placeholder="نام، کد یا بارکد…"
             autoFocus
+          />
+          <CameraScanButton
+            onCode={(code) => {
+              s.setQ(code);
+              return { ok: true, text: code };
+            }}
           />
           <Select
             className="w-auto min-w-48"
@@ -663,21 +670,32 @@ function ProductEditor({ product }: { product: Product | null }) {
                   >
                     <Field label="بارکد" error={e[`barcodes.${i}.code`] ?? e.barcodes}>
                       {(id) => (
-                        <TextInput
-                          id={id}
-                          dir="ltr"
-                          className="num"
-                          placeholder="اسکن یا تایپ کنید"
-                          // The scanner's Enter ends the barcode; it must not save the form half filled.
-                          onKeyDown={(x) => x.key === 'Enter' && x.preventDefault()}
-                          value={b.code}
-                          onChange={(x) =>
-                            form.set(
-                              'barcodes',
-                              v.barcodes.map((y, j) => (j === i ? { ...y, code: x.target.value } : y)),
-                            )
-                          }
-                        />
+                        <div className="flex items-center gap-1">
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            className="num"
+                            placeholder="اسکن یا تایپ کنید"
+                            // The scanner's Enter ends the barcode; it must not save the form half filled.
+                            onKeyDown={(x) => x.key === 'Enter' && x.preventDefault()}
+                            value={b.code}
+                            onChange={(x) =>
+                              form.set(
+                                'barcodes',
+                                v.barcodes.map((y, j) => (j === i ? { ...y, code: x.target.value } : y)),
+                              )
+                            }
+                          />
+                          <CameraScanButton
+                            onCode={(code) => {
+                              form.set(
+                                'barcodes',
+                                v.barcodes.map((y, j) => (j === i ? { ...y, code } : y)),
+                              );
+                              return { ok: true, text: code };
+                            }}
+                          />
+                        </div>
                       )}
                     </Field>
                     <Field label="برای واحد">

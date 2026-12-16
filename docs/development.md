@@ -30,7 +30,9 @@ For a developer new to the project. The rules the code depends on are in [AGENTS
 4. Every message a user can see is Persian: `ensure(…, 'پیام')` / `rule('…')` in modules, zod messages in contracts.
 5. Money is integer Rial and quantities integer thousandths below the screen; read them with `MoneyInput` / `QtyInput`, show them with `Amount` / `Qty`.
 
-Adding a screen: a component in `src/web/pages/`, a route in `src/web/app.tsx`, a menu entry with its permission in `src/web/lib/nav.ts`, the address in the page list of `e2e/back-office.spec.ts`, and a section in the user guide (`docs/user-guide.fa.md`, which is also the in-app help and the site's guide page).
+Adding a screen: a component in `src/web/pages/`, a route in `src/web/app.tsx`, a menu entry with its permission in `src/web/lib/nav.ts`, the address in the page list of `e2e/back-office.spec.ts`, its «راهنما» entry in `src/web/lib/help.ts` (two to four short points and the guide heading it links to; `help.test.ts` fails until every route has one and every heading exists), and a section in the user guide (`docs/user-guide.fa.md`, which is also the in-app guide and the site's guide page).
+
+A barcode box on a screen gets `<CameraScanButton onCode={…} />` (`src/web/components/camera-scan.tsx`) beside it: shown on touch screens only, it returns what the code did (`{ ok, text }`) so the scanner can say so. `e2e/camera.spec.ts` feeds Chrome a video of a barcode as its camera (`--use-file-for-fake-video-capture`), with and without the browser's own detector.
 
 ## 4. Check it
 

@@ -32,6 +32,8 @@ import { visitorRoutes } from './routes/visitors.ts';
 export type AppOptions = {
   /** Directory of the built web app (dist/web); omit to serve the API only. */
   webRoot?: string | null;
+  /** The HTTPS port once it listens (phones open it for the camera), or null. */
+  httpsPort?: () => number | null;
   /** Mark the session cookie Secure (behind HTTPS). */
   secureCookies?: boolean;
   database?: Pick<Database, 'kind' | 'dump'>;
@@ -46,7 +48,8 @@ export function createApp(system: System, opts: AppOptions = {}) {
     secureHeaders({
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
+        // WebAssembly (the camera's barcode reader) may compile; JavaScript eval stays forbidden.
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         fontSrc: ["'self'", 'data:'],
@@ -69,6 +72,7 @@ export function createApp(system: System, opts: AppOptions = {}) {
       // The login page of a demo store offers one-tap sign-in as each demo user.
       demo: settings.demo,
       db: opts.database?.kind ?? null,
+      httpsPort: opts.httpsPort?.() ?? null,
     });
   });
   api.post('/auth/login', async (c) => {

@@ -61,6 +61,7 @@ import {
   TextInput,
   useFeedback,
 } from '#ui/index.ts';
+import { CameraScanButton, type ScanOutcome } from '../components/camera-scan.tsx';
 import { PartyPicker } from '../components/pickers.tsx';
 import { DemoBanner } from '../layout/app-shell.tsx';
 import { api, RequestError } from '../lib/api.ts';
@@ -365,6 +366,21 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     setQuery('');
   };
 
+  /** A code from the phone camera: exact barcodes and scale labels only (no name guessing). */
+  const cameraCode = (code: string): ScanOutcome => {
+    if (!catalog) {
+      waiting.current.push(code);
+      return { ok: true, text: 'پس از دریافت فهرست کالاها اضافه می‌شود' };
+    }
+    const hit = resolveScan(index, toEnDigits(code), settings.scale);
+    if (!hit) {
+      beep(false);
+      return { ok: false, text: `کالایی با بارکد «${code}» پیدا نشد` };
+    }
+    add(hit.item, hit.unitId, hit.qty, 1);
+    return { ok: true, text: hit.item.name };
+  };
+
   // Scans made while the catalog is still loading wait for it instead of being lost.
   const waiting = useRef<string[]>([]);
   useEffect(() => {
@@ -535,8 +551,14 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
               }
               placeholder="بارکد را اسکن کنید یا نام / کد کالا را بنویسید…"
               aria-label="بارکد یا نام کالا"
-              className="input h-14 pr-13 text-lg"
+              className="input h-14 pr-13 text-lg pointer-coarse:pl-14"
               autoComplete="off"
+            />
+            <CameraScanButton
+              continuous
+              silent
+              onCode={cameraCode}
+              className="absolute inset-y-0 left-1.5 my-auto"
             />
             {results.length > 0 && (
               <ul

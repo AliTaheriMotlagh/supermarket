@@ -359,6 +359,7 @@ fn start_demo(app: &AppHandle) -> Result<(), String> {
         .env_remove("BACKUP_COPY_DIR")
         .env("PORT", DEMO_PORT.to_string())
         .env("HOST", "127.0.0.1")
+        .env("HTTPS_PORT", "0")
         .env("SEED_DEMO", "true")
         .env("ADMIN_PASSWORD", "admin1234")
         .env("STOP_ON_STDIN_CLOSE", "1")

@@ -14,6 +14,8 @@ const flag = z
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   HOST: z.string().default('0.0.0.0'),
+  HTTPS_PORT: z.coerce.number().int().min(0).max(65_535).default(3443),
+  TLS_DIR: z.string().optional(),
   DATABASE_URL: z
     .string()
     .regex(/^postgres(ql)?:\/\//, 'must start with postgres://')
@@ -34,6 +36,10 @@ const EnvSchema = z.object({
 export type Config = {
   port: number;
   host: string;
+  /** Second port, HTTPS with the server's own certificate (phones' cameras need it); 0 = off. */
+  httpsPort: number;
+  /** Where that certificate is kept: beside the database folder unless set. */
+  tlsDir: string;
   /** PostgreSQL server; when absent the embedded database in `dataDir` is used. */
   databaseUrl: string | null;
   dataDir: string;
@@ -70,6 +76,8 @@ export function loadConfig(
   return {
     port: e.PORT,
     host: e.HOST,
+    httpsPort: e.HTTPS_PORT,
+    tlsDir: resolve(cwd, e.TLS_DIR ?? join(e.DATA_DIR, '..', 'tls')),
     databaseUrl: e.DATABASE_URL ?? null,
     dataDir: resolve(cwd, e.DATA_DIR),
     adminPassword: e.ADMIN_PASSWORD,

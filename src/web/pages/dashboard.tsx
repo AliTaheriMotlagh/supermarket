@@ -21,6 +21,7 @@ import {
   Qty,
   StatTile,
 } from '#ui/index.ts';
+import { SetupChecklist } from '../components/setup-checklist.tsx';
 import { useApi } from '../lib/hooks.ts';
 
 /** Summaries show whole Toman; the Rial remainder from VAT shares only matters on documents. */
@@ -38,6 +39,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title="نمای کلی امروز" subtitle={formatJalali(d.date, 'long')} />
+      <SetupChecklist />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="sm:col-span-2">
           <StatTile

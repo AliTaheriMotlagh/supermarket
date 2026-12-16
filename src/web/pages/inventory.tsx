@@ -40,6 +40,7 @@ import {
   TextInput,
   useFeedback,
 } from '#ui/index.ts';
+import { CameraScanButton } from '../components/camera-scan.tsx';
 import { EntityPage } from '../components/crud.tsx';
 import { costOf, type DocLine, LinesEditor } from '../components/lines-editor.tsx';
 import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
@@ -623,6 +624,12 @@ function CountSheet({ id, onDone }: { id: number; onDone: () => void }) {
           onChange={setQ}
           placeholder="اسکن بارکد، کد یا نام کالا…"
           autoFocus
+        />
+        <CameraScanButton
+          onCode={(code) => {
+            setQ(code);
+            return { ok: true, text: code };
+          }}
         />
         <Select
           className="w-auto min-w-44"

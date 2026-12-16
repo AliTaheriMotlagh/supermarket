@@ -76,6 +76,8 @@ All settings are environment variables (or `.env`); an invalid value stops the s
 | `HOST`                     | 0.0.0.0                         | Interface to listen on                                                     |
 | `DATABASE_URL`             | empty                           | `postgres://…` to use a PostgreSQL server instead of the embedded database |
 | `DATA_DIR`                 | ./data/db                       | Folder of the embedded database                                            |
+| `HTTPS_PORT`               | 3443                            | HTTPS with the server's own certificate, for phones' cameras; 0 = off      |
+| `TLS_DIR`                  | beside `DATA_DIR` (`…/tls`)     | Where that certificate and its key are kept                                |
 | `ADMIN_PASSWORD`           | admin1234                       | Password of `admin`, set only when the user is first created               |
 | `SEED_DEMO`                | false                           | Load the demo store into an empty database                                 |
 | `BACKUP_DIR`               | ./backups                       | Daily backups of the embedded database                                     |
@@ -92,6 +94,7 @@ Store details, VAT rate, cash rounding, scale-label format and receipt width are
 ## Hardware
 
 - **Barcode scanners**: any USB scanner in keyboard mode, ending with Enter. Scale labels (prefix 21–29 by default) are decoded per the settings.
+- **Phone and tablet cameras**: on touch screens a camera button sits beside every barcode box (register, visitor app, product search and form, invoice lines, stocktake). Browsers give the live camera only to secure pages, so the server also listens on `HTTPS_PORT` (3443) with a self-signed certificate it makes itself (ECDSA P-256, naming `localhost` and the computer's LAN addresses, valid 800 days, made again when an address changes; `src/server/tls.ts`). The phone opens `https://<server-ip>:3443` and accepts the browser's warning once. On the plain-HTTP address the camera button takes a photo of the barcode instead, which works everywhere. Codes are read by the browser's `BarcodeDetector` where it has one (Chrome on Android), otherwise by ZXing compiled to WebAssembly, served by the app itself (no internet); the Content-Security-Policy allows `'wasm-unsafe-eval'` for it and nothing more. The Windows firewall rule covers the HTTPS port too (it is per program).
 - **Receipt printers**: 80 or 58 mm thermal printers installed in the operating system; the register prints through the browser. In Chrome, start the register with `--kiosk-printing` to print without a dialog.
 - **Label printers**: barcode stickers (5 per row, A4) and shelf labels (3 per row) from **چاپ برچسب و بارکد**.
 

@@ -2,12 +2,24 @@
  * Composition root: builds every module over one database and wires their dependencies. The HTTP
  * server, the CLI and the tests all start from `createSystem(db)`; no module constructs another.
  */
+
+import { eq, or } from 'drizzle-orm';
 import { createAccounting } from '#accounting/index.ts';
 import { createAuth } from '#auth/index.ts';
 import { type CardDriver, createCardReader } from '#cardreader/index.ts';
 import { createCatalog } from '#catalog/index.ts';
 import type { CardReaderConfig } from '#contracts/sales.ts';
+import { DEFAULT_SETTINGS, type SetupProgress } from '#contracts/settings.ts';
 import type { Db } from '#db/client.ts';
+import {
+  bankAccounts,
+  parties as partyTable,
+  products,
+  purchases,
+  sales as saleTable,
+  stockDocs,
+  users,
+} from '#db/schema.ts';
 import { createInventory } from '#inventory/index.ts';
 import { todayIso } from '#iran/jalali.ts';
 import { createMoadian, type MoadianConnection } from '#moadian/index.ts';
@@ -56,6 +68,41 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
     reports,
     moadian,
     cardReader,
+
+    /** Which first-start steps the store has done (read only; each is "is there at least one…"). */
+    async setupProgress(): Promise<SetupProgress> {
+      const any = async (rows: Promise<unknown[]>) => (await rows).length > 0;
+      const store = (await settings.get()).store.name !== DEFAULT_SETTINGS.store.name;
+      const [bank, staff, product, party, opening, purchase, sale] = await Promise.all([
+        any(db.select({ id: bankAccounts.id }).from(bankAccounts).limit(1)),
+        // The administrator alone is not a staff: someone else must have an account.
+        db
+          .select({ id: users.id })
+          .from(users)
+          .limit(2)
+          .then((r) => r.length > 1),
+        any(db.select({ id: products.id }).from(products).limit(1)),
+        any(
+          db
+            .select({ id: partyTable.id })
+            .from(partyTable)
+            .where(or(eq(partyTable.isCustomer, true), eq(partyTable.isSupplier, true)))
+            .limit(1),
+        ),
+        any(db.select({ id: stockDocs.id }).from(stockDocs).where(eq(stockDocs.kind, 'opening')).limit(1)),
+        any(db.select({ id: purchases.id }).from(purchases).limit(1)),
+        any(db.select({ id: saleTable.id }).from(saleTable).limit(1)),
+      ]);
+      return {
+        store,
+        bank,
+        users: staff,
+        products: product,
+        parties: party,
+        stock: opening || purchase,
+        sale,
+      };
+    },
 
     /**
      * Idempotent first-run setup, safe on every start: roles, the admin user, the chart of accounts,

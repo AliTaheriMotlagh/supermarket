@@ -74,6 +74,7 @@ describe('sessions', () => {
       store: expect.any(String),
       demo: false,
       db: 'pglite',
+      httpsPort: null,
     });
     const res = await call('GET', '/api/auth/me');
     expect(res.status).toBe(401);
@@ -198,6 +199,7 @@ describe('errors and protection', () => {
     const res = await call('GET', '/api/auth/me', { cookie: admin });
     // Same-origin framing only: the register prints receipts through a hidden frame of its own.
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
+    expect(res.headers.get('content-security-policy')).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('cache-control')).toBe('no-store');

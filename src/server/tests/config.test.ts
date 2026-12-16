@@ -18,6 +18,9 @@ describe('server configuration', () => {
       webRoot: null,
     });
     expect(c.dataDir).toBe(join(cwd, 'data/db'));
+    // HTTPS for phones' cameras, its certificate beside the database.
+    expect(c.httpsPort).toBe(3443);
+    expect(c.tlsDir).toBe(join(cwd, 'data/tls'));
     mkdirSync(join(cwd, 'dist/web'), { recursive: true });
     writeFileSync(join(cwd, 'dist/web/index.html'), '');
     expect(loadConfig({}, cwd).webRoot).toBe(join(cwd, 'dist/web'));

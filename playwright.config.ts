@@ -31,6 +31,7 @@ export default defineConfig({
       PORT: String(PORT),
       HOST: '127.0.0.1',
       DATA_DIR: '.e2e/db',
+      HTTPS_PORT: '3544',
       BACKUP_DIR: '.e2e/backups',
       SEED_DEMO: 'true',
       ADMIN_PASSWORD: 'admin1234',

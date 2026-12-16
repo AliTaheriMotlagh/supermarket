@@ -69,6 +69,10 @@ const router = createBrowserRouter([
       { path: 'purchases', lazy: page(purchasing, 'PurchasesPage') },
       { path: 'purchases/:id', lazy: page(purchasing, 'PurchasePage') },
       { path: 'parties', lazy: page(parties, 'PartiesPage') },
+      {
+        path: 'parties/import',
+        lazy: page(() => import('./pages/import-parties.tsx'), 'ImportPartiesPage'),
+      },
       { path: 'parties/:id', lazy: page(parties, 'PartyPage') },
       { path: 'funds', lazy: page(treasury, 'FundsPage') },
       { path: 'treasury', lazy: page(treasury, 'TreasuryPage') },

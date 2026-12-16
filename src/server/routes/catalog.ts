@@ -3,7 +3,7 @@
 import { Hono } from 'hono';
 import { barcodeSvg } from '#barcode/svg.ts';
 import { ProductImportInput } from '#contracts/catalog.ts';
-import { AppError, ensure } from '#platform/errors.ts';
+import { AppError, forbidden } from '#platform/errors.ts';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
 
@@ -55,7 +55,8 @@ export function catalogRoutes({ catalog, inventory }: System) {
         const who = actor(c);
         const input = ProductImportInput.parse(await body(c));
         if (input.warehouseId)
-          ensure(who.permissions.has('inventory.write'), 'ثبت موجودی اول دوره نیاز به دسترسی انبار دارد');
+          if (!who.permissions.has('inventory.write'))
+            throw forbidden('ثبت موجودی اول دوره نیاز به دسترسی انبار دارد');
         const result = await catalog.importProducts(who, input);
         let stockDocId: number | null = null;
         if (input.warehouseId && !input.dryRun && result.stock.length)

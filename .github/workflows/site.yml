@@ -38,7 +38,24 @@ jobs:
           if [ -f latest/release.json ]; then node scripts/site-build.ts --release latest/release.json
           else node scripts/site-build.ts; fi
       - uses: actions/configure-pages@v6
+      # One artifact name per attempt: a re-run of a failed run must not find the first attempt's too.
       - uses: actions/upload-pages-artifact@v5
-        with: { path: site/dist }
-      - id: deploy
+        with:
+          path: site/dist
+          name: github-pages-${{ github.run_attempt }}
+      # GitHub's artifact API sometimes fails for a moment ("Fetching artifact metadata failed"):
+      # wait and deploy once more before the run fails.
+      - id: first
         uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - if: steps.first.outcome == 'failure'
+        run: sleep 60
+      - id: retry
+        if: steps.first.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - id: deploy
+        run: echo "page_url=${{ steps.first.outputs.page_url || steps.retry.outputs.page_url }}" >> "$GITHUB_OUTPUT"

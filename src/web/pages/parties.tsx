@@ -1,7 +1,7 @@
 // Customers, suppliers and visitors: one record per person or company, a running balance from the
 // books, credit limits, the visitor who serves a customer, and the account statement.
 
-import { Plus, Save } from 'lucide-react';
+import { Plus, Save, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Ledger } from '#contracts/accounting.ts';
@@ -30,9 +30,10 @@ import {
   TextArea,
   TextInput,
 } from '#ui/index.ts';
-import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
+import { BackLink, ExportAllButton, FormSection, Toolbar } from '../components/page.tsx';
 import { PartyPicker } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
+import { toman } from '../lib/csv.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -104,9 +105,53 @@ export function PartiesPage() {
         subtitle="مشتریان، تأمین‌کنندگان و ویزیتورها؛ هر شخص یک حساب تفصیلی دارد"
         actions={
           can('parties.write') && (
-            <Button icon={<Plus className="size-4.5" />} onClick={() => nav('/parties/new')}>
-              شخص جدید
-            </Button>
+            <>
+              <ExportAllButton<Party>
+                name="اشخاص"
+                path="/parties"
+                query={s.query}
+                header={[
+                  'کد',
+                  'نام',
+                  'حقیقی یا حقوقی',
+                  'موبایل',
+                  'تلفن',
+                  'کد ملی',
+                  'کد اقتصادی',
+                  'نشانی',
+                  'کد پستی',
+                  'سقف اعتبار',
+                  'بدهکار',
+                  'بستانکار',
+                ]}
+                row={(p) => [
+                  p.code,
+                  p.name,
+                  p.kind === 'company' ? 'حقوقی' : 'حقیقی',
+                  p.mobile,
+                  p.phone,
+                  p.nationalId,
+                  p.economicCode,
+                  p.address,
+                  p.postalCode,
+                  toman(p.creditLimit),
+                  p.balance > 0 ? toman(p.balance) : null,
+                  p.balance < 0 ? toman(-p.balance) : null,
+                ]}
+              />
+              <Button
+                variant="secondary"
+                icon={<Upload className="size-4.5" />}
+                onClick={() =>
+                  nav(s.filters.role === 'supplier' ? '/parties/import?role=supplier' : '/parties/import')
+                }
+              >
+                ورود از اکسل
+              </Button>
+              <Button icon={<Plus className="size-4.5" />} onClick={() => nav('/parties/new')}>
+                شخص جدید
+              </Button>
+            </>
           )
         }
       />

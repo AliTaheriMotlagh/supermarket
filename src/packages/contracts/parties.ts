@@ -92,3 +92,47 @@ export type Party = {
   /** Debit minus credit across all accounts: positive = owes the store (بدهکار). */
   balance: number;
 };
+
+/**
+ * One person or company from a file (another program's customer or supplier list). An existing party
+ * is found by code, national id, mobile or (when only one has it) exact name; only the file's fields
+ * change. `balance` is the opening balance in Rial: positive when they owe the store (بدهکار).
+ */
+export const PartyImportRow = z.object({
+  row: z.number().int().positive(),
+  name: z.string().trim().max(200).optional(),
+  code: z.string().trim().max(20).optional(),
+  kind: z.enum(['person', 'company']).optional(),
+  nationalId: z.string().trim().max(20).optional(),
+  economicCode: z.string().trim().max(20).optional(),
+  mobile: z.string().trim().max(20).optional(),
+  phone: z.string().trim().max(40).optional(),
+  address: z.string().trim().max(500).optional(),
+  postalCode: z.string().trim().max(20).optional(),
+  creditLimit: rial.optional(),
+  balance: z.number().int().min(-1e15).max(1e15).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+export type PartyImportRow = z.infer<typeof PartyImportRow>;
+
+export const PartyImportInput = z
+  .object({
+    rows: z.array(z.unknown()).min(1, 'فایل ردیفی ندارد').max(2000, 'حداکثر ۲۰۰۰ ردیف در هر بار'),
+    /** The roles every party of the file gets (added to the roles an existing one has). */
+    isCustomer: z.boolean().default(false),
+    isSupplier: z.boolean().default(false),
+    dryRun: z.boolean().default(false),
+  })
+  .refine((i) => i.isCustomer || i.isSupplier, {
+    message: 'بگویید اشخاص فایل مشتری‌اند یا تأمین‌کننده',
+    path: ['isCustomer'],
+  });
+
+export type PartyImportResult = {
+  created: number;
+  updated: number;
+  errors: { row: number; message: string }[];
+  /** Opening balances posted (new parties only), and their voucher. */
+  balances: number;
+  voucherId: number | null;
+};

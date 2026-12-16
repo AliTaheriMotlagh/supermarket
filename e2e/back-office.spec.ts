@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { login, watchErrors } from './helpers.ts';
 
@@ -12,6 +13,7 @@ const PAGES = [
   '/products',
   '/products/new',
   '/products/import',
+  '/parties/import',
   '/categories',
   '/catalog-setup',
   '/bulk-price',
@@ -197,6 +199,54 @@ test('products come in from a Windows-1256 price list of another program, checke
   await page.goto('/products');
   await page.getByPlaceholder('نام، کد یا بارکد…').fill('کشمش آزمایشی');
   await expect(page.getByRole('cell', { name: /کشمش آزمایشی (500|۵۰۰) گرمی/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('suppliers come in from a file without headings: the user says which column is which', async ({
+  page,
+}) => {
+  const errors = watchErrors(page);
+  await login(page, 'manager');
+  await page.goto('/parties');
+  await page.getByRole('button', { name: 'ورود از اکسل' }).click();
+  const csv = 'پخش آزمایشی شمال,09121230001,25000000\r\nپخش آزمایشی جنوب,09121230002,0\r\n';
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'suppliers.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv),
+  });
+  await page.getByLabel('ردیف اول عنوان ستون‌هاست').uncheck();
+  // The mobile column is known by its numbers; the user picks the name and balance columns.
+  await expect(page.getByLabel('موبایل', { exact: true })).toHaveText('ستون ۲');
+  await expect(page.getByText('ستون آن را انتخاب کنید')).toBeVisible();
+  await page.getByLabel(/^نام \*?$/).click();
+  await page.getByRole('option', { name: 'ستون ۱' }).click();
+  await expect(page.getByText('نمونه: پخش آزمایشی شمال')).toBeVisible();
+  await page.getByLabel('بستانکار', { exact: true }).click();
+  await page.getByRole('option', { name: 'ستون ۳' }).click();
+  await page.getByLabel('مشتری', { exact: true }).uncheck();
+  await page.getByLabel('تأمین‌کننده', { exact: true }).check();
+  await page.getByRole('button', { name: 'بررسی بدون ثبت' }).click();
+  await expect(
+    page.getByText('نتیجه بررسی (هنوز چیزی ثبت نشده): ۲ شخص تازه، ۰ به‌روزرسانی، ۱ مانده اول دوره'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'ورود ۲ ردیف' }).click();
+  await expect(page.getByText('ورود انجام شد: ۲ شخص تازه')).toBeVisible();
+  await page.goto('/parties');
+  await page.getByRole('tab', { name: 'تأمین‌کنندگان' }).click();
+  await page
+    .getByPlaceholder(/جستجو|نام/)
+    .first()
+    .fill('پخش آزمایشی شمال');
+  await expect(page.getByRole('cell', { name: 'پخش آزمایشی شمال' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /پخش آزمایشی شمال.*۲۵,۰۰۰,۰۰۰ بستانکار/ })).toBeVisible();
+  // The list goes back out as a file the import reads: same headings, amounts in Toman.
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'خروجی اکسل' }).click();
+  const file = await (await download).path();
+  const text = readFileSync(file, 'utf8');
+  expect(text).toContain('کد,نام,حقیقی یا حقوقی,موبایل');
+  expect(text).toMatch(/پخش آزمایشی شمال,[^,]*,09121230001,.*,,25000000/);
   expect(errors).toEqual([]);
 });
 

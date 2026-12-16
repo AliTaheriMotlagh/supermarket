@@ -1,6 +1,8 @@
 // Customers, suppliers and visitors, with balances and statements.
 
 import { Hono } from 'hono';
+import { PartyImportInput } from '#contracts/parties.ts';
+import { forbidden } from '#platform/errors.ts';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
 
@@ -16,6 +18,15 @@ export function partyRoutes({ parties }: System) {
     .get('/parties/:id/statement', perm('parties.read'), async (c) =>
       c.json(await parties.statement(idParam(c), params(c))),
     )
+    .post('/parties/import', perm('parties.write'), async (c) => {
+      const who = actor(c);
+      const input = PartyImportInput.parse(await body(c));
+      // Opening balances post a voucher: that is the accountant's call.
+      if (input.rows.some((r) => (r as { balance?: number } | null)?.balance))
+        if (!who.permissions.has('accounting.write'))
+          throw forbidden('ثبت مانده اول دوره اشخاص نیاز به دسترسی حسابداری دارد');
+      return c.json(await parties.importParties(who, input));
+    })
     .post('/parties', perm('parties.write'), async (c) =>
       c.json(await parties.create(actor(c), await body(c)), 201),
     )

@@ -10,15 +10,24 @@ import type { z } from 'zod';
 import type { AccountingModule } from '#accounting/index.ts';
 import type { Ledger } from '#contracts/accounting.ts';
 import type { Option, Page } from '#contracts/common.ts';
-import { type Party, PartyInput, PartyQuery, StatementQuery } from '#contracts/parties.ts';
+import {
+  type Party,
+  PartyImportInput,
+  type PartyImportResult,
+  PartyImportRow,
+  PartyInput,
+  PartyQuery,
+  StatementQuery,
+} from '#contracts/parties.ts';
 import { type Db, nextNumber, searchWords } from '#db/client.ts';
 import { parties } from '#db/schema.ts';
+import { todayIso } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
 import { normalizeFa, searchKey, toEnDigits } from '#iran/text.ts';
 import { normalizeMobile } from '#iran/validators.ts';
 import type { Actor } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
-import { ensure, notFound, rule } from '#platform/errors.ts';
+import { ensure, notFound, rule, toErrorResponse } from '#platform/errors.ts';
 
 const RECEIVABLE_ROLES = ['receivable', 'notesReceivable'] as const;
 
@@ -85,6 +94,49 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
       note: p.note ?? null,
       isActive: p.isActive,
     };
+  }
+
+  async function createIn(tx: Db, actor: Actor, p: PartyInput): Promise<{ id: number; code: string }> {
+    const code = p.code ? toEnDigits(p.code) : String(1000 + (await nextNumber(tx, 'party')));
+    const [row] = await tx
+      .insert(parties)
+      .values({ ...(await values(tx, p)), code })
+      .returning({ id: parties.id });
+    const detailId = await accounting.ensureDetail(tx, {
+      kind: 'party',
+      refId: row!.id,
+      name: normalizeFa(p.name),
+    });
+    await tx.update(parties).set({ detailId }).where(eq(parties.id, row!.id));
+    await audit(tx, actor, 'create', 'party', row!.id, { name: p.name });
+    return { id: row!.id, code };
+  }
+
+  async function updateIn(tx: Db, actor: Actor, id: number, p: PartyInput): Promise<void> {
+    const [updated] = await tx
+      .update(parties)
+      .set({ ...(await values(tx, p, id)), ...(p.code ? { code: toEnDigits(p.code) } : {}) })
+      .where(eq(parties.id, id))
+      .returning({ id: parties.id });
+    if (!updated) throw notFound('شخص');
+    await accounting.ensureDetail(tx, { kind: 'party', refId: id, name: normalizeFa(p.name) });
+    await audit(tx, actor, 'update', 'party', id, p);
+  }
+
+  /** The party a file row means: by code, national id, mobile, or a name only one party has. */
+  async function findForImport(tx: Db, r: PartyImportRow) {
+    const tries = [
+      r.code ? eq(parties.code, toEnDigits(r.code)) : null,
+      r.nationalId ? eq(parties.nationalId, toEnDigits(r.nationalId)) : null,
+      r.mobile && normalizeMobile(r.mobile) ? eq(parties.mobile, normalizeMobile(r.mobile)!) : null,
+      r.name ? eq(parties.name, normalizeFa(r.name)) : null,
+    ];
+    for (const where of tries) {
+      if (!where) continue;
+      const found = await tx.select().from(parties).where(where).limit(2);
+      if (found.length === 1) return found[0]!;
+    }
+    return null;
   }
 
   const module = {
@@ -158,35 +210,120 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
 
     async create(actor: Actor, input: z.input<typeof PartyInput>): Promise<{ id: number; code: string }> {
       const p = PartyInput.parse(input);
-      return db.transaction(async (tx) => {
-        const code = p.code ? toEnDigits(p.code) : String(1000 + (await nextNumber(tx, 'party')));
-        const [row] = await tx
-          .insert(parties)
-          .values({ ...(await values(tx, p)), code })
-          .returning({ id: parties.id });
-        const detailId = await accounting.ensureDetail(tx, {
-          kind: 'party',
-          refId: row!.id,
-          name: normalizeFa(p.name),
-        });
-        await tx.update(parties).set({ detailId }).where(eq(parties.id, row!.id));
-        await audit(tx, actor, 'create', 'party', row!.id, { name: p.name });
-        return { id: row!.id, code };
-      });
+      return db.transaction((tx) => createIn(tx, actor, p));
     },
 
     async update(actor: Actor, id: number, input: z.input<typeof PartyInput>): Promise<void> {
       const p = PartyInput.parse(input);
-      await db.transaction(async (tx) => {
-        const [updated] = await tx
-          .update(parties)
-          .set({ ...(await values(tx, p, id)), ...(p.code ? { code: toEnDigits(p.code) } : {}) })
-          .where(eq(parties.id, id))
-          .returning({ id: parties.id });
-        if (!updated) throw notFound('شخص');
-        await accounting.ensureDetail(tx, { kind: 'party', refId: id, name: normalizeFa(p.name) });
-        await audit(tx, actor, 'update', 'party', id, p);
-      });
+      await db.transaction((tx) => updateIn(tx, actor, id, p));
+    },
+
+    /**
+     * Customers or suppliers from a file, row by row under the form's rules: new ones are created and
+     * known ones updated with the file's fields. Opening balances of new parties go into one opening
+     * voucher against capital (an updated party's balance is already in the books). A bad row is
+     * reported and skipped; `dryRun` writes nothing.
+     */
+    async importParties(actor: Actor, input: z.input<typeof PartyImportInput>): Promise<PartyImportResult> {
+      const { rows: raw, isCustomer, isSupplier, dryRun } = PartyImportInput.parse(input);
+      const result: PartyImportResult = { created: 0, updated: 0, errors: [], balances: 0, voucherId: null };
+      const run = async (tx: Db) => {
+        const opening: { detailId: number; amount: number; supplierOnly: boolean }[] = [];
+        for (const [i, item] of raw.entries()) {
+          const parsed = PartyImportRow.safeParse(item);
+          if (!parsed.success) {
+            result.errors.push({
+              row: i + 1,
+              message: parsed.error.issues[0]?.message ?? 'ردیف نامعتبر است',
+            });
+            continue;
+          }
+          const r = parsed.data;
+          try {
+            await tx.transaction(async (sp) => {
+              const found = await findForImport(sp, r);
+              const merged = {
+                kind:
+                  r.kind ??
+                  found?.kind ??
+                  (/شرکت|موسسه|مؤسسه|فروشگاه|هایپر|تعاونی|گروه/.test(r.name ?? '') ? 'company' : 'person'),
+                name: r.name || found?.name,
+                code: found ? found.code : r.code,
+                isCustomer: isCustomer || (found?.isCustomer ?? false),
+                isSupplier: isSupplier || (found?.isSupplier ?? false),
+                isVisitor: found?.isVisitor ?? false,
+                nationalId: r.nationalId ?? found?.nationalId,
+                economicCode: r.economicCode ?? found?.economicCode,
+                mobile: r.mobile ?? found?.mobile,
+                phone: r.phone ?? found?.phone,
+                address: r.address ?? found?.address,
+                postalCode: r.postalCode ?? found?.postalCode,
+                creditLimit: r.creditLimit ?? found?.creditLimit,
+                visitorId: found?.visitorId,
+                commissionBp: found?.commissionBp ?? 0,
+                note: r.note ?? found?.note,
+                isActive: found?.isActive ?? true,
+              };
+              ensure(merged.name, 'نام خالی است');
+              const p = PartyInput.parse(merged);
+              if (found) {
+                await updateIn(sp, actor, found.id, p);
+                result.updated++;
+              } else {
+                const { id } = await createIn(sp, actor, p);
+                result.created++;
+                if (r.balance) {
+                  const [row] = await sp
+                    .select({ detailId: parties.detailId })
+                    .from(parties)
+                    .where(eq(parties.id, id));
+                  opening.push({
+                    detailId: row!.detailId!,
+                    amount: r.balance,
+                    supplierOnly: p.isSupplier && !p.isCustomer,
+                  });
+                }
+              }
+            });
+          } catch (e) {
+            result.errors.push({ row: r.row, message: toErrorResponse(e).body.error.message });
+          }
+        }
+        if (opening.length) {
+          const total = opening.reduce((a, o) => a + o.amount, 0);
+          const v = await accounting.post(tx, actor, {
+            date: todayIso(),
+            description: 'مانده اول دوره اشخاص (ورود از فایل)',
+            source: 'opening',
+            net: false,
+            entries: [
+              ...opening.map((o) => ({
+                account: o.supplierOnly ? ('payable' as const) : ('receivable' as const),
+                detail: o.detailId,
+                amount: o.amount,
+                description: 'مانده اول دوره',
+              })),
+              { account: 'capital' as const, amount: -total, description: 'مانده اول دوره اشخاص' },
+            ],
+          });
+          result.balances = opening.length;
+          result.voucherId = v?.id ?? null;
+        }
+      };
+      if (!dryRun) {
+        await db.transaction(run);
+        return result;
+      }
+      const ROLLBACK = new Error('dry run');
+      await db
+        .transaction(async (tx) => {
+          await run(tx);
+          throw ROLLBACK;
+        })
+        .catch((e) => {
+          if (e !== ROLLBACK) throw e;
+        });
+      return { ...result, voucherId: null };
     },
 
     /** Statement (صورت‌حساب): every posted line on the party's detail account, with running balance. */

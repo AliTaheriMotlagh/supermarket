@@ -36,9 +36,10 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { EntityPage } from '../components/crud.tsx';
-import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
+import { BackLink, ExportAllButton, FormSection, Toolbar } from '../components/page.tsx';
 import { ProductPicker } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
+import { toman } from '../lib/csv.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
 import {
@@ -136,6 +137,41 @@ export function ProductsPage() {
         actions={
           can('catalog.write') && (
             <>
+              <ExportAllButton<ProductRow>
+                name="کالاها"
+                path="/products"
+                query={s.query}
+                header={[
+                  'کد کالا',
+                  'نام کالا',
+                  'بارکد',
+                  'گروه',
+                  'برند',
+                  'واحد',
+                  'قیمت فروش',
+                  'قیمت عمده',
+                  'قیمت مصرف‌کننده',
+                  'قیمت خرید',
+                  'موجودی',
+                  'شناسه کالا',
+                  'معاف',
+                ]}
+                row={(p) => [
+                  p.code,
+                  p.name,
+                  p.barcode,
+                  p.categoryName,
+                  p.brandName,
+                  p.unitName,
+                  toman(p.salePrice),
+                  toman(p.wholesalePrice),
+                  toman(p.consumerPrice),
+                  toman(p.lastCost),
+                  p.stock / 1000,
+                  p.taxId,
+                  p.vatExempt ? 'بله' : '',
+                ]}
+              />
               <Button
                 variant="secondary"
                 icon={<Upload className="size-4.5" />}

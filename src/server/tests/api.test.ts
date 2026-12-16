@@ -364,6 +364,28 @@ describe('import from a file', () => {
     });
     expect(res.status).toBe(403);
   });
+
+  test('parties: a purchaser imports suppliers, but opening balances need the accounting permission', async () => {
+    const admin = await login('admin', 'admin1234');
+    const purchaser = await createUser(admin, 'party-importer', 'purchaser');
+    const plain = await call('POST', '/api/parties/import', {
+      cookie: purchaser,
+      body: { rows: [{ row: 2, name: 'پخش البرز', mobile: '09121234567' }], isSupplier: true },
+    });
+    expect(plain.status).toBe(200);
+    expect(plain.json).toMatchObject({ created: 1, errors: [] });
+    const withBalance = await call('POST', '/api/parties/import', {
+      cookie: purchaser,
+      body: { rows: [{ row: 2, name: 'پخش زاگرس', balance: -5_000_000 }], isSupplier: true },
+    });
+    expect(withBalance.status).toBe(403);
+    const cashier = await createUser(admin, 'party-cashier', 'cashier');
+    const denied = await call('POST', '/api/parties/import', {
+      cookie: cashier,
+      body: { rows: [{ row: 2, name: 'x' }], isCustomer: true },
+    });
+    expect(denied.status).toBe(403);
+  });
 });
 
 describe('web app hosting', () => {

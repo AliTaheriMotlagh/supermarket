@@ -66,7 +66,12 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { os: windows-latest, name: windows, targets: "x86_64-pc-windows-msvc", rust: "x86_64-pc-windows-msvc" }
+          - {
+              os: windows-latest,
+              name: windows,
+              targets: "x86_64-pc-windows-msvc",
+              rust: "x86_64-pc-windows-msvc",
+            }
           # Both Mac builds in one job: GitHub's macOS runners are scarce, and a second Mac job can
           # wait in the queue until it is cancelled.
           - os: macos-latest

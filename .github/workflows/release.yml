@@ -66,44 +66,51 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, arch: x64 }
-          - { os: macos-latest, target: aarch64-apple-darwin, arch: aarch64 }
-          - { os: macos-latest, target: x86_64-apple-darwin, arch: x64 }
+          - { os: windows-latest, name: windows, targets: "x86_64-pc-windows-msvc", rust: "x86_64-pc-windows-msvc" }
+          # Both Mac builds in one job: GitHub's macOS runners are scarce, and a second Mac job can
+          # wait in the queue until it is cancelled.
+          - os: macos-latest
+            name: macos
+            targets: "aarch64-apple-darwin x86_64-apple-darwin"
+            rust: "aarch64-apple-darwin,x86_64-apple-darwin"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "${{ matrix.target }}" }
+        with: { targets: "${{ matrix.rust }}" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: desktop/src-tauri, key: "release-${{ matrix.target }}" }
+        with: { workspaces: desktop/src-tauri, key: "release-${{ matrix.name }}" }
       - run: npm ci
-      - run: node scripts/desktop-prepare.ts --target ${{ matrix.target }}
-      - run: npx tauri build --target ${{ matrix.target }}
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      - name: Collect the installers
+      - name: Build the installers
         shell: bash
         env:
           V: ${{ needs.version.outputs.version }}
+          TARGETS: ${{ matrix.targets }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          b="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
-          mkdir out
-          if [ -d "$b/nsis" ]; then
-            cp "$b"/nsis/*-setup.exe "$b"/nsis/*-setup.exe.sig out/
-          else
-            cp "$b"/dmg/*.dmg out/
-            # Both Mac builds name the update bundle Supermarket.app.tar.gz: name it by chip.
-            cp "$b/macos/Supermarket.app.tar.gz" "out/Supermarket_${V}_${{ matrix.arch }}.app.tar.gz"
-            cp "$b/macos/Supermarket.app.tar.gz.sig" "out/Supermarket_${V}_${{ matrix.arch }}.app.tar.gz.sig"
-          fi
+          mkdir -p out
+          for t in $TARGETS; do
+            node scripts/desktop-prepare.ts --target "$t"
+            npx tauri build --target "$t"
+            b="desktop/src-tauri/target/$t/release/bundle"
+            if [ -d "$b/nsis" ]; then
+              cp "$b"/nsis/*-setup.exe "$b"/nsis/*-setup.exe.sig out/
+            else
+              case "$t" in aarch64-*) arch=aarch64 ;; *) arch=x64 ;; esac
+              cp "$b"/dmg/*.dmg out/
+              # Both Mac builds name the update bundle Supermarket.app.tar.gz: name it by chip.
+              cp "$b/macos/Supermarket.app.tar.gz" "out/Supermarket_${V}_${arch}.app.tar.gz"
+              cp "$b/macos/Supermarket.app.tar.gz.sig" "out/Supermarket_${V}_${arch}.app.tar.gz.sig"
+            fi
+          done
           ls -la out
       - uses: actions/upload-artifact@v7
         with:
-          name: supermarket-${{ matrix.target }}
+          name: supermarket-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
 

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Button } from '#ui/index.ts';
 import { type CsvCell, downloadCsv } from '../lib/csv.ts';
+import { printDocument } from '../lib/desktop.ts';
 
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
@@ -23,11 +24,7 @@ export function Toolbar({ children }: { children: ReactNode }) {
 /** Opens a print view in a new tab (it prints itself and can be reprinted from there). */
 export function PrintButton({ href, children = 'چاپ' }: { href: string; children?: ReactNode }) {
   return (
-    <Button
-      variant="secondary"
-      icon={<Printer className="size-4" />}
-      onClick={() => window.open(href, '_blank', 'noopener')}
-    >
+    <Button variant="secondary" icon={<Printer className="size-4" />} onClick={() => printDocument(href)}>
       {children}
     </Button>
   );

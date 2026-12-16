@@ -3,13 +3,13 @@
  * runs the idempotent first-run setup, optionally loads demo data, then serves the API and the web
  * app to every register and back-office PC on the store network. Stops cleanly on Ctrl+C / SIGTERM.
  */
-import { networkInterfaces } from 'node:os';
 import { serve } from '@hono/node-server';
 import { seedDemo } from '#system/demo.ts';
 import { createSystem } from '#system/index.ts';
 import { createApp } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { startMaintenance } from './maintenance.ts';
+import { lanAddresses } from './network.ts';
 import { DatabaseInUseError, openStoreDatabase } from './runtime.ts';
 
 const log = (message: string, error?: unknown) => {
@@ -83,13 +83,13 @@ async function main() {
   };
   process.once('SIGINT', () => void stop('SIGINT'));
   process.once('SIGTERM', () => void stop('SIGTERM'));
-}
-
-function lanAddresses(): string[] {
-  return Object.values(networkInterfaces())
-    .flat()
-    .filter((a) => a && a.family === 'IPv4' && !a.internal)
-    .map((a) => a!.address);
+  // Run by the desktop app: it holds our stdin open and closes it to stop us (Windows has no SIGTERM),
+  // and if the app itself dies, its end of the pipe closes and the database is still shut down cleanly.
+  if (process.env.STOP_ON_STDIN_CLOSE === '1') {
+    process.stdin.on('end', () => void stop('desktop app closed'));
+    process.stdin.on('error', () => void stop('desktop app closed'));
+    process.stdin.resume();
+  }
 }
 
 main().catch((e) => {

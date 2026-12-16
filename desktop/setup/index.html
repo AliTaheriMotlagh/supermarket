@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>سوپرمارکت — راه‌اندازی</title>
+    <style>
+      :root {
+        --page: #f4f6f6;
+        --surface: #ffffff;
+        --line: #dde3e3;
+        --ink: #14201f;
+        --ink-2: #4d5b5a;
+        --primary: #0b7a75;
+        --primary-soft: #e2f3f1;
+        --bad-soft: #fdeceb;
+        --bad-ink: #a3191a;
+        font-family: Vazirmatn, Tahoma, 'Segoe UI', system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #0f1413;
+          --surface: #171d1c;
+          --line: #2b3534;
+          --ink: #e8efee;
+          --ink-2: #a5b3b1;
+          --primary: #2bb3a8;
+          --primary-soft: #0f2f2c;
+          --bad-soft: #351616;
+          --bad-ink: #f08a8a;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--page); color: var(--ink); }
+      main { width: min(760px, calc(100% - 32px)); }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      p.lead { color: var(--ink-2); margin: 0 0 20px; }
+      .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } }
+      section { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+      section h2 { font-size: 17px; margin: 0; }
+      section p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.8; }
+      label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+      label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink-2); }
+      input[type='text'], input[type='number'] { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: var(--ink); direction: ltr; text-align: left; }
+      button { font: inherit; font-weight: 600; padding: 12px; border: 0; border-radius: 10px; background: var(--primary); color: #fff; cursor: pointer; margin-top: auto; }
+      button:disabled { opacity: 0.6; cursor: wait; }
+      .error { background: var(--bad-soft); color: var(--bad-ink); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; white-space: pre-wrap; font-size: 14px; line-height: 1.8; }
+      .error button { background: var(--bad-ink); margin-top: 10px; padding: 8px 14px; }
+      .hint { font-size: 12px; color: var(--ink-2); margin-top: 16px; line-height: 1.8; }
+      .busy { display: none; text-align: center; color: var(--ink-2); margin-top: 16px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>به سامانه فروشگاه خوش آمدید</h1>
+      <p class="lead">این رایانه چه نقشی در فروشگاه دارد؟ این انتخاب فقط یک بار پرسیده می‌شود.</p>
+      <div class="error" id="error" hidden>
+        <div id="error-text"></div>
+        <button type="button" id="retry">تلاش دوباره</button>
+      </div>
+      <div class="cards">
+        <section>
+          <h2>سرور فروشگاه</h2>
+          <p>داده‌های فروشگاه روی همین رایانه نگه‌داری می‌شود و صندوق‌ها و رایانه‌های دیگر به آن وصل می‌شوند. فقط یک رایانه در فروشگاه سرور است و باید هنگام کار روشن بماند.</p>
+          <label>پورت شبکه <input type="number" id="port" value="3000" min="1024" max="65535" /></label>
+          <label class="check"><input type="checkbox" id="demo" /> بارگذاری داده نمونه برای آشنایی</label>
+          <button type="button" id="server">این رایانه سرور است</button>
+        </section>
+        <section>
+          <h2>صندوق یا رایانه دفتر</h2>
+          <p>به سرور فروشگاه وصل می‌شود. نشانی سرور در صفحه «تنظیمات» برنامه روی رایانه سرور نوشته شده است.</p>
+          <label>نشانی سرور فروشگاه <input type="text" id="url" placeholder="192.168.1.10:3000" /></label>
+          <button type="button" id="client">اتصال به سرور</button>
+        </section>
+      </div>
+      <p class="busy" id="busy">در حال آماده‌سازی…</p>
+      <p class="hint">
+        ورود اول به سرور تازه: نام کاربری <b>admin</b> و رمز <b>admin1234</b> (پس از ورود عوض کنید). در ویندوز، اگر دیوار آتش اجازه دسترسی شبکه را پرسید، «شبکه خصوصی» را تأیید کنید تا صندوق‌ها به سرور برسند.
+      </p>
+    </main>
+    <script>
+      const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+      const $ = (id) => document.getElementById(id);
+      const busy = (on) => {
+        for (const b of document.querySelectorAll('button')) b.disabled = on;
+        $('busy').style.display = on ? 'block' : 'none';
+      };
+      const fail = (message) => {
+        busy(false);
+        $('error').hidden = false;
+        $('error-text').textContent = message;
+      };
+      const error = new URLSearchParams(location.search).get('error');
+      if (error) fail(error);
+
+      invoke('desktop_info').then((info) => {
+        const c = info.config || {};
+        if (c.port) $('port').value = c.port;
+        if (c.serverUrl) $('url').value = c.serverUrl.replace(/^http:\/\//, '');
+        $('retry').hidden = !c.mode;
+      });
+
+      $('server').addEventListener('click', () => {
+        busy(true);
+        invoke('choose_mode', { mode: 'server', port: Number($('port').value) || 3000, seedDemo: $('demo').checked }).catch((e) => fail(String(e)));
+      });
+      $('client').addEventListener('click', () => {
+        busy(true);
+        invoke('choose_mode', { mode: 'client', serverUrl: $('url').value }).catch((e) => fail(String(e)));
+      });
+      $('url').addEventListener('keydown', (e) => e.key === 'Enter' && $('client').click());
+      $('retry').addEventListener('click', () => {
+        busy(true);
+        $('error').hidden = true;
+        invoke('retry');
+      });
+    </script>
+  </body>
+</html>

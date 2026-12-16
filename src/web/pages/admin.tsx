@@ -68,7 +68,12 @@ function SettingsForm({ initial }: { initial: Settings }) {
             <Button
               variant="secondary"
               icon={<DatabaseBackup className="size-4" />}
-              onClick={() => window.open('/api/system/backup', '_blank', 'noopener')}
+              onClick={() => {
+                const a = document.createElement('a');
+                a.href = '/api/system/backup';
+                a.download = '';
+                a.click();
+              }}
             >
               دریافت نسخه پشتیبان
             </Button>
@@ -191,6 +196,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
             </Field>
           </div>
         </FormSection>
+        <ServerAddresses />
         <MoadianSettings
           v={v.moadian}
           set={(patch) => set('moadian', patch)}
@@ -898,6 +904,30 @@ function MoadianSettings({
         هر کالا را در صفحه کالا و کد واحد اندازه‌گیری را در «برندها و واحدها» وارد کنید. وضعیت ارسال‌ها در منوی
         حسابداری ← سامانه مؤدیان است.
       </p>
+    </FormSection>
+  );
+}
+
+/** Where registers and other PCs on the store network reach this server. */
+function ServerAddresses() {
+  const urls = useApi<{ urls: string[] }>('/system/addresses').data?.urls ?? [];
+  if (urls.length === 0) return null;
+  return (
+    <FormSection title="نشانی این سرور در شبکه فروشگاه">
+      <p className="mb-2 text-sm text-ink-2">
+        این نشانی را در مرورگر یا برنامه دسکتاپ صندوق‌ها و رایانه‌های دیگر وارد کنید:
+      </p>
+      <ul className="flex flex-wrap gap-2">
+        {urls.map((u) => (
+          <li
+            key={u}
+            dir="ltr"
+            className="num rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-sm"
+          >
+            {u}
+          </li>
+        ))}
+      </ul>
     </FormSection>
   );
 }

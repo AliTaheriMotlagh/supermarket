@@ -15,6 +15,26 @@ Open `http://<server-ip>:3000` from any PC, register or phone on the store netwo
 
 With Docker: `docker compose up -d` runs the server with its data in a volume; `docker compose --profile postgres up -d` adds a PostgreSQL server (see `docker-compose.yml`).
 
+## Desktop app (Windows and macOS)
+
+One installer for every computer in the store; on first start it asks what the computer is:
+
+- **سرور فروشگاه** (the store server): the app runs the server and keeps the database in the user's application data (`%APPDATA%\com.supermarket.pos` on Windows, `~/Library/Application Support/com.supermarket.pos` on macOS), with daily backups in `backups/` there. Only one computer is the server; it must stay on during business hours. Registers find its address in **تنظیمات → نشانی این سرور در شبکه فروشگاه**.
+- **صندوق یا رایانه دفتر**: the app opens the server's address. Nothing is stored on that computer.
+
+The mode can be changed later from the top bar (the monitor icon). Closing the app on the server stops the server cleanly; its log is `server.log` in the app's log folder (`~/Library/Logs/com.supermarket.pos`, `%LOCALAPPDATA%\com.supermarket.pos\logs`).
+
+Printing: on Windows, receipts and documents go straight to the **default printer** without a dialog (set the receipt printer as the default on registers); on macOS the print dialog opens. Windows asks once, on the server, whether to allow network access: allow it on private networks so registers can connect.
+
+The app is built with Tauri: the system's own webview (WebView2 on Windows, installed automatically when missing) and the official Node.js runtime for the server, checked against its published SHA-256.
+
+```sh
+npm run desktop:build          # on a Mac: Supermarket.app and a .dmg; on Windows: an .exe installer
+npm run desktop:dev            # the app against the current code
+```
+
+Building needs Rust (rustup) and, on Windows, the WebView2 runtime and Visual Studio Build Tools. The workflow `.github/workflows/desktop.yml` builds the Windows and both macOS installers on GitHub. The installers are not code-signed: on macOS open the app the first time with right-click → Open; on Windows choose "More info → Run anyway" if SmartScreen warns.
+
 ## Configuration
 
 All settings are environment variables (or `.env`); an invalid value stops the server with a message naming the variable.

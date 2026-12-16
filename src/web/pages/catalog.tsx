@@ -37,6 +37,7 @@ import { EntityPage } from '../components/crud.tsx';
 import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
 import { ProductPicker } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
+import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -1090,7 +1091,7 @@ export function LabelsPage() {
             disabled={items.length === 0}
             onClick={() => {
               localStorage.setItem(LABEL_JOB, JSON.stringify({ kind, items } satisfies LabelJob));
-              window.open('/print/labels', '_blank', 'noopener');
+              printDocument('/print/labels');
             }}
           >
             چاپ {fa(items.reduce((a, i) => a + i.copies, 0))} برچسب

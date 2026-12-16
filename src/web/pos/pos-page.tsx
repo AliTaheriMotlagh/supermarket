@@ -55,6 +55,7 @@ import {
 } from '#ui/index.ts';
 import { PartyPicker } from '../components/pickers.tsx';
 import { api, RequestError } from '../lib/api.ts';
+import { printDocument } from '../lib/desktop.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 import { ShiftReport } from '../pages/sales.tsx';
@@ -211,14 +212,8 @@ function beep(ok: boolean) {
   }
 }
 
-/** Prints a receipt through a hidden frame (no pop-up, the cashier stays on the register). */
-function printReceipt(id: number) {
-  const f = document.createElement('iframe');
-  f.style.cssText = 'position:fixed;inset-inline-start:-9999px;width:1px;height:1px;border:0';
-  f.src = `/print/sale/${id}?auto=1`;
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 60_000);
-}
+/** Prints a receipt without leaving the register. */
+const printReceipt = (id: number) => printDocument(`/print/sale/${id}`, { quiet: true });
 
 function Checkout({ shift }: { shift: ShiftSummary }) {
   const { me, can, logout } = useSession();
@@ -1572,7 +1567,10 @@ function CloseShiftDialog({
       footer={
         closed ? (
           <>
-            <Button variant="secondary" onClick={() => window.print()}>
+            <Button
+              variant="secondary"
+              onClick={() => printDocument(`/print/shift/${shiftId}`, { quiet: true })}
+            >
               چاپ گزارش
             </Button>
             <Button onClick={finish}>پایان</Button>

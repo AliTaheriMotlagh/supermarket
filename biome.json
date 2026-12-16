@@ -6,7 +6,17 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/migrations", "!**/dist", "!.agents", "!.claude", "!skills-lock.json"]
+    "includes": [
+      "**",
+      "!**/migrations",
+      "!**/dist",
+      "!.agents",
+      "!.claude",
+      "!skills-lock.json",
+      "!desktop/build",
+      "!desktop/src-tauri/target",
+      "!desktop/src-tauri/gen"
+    ]
   },
   "formatter": {
     "enabled": true,

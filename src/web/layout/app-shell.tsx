@@ -1,10 +1,22 @@
 // Back-office frame: the menu (right, RTL), the top bar and the page.
 
-import { KeyRound, LogOut, Menu, Moon, ScanBarcode, ShoppingBasket, Smartphone, Sun, X } from 'lucide-react';
+import {
+  KeyRound,
+  LogOut,
+  Menu,
+  MonitorCog,
+  Moon,
+  ScanBarcode,
+  ShoppingBasket,
+  Smartphone,
+  Sun,
+  X,
+} from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { Button, cx, Dialog, Field, IconButton, TextInput, useFeedback } from '#ui/index.ts';
 import { api } from '../lib/api.ts';
+import { desktop, isDesktop } from '../lib/desktop.ts';
 import { useSettings } from '../lib/hooks.ts';
 import { NAV } from '../lib/nav.ts';
 import { useSession } from '../lib/session.tsx';
@@ -87,6 +99,7 @@ export function AppShell() {
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
   const { me, can, logout } = useSession();
+  const { confirm } = useFeedback();
   const [dark, setDark] = useState(
     () =>
       document.documentElement.dataset.theme === 'dark' ||
@@ -122,6 +135,24 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             <Smartphone className="size-4.5" />
             اپ ویزیتور
           </a>
+        )}
+        {isDesktop() && (
+          <IconButton
+            label="حالت این رایانه (سرور یا صندوق)"
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'تغییر حالت این رایانه',
+                  message:
+                    'برنامه به صفحه انتخاب حالت برمی‌گردد. اگر این رایانه سرور فروشگاه است، تا انتخاب دوباره صندوق‌ها به آن دسترسی ندارند. داده‌ها پاک نمی‌شوند.',
+                  confirmLabel: 'تغییر حالت',
+                })
+              )
+                void desktop('reset_mode');
+            }}
+          >
+            <MonitorCog className="size-4.5" />
+          </IconButton>
         )}
         <IconButton label={dark ? 'حالت روشن' : 'حالت تیره'} onClick={toggleTheme}>
           {dark ? <Sun className="size-4.5" /> : <Moon className="size-4.5" />}

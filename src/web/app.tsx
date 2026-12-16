@@ -37,6 +37,7 @@ const router = createBrowserRouter([
   { path: '/print/purchase/:id', lazy: page(print, 'PurchasePrint') },
   { path: '/print/labels', lazy: page(print, 'LabelsPrint') },
   { path: '/print/voucher/:id', lazy: page(print, 'VoucherPrint') },
+  { path: '/print/shift/:id', lazy: page(print, 'ShiftPrint') },
   {
     path: '/',
     Component: AppShell,

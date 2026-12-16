@@ -11,3 +11,7 @@ playwright-report/
 .scratch/*.tmp
 .e2e/
 secrets/
+desktop/build/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+desktop/src-tauri/gen/

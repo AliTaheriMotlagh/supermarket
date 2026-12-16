@@ -198,6 +198,16 @@ describe('errors and protection', () => {
     const accountant = await createUser(admin, 'acc1', 'accountant');
     expect((await call('GET', '/api/system/backup', { cookie: accountant })).status).toBe(403);
   });
+
+  test('lists the addresses registers use to reach this server, for signed-in users only', async () => {
+    expect((await call('GET', '/api/system/addresses')).status).toBe(401);
+    const admin = await login('admin', 'admin1234');
+    const res = await call('GET', 'http://localhost:3000/api/system/addresses', { cookie: admin });
+    expect(res.status).toBe(200);
+    expect(
+      (res.json as { urls: string[] }).urls.every((u) => /^http:\/\/\d+\.\d+\.\d+\.\d+:3000$/.test(u)),
+    ).toBe(true);
+  });
 });
 
 describe('checkout through the API', () => {

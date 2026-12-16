@@ -10,13 +10,14 @@ import type { Voucher } from '#contracts/accounting.ts';
 import type { SaleTaxInfo } from '#contracts/moadian.ts';
 import type { Party } from '#contracts/parties.ts';
 import type { Purchase } from '#contracts/purchasing.ts';
-import { PAYMENT_METHODS, type SaleDetail } from '#contracts/sales.ts';
+import { PAYMENT_METHODS, type SaleDetail, type ShiftSummary } from '#contracts/sales.ts';
 import type { Settings } from '#contracts/settings.ts';
 import { formatJalali, formatJalaliDateTime } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
 import { formatQty } from '#iran/quantity.ts';
 import { amountToWords } from '#iran/words.ts';
 import { Barcode, Button, cx, fa } from '#ui/index.ts';
+import { printNow } from '../lib/desktop.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 import { LABEL_JOB, type LabelJob } from '../pages/catalog.tsx';
@@ -29,7 +30,7 @@ function usePrintOnce(ready: boolean) {
   useEffect(() => {
     if (!ready || done.current) return;
     done.current = true;
-    void document.fonts.ready.then(() => setTimeout(() => window.print(), 150));
+    void document.fonts.ready.then(() => setTimeout(printNow, 150));
   }, [ready]);
 }
 
@@ -50,7 +51,7 @@ function PrintShell({
       <style>{`@page { size: ${size}; margin: ${margin}; } @media print { html, body { background: #fff !important; color: #000 !important; } }`}</style>
       <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface px-4 py-2">
         <span className="text-sm text-ink-2">پیش‌نمایش چاپ</span>
-        <Button size="sm" icon={<Printer className="size-4" />} onClick={() => window.print()}>
+        <Button size="sm" icon={<Printer className="size-4" />} onClick={printNow}>
           چاپ
         </Button>
       </div>
@@ -594,6 +595,60 @@ export function LabelsPrint() {
             </div>
           ))}
         </div>
+      )}
+    </PrintShell>
+  );
+}
+
+// ———————————————————————————————— Shift close (Z report)
+
+export function ShiftPrint() {
+  const { id } = useParams();
+  const shift = useApi<ShiftSummary>(`/shifts/${id}`).data;
+  const settings = useSettings();
+  const width = settings?.pos.receiptWidthMm ?? 80;
+  const rows: [string, number | null][] = shift
+    ? [
+        ['موجودی اول شیفت', shift.openingCash],
+        ...Object.entries(shift.byMethod).map(
+          ([m, v]) => [`دریافت ${PAYMENT_METHODS[m as keyof typeof PAYMENT_METHODS]}`, v] as [string, number],
+        ),
+        ['جمع فروش', shift.salesTotal],
+        ['جمع مرجوعی', shift.returnsTotal],
+        ['نقد مورد انتظار', shift.expectedCash],
+        ['نقد شمارش‌شده', shift.countedCash],
+        ['اختلاف صندوق', shift.variance],
+      ]
+    : [];
+  return (
+    <PrintShell ready={!!shift && !!settings} page={width === 58 ? 'receipt58' : 'receipt80'}>
+      {shift && settings && (
+        <article
+          className={cx(
+            'mx-auto bg-white p-2 text-black print:p-0',
+            width === 58 ? 'w-[58mm] text-[10px]' : 'w-[80mm] text-[11.5px]',
+          )}
+          style={{ lineHeight: 1.7 }}
+        >
+          <header className="border-b border-dashed border-black pb-1 text-center">
+            <div className="text-[1.3em] font-black">{settings.store.name}</div>
+            <div className="font-bold">گزارش پایان شیفت (Z)</div>
+          </header>
+          <div className="my-1">
+            <div>صندوق: {shift.registerName}</div>
+            <div>صندوقدار: {shift.userName}</div>
+            <div className="num">شروع: {formatJalaliDateTime(shift.openedAt)}</div>
+            {shift.closedAt && <div className="num">پایان: {formatJalaliDateTime(shift.closedAt)}</div>}
+            <div className="num">
+              تعداد فروش {fa(shift.salesCount)} · مرجوعی {fa(shift.returnsCount)}
+            </div>
+          </div>
+          <dl className="border-t border-dashed border-black pt-1">
+            {rows.map(([label, v]) => (
+              <Line key={label} label={label} value={v === null ? '—' : money(v)} />
+            ))}
+          </dl>
+        </article>
       )}
     </PrintShell>
   );

@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@import "@fontsource-variable/vazirmatn";
+@import "../packages/ui/theme.css";
+@source "../packages/ui";

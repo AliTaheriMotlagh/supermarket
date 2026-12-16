@@ -1,0 +1,566 @@
+// Print views. Each loads its document, prints itself once (the browser's print dialog), and can be
+// printed again from the bar on top, which is hidden on paper. Checkout receipts follow the thermal
+// paper width in settings (58 or 80 mm); invoices, purchases and vouchers are A4 with the store's
+// legal details; labels come from the label page (barcode stickers or shelf labels).
+
+import { Printer } from 'lucide-react';
+import { type ReactNode, useEffect, useRef } from 'react';
+import { useParams } from 'react-router';
+import type { Voucher } from '#contracts/accounting.ts';
+import type { Party } from '#contracts/parties.ts';
+import type { Purchase } from '#contracts/purchasing.ts';
+import { PAYMENT_METHODS, type SaleDetail } from '#contracts/sales.ts';
+import type { Settings } from '#contracts/settings.ts';
+import { formatJalali, formatJalaliDateTime } from '#iran/jalali.ts';
+import { formatMoney } from '#iran/money.ts';
+import { formatQty } from '#iran/quantity.ts';
+import { amountToWords } from '#iran/words.ts';
+import { Barcode, Button, cx, fa } from '#ui/index.ts';
+import { useApi, useSettings } from '../lib/hooks.ts';
+import { useSession } from '../lib/session.tsx';
+import { LABEL_JOB, type LabelJob } from '../pages/catalog.tsx';
+
+const money = (rial: number) => formatMoney(rial, { label: false });
+
+/** Prints once when `ready` turns true (after fonts load so Persian text is not clipped). */
+function usePrintOnce(ready: boolean) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    void document.fonts.ready.then(() => setTimeout(() => window.print(), 150));
+  }, [ready]);
+}
+
+function PrintShell({
+  ready,
+  page,
+  children,
+}: {
+  ready: boolean;
+  page: 'a4' | 'receipt58' | 'receipt80' | 'labels';
+  children: ReactNode;
+}) {
+  usePrintOnce(ready);
+  const size = { a4: 'A4', receipt58: '58mm auto', receipt80: '80mm auto', labels: 'A4' }[page];
+  const margin = page.startsWith('receipt') ? '0' : '10mm';
+  return (
+    <div className="min-h-dvh bg-surface-2 print:bg-white">
+      <style>{`@page { size: ${size}; margin: ${margin}; } @media print { html, body { background: #fff !important; color: #000 !important; } }`}</style>
+      <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface px-4 py-2">
+        <span className="text-sm text-ink-2">پیش‌نمایش چاپ</span>
+        <Button size="sm" icon={<Printer className="size-4" />} onClick={() => window.print()}>
+          چاپ
+        </Button>
+      </div>
+      {!ready ? <p className="p-10 text-center text-ink-3">در حال آماده‌سازی…</p> : children}
+    </div>
+  );
+}
+
+// ———————————————————————————————— Sales: thermal receipt or A4 invoice
+
+export function SalePrint() {
+  const { id } = useParams();
+  const sale = useApi<SaleDetail>(`/sales/${id}`).data;
+  const settings = useSettings();
+  const { can } = useSession();
+  const customer = useApi<Party>(
+    sale?.channel === 'invoice' && sale.customerId && can('parties.read')
+      ? `/parties/${sale.customerId}`
+      : null,
+  ).data;
+  const needsCustomer = sale?.channel === 'invoice' && !!sale.customerId && can('parties.read');
+  const ready = !!sale && !!settings && (!needsCustomer || !!customer);
+  if (sale?.channel === 'pos' || !sale) {
+    const width = settings?.pos.receiptWidthMm ?? 80;
+    return (
+      <PrintShell ready={ready} page={width === 58 ? 'receipt58' : 'receipt80'}>
+        {sale && settings && <Receipt sale={sale} settings={settings} width={width} />}
+      </PrintShell>
+    );
+  }
+  return (
+    <PrintShell ready={ready} page="a4">
+      {settings && <InvoiceA4 sale={sale} settings={settings} customer={customer ?? null} />}
+    </PrintShell>
+  );
+}
+
+function Receipt({ sale, settings, width }: { sale: SaleDetail; settings: Settings; width: 58 | 80 }) {
+  const s = settings.store;
+  const isReturn = sale.kind === 'return';
+  return (
+    <article
+      className={cx(
+        'mx-auto bg-white p-2 font-sans text-black print:p-0',
+        width === 58 ? 'w-[58mm] text-[10px]' : 'w-[80mm] text-[11.5px]',
+      )}
+      style={{ lineHeight: 1.6 }}
+    >
+      <header className="border-b border-dashed border-black pb-1 text-center">
+        <div className="text-[1.35em] font-black">{s.name}</div>
+        {s.address && <div>{s.address}</div>}
+        {s.phone && <div className="num">تلفن: {fa(s.phone)}</div>}
+        {s.economicCode && <div className="num">کد اقتصادی: {fa(s.economicCode)}</div>}
+      </header>
+      <div className="my-1 flex justify-between">
+        <span className="font-bold">
+          {isReturn ? 'رسید مرجوعی' : 'رسید فروش'} {fa(sale.number)}
+        </span>
+        <span className="num">{formatJalaliDateTime(sale.at)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span>{sale.registerName}</span>
+        <span>صندوقدار: {sale.cashierName}</span>
+      </div>
+      {sale.customerName && <div>مشتری: {sale.customerName}</div>}
+      <table className="mt-1 w-full border-y border-dashed border-black">
+        <thead>
+          <tr className="border-b border-dashed border-black">
+            <th className="text-start font-bold">کالا</th>
+            <th className="text-end font-bold">مبلغ</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sale.lines.map((l) => (
+            <tr key={l.id} className="align-top">
+              <td className="py-0.5">
+                <div>{l.name}</div>
+                <div className="num text-[0.9em]">
+                  {fa(formatQty(l.qty))} {l.unitName} × {money(l.unitPrice)}
+                  {l.discount > 0 && ` − تخفیف ${money(l.discount)}`}
+                </div>
+              </td>
+              <td className="num py-0.5 text-end">{money(l.total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <dl className="mt-1 flex flex-col">
+        <Line label="جمع کل" value={money(sale.gross)} />
+        {sale.discount > 0 && <Line label="تخفیف" value={money(sale.discount)} />}
+        <Line
+          label={sale.vatInclusive ? 'مالیات بر ارزش افزوده (در قیمت)' : 'مالیات بر ارزش افزوده'}
+          value={money(sale.vat)}
+        />
+        {sale.rounding !== 0 && <Line label="گرد کردن" value={money(sale.rounding)} />}
+        <div className="my-0.5 flex justify-between border-y border-black py-0.5 text-[1.3em] font-black">
+          <span>{isReturn ? 'مبلغ برگشتی' : 'قابل پرداخت'}</span>
+          <span className="num">{money(sale.total)} تومان</span>
+        </div>
+        {sale.payments.map((p, i) => (
+          <Line key={i} label={PAYMENT_METHODS[p.method]} value={money(p.amount)} />
+        ))}
+        {sale.change > 0 && <Line label="باقی پول" value={money(sale.change)} />}
+      </dl>
+      {sale.savings > 0 && (
+        <p className="mt-1 border border-black px-1 text-center font-bold">
+          سود شما از این خرید: {money(sale.savings)} تومان
+        </p>
+      )}
+      <div className="mt-2 flex justify-center">
+        <Barcode code={String(sale.number)} height={30} moduleWidth={width === 58 ? 1 : 1.2} />
+      </div>
+      {s.receiptFooter && <p className="mt-1 text-center">{s.receiptFooter}</p>}
+    </article>
+  );
+}
+
+function Line({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between">
+      <dt>{label}</dt>
+      <dd className="num">{value}</dd>
+    </div>
+  );
+}
+
+/** Official A4 sales invoice (صورتحساب فروش کالا و خدمات) with seller and buyer details. */
+function InvoiceA4({
+  sale,
+  settings,
+  customer,
+}: {
+  sale: SaleDetail;
+  settings: Settings;
+  customer: Party | null;
+}) {
+  const s = settings.store;
+  const title = sale.kind === 'return' ? 'صورتحساب برگشت از فروش' : 'صورتحساب فروش کالا و خدمات';
+  return (
+    <A4 title={title} number={sale.number} date={sale.date} storeName={s.name}>
+      <PartyBox
+        title="مشخصات فروشنده"
+        rows={[
+          ['نام', s.legalName || s.name],
+          ['کد اقتصادی', s.economicCode],
+          ['شناسه ملی', s.nationalId],
+          ['شماره ثبت', s.registrationNo],
+          ['کد پستی', s.postalCode],
+          ['تلفن', s.phone],
+          ['نشانی', s.address],
+        ]}
+      />
+      <PartyBox
+        title="مشخصات خریدار"
+        rows={[
+          ['نام', customer?.name ?? sale.customerName ?? ''],
+          ['کد / شناسه ملی', customer?.nationalId ?? ''],
+          ['کد اقتصادی', customer?.economicCode ?? ''],
+          ['کد پستی', customer?.postalCode ?? ''],
+          ['تلفن', customer?.mobile ?? customer?.phone ?? ''],
+          ['نشانی', customer?.address ?? ''],
+        ]}
+      />
+      <DocTable
+        head={[
+          'ردیف',
+          'کد کالا',
+          'شرح کالا',
+          'مقدار',
+          'واحد',
+          'مبلغ واحد',
+          'مبلغ کل',
+          'تخفیف',
+          'مالیات و عوارض',
+          'مبلغ کل پس از تخفیف و مالیات',
+        ]}
+        rows={sale.lines.map((l) => [
+          fa(l.lineNo),
+          fa(l.code),
+          l.name,
+          fa(formatQty(l.qty)),
+          l.unitName,
+          money(l.unitPrice),
+          money(l.gross),
+          money(l.discount),
+          money(l.vat),
+          money(l.total),
+        ])}
+        foot={[
+          '',
+          '',
+          'جمع',
+          '',
+          '',
+          '',
+          money(sale.gross),
+          money(sale.discount),
+          money(sale.vat),
+          money(sale.total),
+        ]}
+      />
+      <Totals total={sale.total} note={sale.note} />
+      <Signatures labels={['مهر و امضای فروشنده', 'مهر و امضای خریدار']} />
+    </A4>
+  );
+}
+
+function A4({
+  title,
+  number,
+  date,
+  storeName,
+  children,
+}: {
+  title: string;
+  number: number;
+  date: string;
+  storeName: string;
+  children: ReactNode;
+}) {
+  return (
+    <article className="mx-auto my-4 flex w-[210mm] flex-col gap-3 bg-white p-[10mm] text-[11px] text-black shadow-pop print:my-0 print:w-auto print:p-0 print:shadow-none">
+      <header className="grid grid-cols-3 items-center border-b-2 border-black pb-2">
+        <div className="font-bold">{storeName}</div>
+        <h1 className="text-center text-base font-black">{title}</h1>
+        <div className="text-end">
+          <div>
+            شماره: <span className="num font-bold">{fa(number)}</span>
+          </div>
+          <div>
+            تاریخ: <span className="num">{formatJalali(date)}</span>
+          </div>
+        </div>
+      </header>
+      {children}
+    </article>
+  );
+}
+
+function PartyBox({ title, rows }: { title: string; rows: [string, string | null | undefined][] }) {
+  return (
+    <section className="rounded border border-black">
+      <h2 className="border-b border-black bg-neutral-100 px-2 py-0.5 font-bold">{title}</h2>
+      <dl className="grid grid-cols-3 gap-x-4 gap-y-0.5 px-2 py-1">
+        {rows.map(([k, v]) => (
+          <div key={k} className={cx('flex gap-1', k === 'نشانی' && 'col-span-3')}>
+            <dt className="text-neutral-600">{k}:</dt>
+            <dd className="num">{v ? fa(v) : '—'}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function DocTable({ head, rows, foot }: { head: string[]; rows: ReactNode[][]; foot?: ReactNode[] }) {
+  return (
+    <table className="w-full border-collapse text-[10.5px]">
+      <thead>
+        <tr className="bg-neutral-100">
+          {head.map((h) => (
+            <th key={h} className="border border-black px-1 py-0.5 font-bold">
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>
+            {r.map((c, j) => (
+              <td
+                key={j}
+                className={cx(
+                  'num border border-black px-1 py-0.5',
+                  typeof c === 'string' && /^[\d۰-۹,−().\s-]+$/.test(c) ? 'text-end' : 'text-start',
+                )}
+              >
+                {c}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+      {foot && (
+        <tfoot>
+          <tr className="bg-neutral-100 font-bold">
+            {foot.map((c, j) => (
+              <td key={j} className="num border border-black px-1 py-0.5 text-end">
+                {c}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      )}
+    </table>
+  );
+}
+
+function Totals({ total, note }: { total: number; note?: string | null }) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <div>مبلغ به حروف: {amountToWords(total)}</div>
+        {note && <div className="mt-1">توضیحات: {note}</div>}
+      </div>
+      <div className="shrink-0 rounded border-2 border-black px-3 py-1 text-sm font-black">
+        <span className="num">{money(total)}</span> تومان
+      </div>
+    </div>
+  );
+}
+
+function Signatures({ labels }: { labels: string[] }) {
+  return (
+    <div className="mt-6 grid gap-6" style={{ gridTemplateColumns: `repeat(${labels.length}, 1fr)` }}>
+      {labels.map((l) => (
+        <div key={l} className="h-20 border-t border-black pt-1 text-center">
+          {l}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ———————————————————————————————— Purchases and vouchers
+
+export function PurchasePrint() {
+  const { id } = useParams();
+  const p = useApi<Purchase>(`/purchases/${id}`).data;
+  const settings = useSettings();
+  return (
+    <PrintShell ready={!!p && !!settings} page="a4">
+      {p && settings && (
+        <A4
+          title={p.kind === 'return' ? 'برگشت از خرید' : 'فاکتور خرید کالا'}
+          number={p.number}
+          date={p.date}
+          storeName={settings.store.name}
+        >
+          <PartyBox
+            title="فروشنده (تأمین‌کننده)"
+            rows={[
+              ['نام', p.supplierName],
+              ['شماره فاکتور فروشنده', p.supplierRef],
+              ['انبار', p.warehouseName],
+            ]}
+          />
+          <DocTable
+            head={[
+              'ردیف',
+              'کد کالا',
+              'شرح کالا',
+              'مقدار',
+              'واحد',
+              'فی خرید',
+              'مبلغ',
+              'تخفیف',
+              'مالیات',
+              'جمع',
+            ]}
+            rows={p.lines.map((l) => [
+              fa(l.lineNo),
+              fa(l.code),
+              l.name,
+              fa(formatQty(l.qty)),
+              l.unitName,
+              money(l.unitCost),
+              money(l.gross),
+              money(l.discount),
+              money(l.vat),
+              money(l.total),
+            ])}
+            foot={[
+              '',
+              '',
+              'جمع',
+              '',
+              '',
+              '',
+              money(p.gross),
+              money(p.discount),
+              money(p.vat),
+              money(p.total),
+            ]}
+          />
+          <Totals total={p.total} note={p.note} />
+          <Signatures labels={['تحویل‌گیرنده (انباردار)', 'کارپرداز خرید', 'مدیر']} />
+        </A4>
+      )}
+    </PrintShell>
+  );
+}
+
+export function VoucherPrint() {
+  const { id } = useParams();
+  const v = useApi<Voucher>(`/vouchers/${id}`).data;
+  const settings = useSettings();
+  const debit = v?.lines.reduce((a, l) => a + l.debit, 0) ?? 0;
+  const credit = v?.lines.reduce((a, l) => a + l.credit, 0) ?? 0;
+  return (
+    <PrintShell ready={!!v && !!settings} page="a4">
+      {v && settings && (
+        <A4
+          title={v.status === 'draft' ? 'سند حسابداری (موقت)' : 'سند حسابداری'}
+          number={v.number}
+          date={v.date}
+          storeName={settings.store.name}
+        >
+          <p>شرح سند: {v.description}</p>
+          <DocTable
+            head={['ردیف', 'کد حساب', 'نام حساب', 'تفصیلی', 'شرح', 'بدهکار', 'بستانکار']}
+            rows={v.lines.map((l) => [
+              fa(l.lineNo),
+              fa(l.accountCode),
+              l.accountName,
+              l.detailName ?? '',
+              l.description,
+              l.debit ? money(l.debit) : '',
+              l.credit ? money(l.credit) : '',
+            ])}
+            foot={['', '', '', '', 'جمع', money(debit), money(credit)]}
+          />
+          <p>مبلغ سند به حروف: {amountToWords(debit)} تومان</p>
+          <Signatures
+            labels={[
+              'تنظیم‌کننده',
+              v.createdByName ? `ثبت: ${v.createdByName}` : 'رسیدگی‌کننده',
+              'تأییدکننده',
+              'مدیر مالی',
+            ]}
+          />
+        </A4>
+      )}
+    </PrintShell>
+  );
+}
+
+// ———————————————————————————————— Labels
+
+function readJob(): LabelJob | null {
+  try {
+    const raw = localStorage.getItem(LABEL_JOB);
+    return raw ? (JSON.parse(raw) as LabelJob) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function LabelsPrint() {
+  const job = readJob();
+  const copies = job
+    ? job.items.flatMap((item) => Array.from({ length: Math.max(1, Math.min(item.copies, 500)) }, () => item))
+    : [];
+  const today = formatJalali(new Date());
+  return (
+    <PrintShell ready={!!job} page="labels">
+      {!job || copies.length === 0 ? (
+        <p className="p-10 text-center">
+          برچسبی برای چاپ انتخاب نشده است؛ از صفحه «برچسب و بارکد» کالاها را انتخاب کنید.
+        </p>
+      ) : job.kind === 'barcode' ? (
+        <div className="mx-auto grid w-[190mm] grid-cols-5 gap-[2mm] bg-white p-2 text-black print:p-0">
+          {copies.map((l, i) => (
+            <div
+              key={i}
+              className="flex h-[25mm] flex-col items-center justify-between overflow-hidden rounded-sm border border-dashed border-neutral-400 p-[1mm] text-center text-[8px] break-inside-avoid print:border-neutral-300"
+            >
+              <div className="line-clamp-1 w-full font-bold">{l.name}</div>
+              {l.barcode ? (
+                <Barcode code={l.barcode} height={34} moduleWidth={1} />
+              ) : (
+                <span className="num text-[11px]">{fa(l.code)}</span>
+              )}
+              <div className="num font-bold">{money(l.price)} تومان</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mx-auto grid w-[190mm] grid-cols-3 gap-[3mm] bg-white p-2 text-black print:p-0">
+          {copies.map((l, i) => (
+            <div
+              key={i}
+              className="flex h-[38mm] flex-col justify-between rounded border border-black p-[2mm] break-inside-avoid"
+            >
+              <div className="line-clamp-2 text-[11px] font-bold leading-tight">{l.name}</div>
+              <div className="flex items-end justify-between">
+                <div>
+                  {l.consumerPrice > l.price && (
+                    <div className="num text-[9px]">
+                      مصرف‌کننده: <s>{money(l.consumerPrice)}</s>
+                    </div>
+                  )}
+                  <div className="num text-[20px] font-black leading-none">{money(l.price)}</div>
+                  <div className="text-[8px]">تومان / {l.unit}</div>
+                </div>
+                {l.consumerPrice > l.price && (
+                  <div className="rounded bg-black px-1 py-0.5 text-[9px] font-bold text-white">
+                    سود شما {money(l.consumerPrice - l.price)}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-end justify-between text-[7px]">
+                <span className="num">{fa(l.code)}</span>
+                {l.barcode && <Barcode code={l.barcode} height={16} moduleWidth={0.7} showText={false} />}
+                <span className="num">{today}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </PrintShell>
+  );
+}

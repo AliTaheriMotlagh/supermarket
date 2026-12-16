@@ -1,0 +1,284 @@
+/**
+ * Users, roles, sessions and the audit log.
+ * Sessions are random tokens kept only in the user's cookie; the database stores their SHA-256.
+ * `resolve(token)` is on the hot path of every request and is cached for 30 seconds.
+ */
+
+import { and, count, desc, eq, ilike, lt, or, sql } from 'drizzle-orm';
+import type { AuditEntry, Me, Role, User } from '#contracts/auth.ts';
+import { ChangePasswordInput, LoginInput, RoleInput, UserInput } from '#contracts/auth.ts';
+import type { ListQuery, Page } from '#contracts/common.ts';
+import { DEFAULT_ROLES, type Permission } from '#contracts/permissions.ts';
+import { containing, type Db } from '#db/client.ts';
+import { auditLog, roles, sessions, users } from '#db/schema.ts';
+import type { Actor } from '#platform/actor.ts';
+import { audit } from '#platform/audit.ts';
+import { LruCache } from '#platform/cache.ts';
+import { AppError, notFound, rule, unauthenticated } from '#platform/errors.ts';
+import { hashPassword, newToken, tokenId, verifyPassword } from './lib/passwords.ts';
+
+const SESSION_HOURS = 16;
+const MAX_FAILURES = 5;
+const LOCK_MS = 60_000;
+
+export function createAuth({ db }: { db: Db }) {
+  const sessionCache = new LruCache<string, Actor | null>(5_000, 30_000);
+  const failures = new Map<string, { count: number; until: number }>();
+
+  async function actorOf(userId: number): Promise<Actor | null> {
+    const [u] = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        fullName: users.fullName,
+        isActive: users.isActive,
+        partyId: users.partyId,
+        role: roles.code,
+        permissions: roles.permissions,
+      })
+      .from(users)
+      .innerJoin(roles, eq(roles.id, users.roleId))
+      .where(eq(users.id, userId));
+    if (!u?.isActive) return null;
+    return {
+      userId: u.id,
+      username: u.username,
+      fullName: u.fullName,
+      role: u.role,
+      permissions: new Set(u.permissions as Permission[]),
+      partyId: u.partyId,
+    };
+  }
+
+  async function roleIdByCode(code: string): Promise<number> {
+    const [r] = await db.select({ id: roles.id }).from(roles).where(eq(roles.code, code));
+    if (!r) throw notFound(`نقش ${code}`);
+    return r.id;
+  }
+
+  return {
+    /** Checks credentials and opens a session. Five failures lock the username for a minute. */
+    async login(input: unknown, meta: { ip?: string | null; userAgent?: string | null } = {}) {
+      const { username, password } = LoginInput.parse(input);
+      const key = username.toLowerCase();
+      const failure = failures.get(key);
+      if (failure && failure.until > Date.now())
+        throw new AppError('FORBIDDEN', 'به دلیل تلاش‌های ناموفق، یک دقیقه دیگر دوباره تلاش کنید');
+      const [u] = await db.select().from(users).where(sql`lower(${users.username}) = ${key}`);
+      if (!u?.isActive || !(await verifyPassword(password, u.passwordHash))) {
+        const n = (failure?.count ?? 0) + 1;
+        failures.set(key, {
+          count: n >= MAX_FAILURES ? 0 : n,
+          until: n >= MAX_FAILURES ? Date.now() + LOCK_MS : 0,
+        });
+        throw unauthenticated('نام کاربری یا رمز عبور اشتباه است');
+      }
+      failures.delete(key);
+      const token = newToken();
+      await db.transaction(async (tx) => {
+        await tx.insert(sessions).values({
+          id: tokenId(token),
+          userId: u.id,
+          expiresAt: new Date(Date.now() + SESSION_HOURS * 3_600_000),
+          ip: meta.ip ?? null,
+          userAgent: meta.userAgent?.slice(0, 200) ?? null,
+        });
+        await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id));
+        await audit(tx, { userId: u.id }, 'login', 'user', u.id);
+      });
+      return { token, maxAgeSec: SESSION_HOURS * 3_600 };
+    },
+
+    async logout(token: string): Promise<void> {
+      const id = tokenId(token);
+      await db.delete(sessions).where(eq(sessions.id, id));
+      sessionCache.delete(id);
+    },
+
+    /** The actor behind a session token, or null when missing, expired or the user is disabled. */
+    resolve(token: string | undefined | null): Promise<Actor | null> {
+      if (!token) return Promise.resolve(null);
+      const id = tokenId(token);
+      return sessionCache.getOrLoad(id, async () => {
+        const [s] = await db.select().from(sessions).where(eq(sessions.id, id));
+        if (!s || s.expiresAt < new Date()) return null;
+        return actorOf(s.userId);
+      });
+    },
+
+    actorOf,
+
+    async me(actor: Actor): Promise<Me> {
+      const [r] = await db.select({ name: roles.name }).from(roles).where(eq(roles.code, actor.role));
+      return {
+        id: actor.userId,
+        username: actor.username,
+        fullName: actor.fullName,
+        role: { code: actor.role, name: r?.name ?? actor.role },
+        permissions: [...actor.permissions],
+        partyId: actor.partyId,
+      };
+    },
+
+    async changePassword(actor: Actor, input: unknown): Promise<void> {
+      const { current, next } = ChangePasswordInput.parse(input);
+      const [u] = await db.select().from(users).where(eq(users.id, actor.userId));
+      if (!u || !(await verifyPassword(current, u.passwordHash))) throw rule('رمز فعلی اشتباه است');
+      await db
+        .update(users)
+        .set({ passwordHash: await hashPassword(next) })
+        .where(eq(users.id, actor.userId));
+      await audit(db, actor, 'change_password', 'user', actor.userId);
+    },
+
+    async listUsers(): Promise<User[]> {
+      return db
+        .select({
+          id: users.id,
+          username: users.username,
+          fullName: users.fullName,
+          roleId: users.roleId,
+          roleName: roles.name,
+          partyId: users.partyId,
+          isActive: users.isActive,
+          lastLoginAt: sql<string | null>`${users.lastLoginAt}`,
+        })
+        .from(users)
+        .innerJoin(roles, eq(roles.id, users.roleId))
+        .orderBy(users.id);
+    },
+
+    async createUser(actor: Actor | null, input: unknown): Promise<{ id: number }> {
+      const u = UserInput.parse(input);
+      if (!u.password) throw rule('رمز عبور کاربر جدید الزامی است');
+      const [row] = await db
+        .insert(users)
+        .values({
+          username: u.username,
+          fullName: u.fullName,
+          roleId: u.roleId,
+          partyId: u.partyId ?? null,
+          isActive: u.isActive,
+          passwordHash: await hashPassword(u.password),
+        })
+        .returning({ id: users.id });
+      await audit(db, actor, 'create', 'user', row!.id, { username: u.username, roleId: u.roleId });
+      return row!;
+    },
+
+    async updateUser(actor: Actor, id: number, input: unknown): Promise<void> {
+      const u = UserInput.parse(input);
+      const set = {
+        username: u.username,
+        fullName: u.fullName,
+        roleId: u.roleId,
+        partyId: u.partyId ?? null,
+        isActive: u.isActive,
+        ...(u.password ? { passwordHash: await hashPassword(u.password) } : {}),
+      };
+      const updated = await db.update(users).set(set).where(eq(users.id, id)).returning({ id: users.id });
+      if (!updated.length) throw notFound('کاربر');
+      if (!u.isActive || u.password) await db.delete(sessions).where(eq(sessions.userId, id));
+      sessionCache.clear();
+      await audit(db, actor, 'update', 'user', id, {
+        username: u.username,
+        roleId: u.roleId,
+        isActive: u.isActive,
+      });
+    },
+
+    async listRoles(): Promise<Role[]> {
+      const all = await db.select().from(roles).orderBy(roles.id);
+      return all.map((r) => ({ ...r, permissions: r.permissions as Permission[] }));
+    },
+
+    async createRole(actor: Actor, input: unknown): Promise<{ id: number }> {
+      const r = RoleInput.parse(input);
+      const [row] = await db.insert(roles).values(r).returning({ id: roles.id });
+      await audit(db, actor, 'create', 'role', row!.id, r);
+      return row!;
+    },
+
+    async updateRole(actor: Actor, id: number, input: unknown): Promise<void> {
+      const r = RoleInput.parse(input);
+      const [existing] = await db.select().from(roles).where(eq(roles.id, id));
+      if (!existing) throw notFound('نقش');
+      if (existing.code === 'admin') throw rule('نقش مدیر سیستم قابل ویرایش نیست');
+      await db.update(roles).set({ name: r.name, permissions: r.permissions }).where(eq(roles.id, id));
+      sessionCache.clear();
+      await audit(db, actor, 'update', 'role', id, r);
+    },
+
+    /** Creates the built-in roles that do not exist yet. */
+    async ensureDefaultRoles(): Promise<void> {
+      for (const r of DEFAULT_ROLES)
+        await db
+          .insert(roles)
+          .values({ ...r, isSystem: true })
+          .onConflictDoNothing({ target: roles.code });
+    },
+
+    roleIdByCode,
+
+    async auditLog(query: ListQuery & { entity?: string }): Promise<Page<AuditEntry>> {
+      const where = and(
+        query.entity ? eq(auditLog.entity, query.entity) : undefined,
+        query.q?.trim()
+          ? or(
+              ilike(auditLog.action, containing(query.q)),
+              ilike(auditLog.entity, containing(query.q)),
+              ilike(users.fullName, containing(query.q)),
+            )
+          : undefined,
+      );
+      const [total] = await db
+        .select({ n: count() })
+        .from(auditLog)
+        .leftJoin(users, eq(users.id, auditLog.userId))
+        .where(where);
+      const list = await db
+        .select({
+          id: auditLog.id,
+          at: sql<string>`${auditLog.at}`,
+          userName: users.fullName,
+          action: auditLog.action,
+          entity: auditLog.entity,
+          entityId: auditLog.entityId,
+          data: auditLog.data,
+        })
+        .from(auditLog)
+        .leftJoin(users, eq(users.id, auditLog.userId))
+        .where(where)
+        .orderBy(desc(auditLog.id))
+        .limit(query.pageSize)
+        .offset((query.page - 1) * query.pageSize);
+      return { rows: list, total: total?.n ?? 0, page: query.page, pageSize: query.pageSize };
+    },
+
+    /**
+     * Console recovery (`npm run cli -- reset-password <user> <password>`): sets a new password,
+     * re-enables the user, lifts a login lock and ends their sessions.
+     */
+    async resetPassword(username: string, password: string): Promise<void> {
+      const next = ChangePasswordInput.shape.next.parse(password);
+      const key = username.trim().toLowerCase();
+      const [u] = await db
+        .update(users)
+        .set({ passwordHash: await hashPassword(next), isActive: true })
+        .where(sql`lower(${users.username}) = ${key}`)
+        .returning({ id: users.id });
+      if (!u) throw notFound(`کاربر «${username}»`);
+      await db.delete(sessions).where(eq(sessions.userId, u.id));
+      failures.delete(key);
+      sessionCache.clear();
+      await audit(db, null, 'reset_password', 'user', u.id);
+    },
+
+    async purgeExpiredSessions(): Promise<void> {
+      await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+    },
+  };
+}
+
+export type AuthModule = ReturnType<typeof createAuth>;
+export { hashPassword };

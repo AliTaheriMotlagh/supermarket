@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+backups/
+coverage/
+test-results/
+playwright-report/
+.env
+*.log
+.DS_Store
+.scratch/*.tmp
+.e2e/

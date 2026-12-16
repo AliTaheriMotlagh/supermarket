@@ -1,0 +1,193 @@
+# Supermarket
+
+The trading and bookkeeping language of one Iranian store, from the checkout lane to the year-end closing: what is sold, who it is sold to, where the money goes, and how each event lands in the books.
+
+## Money and tax
+
+**Toman**:
+The unit every amount is shown and typed in; ten **Rial**.
+_Avoid_: currency, price unit
+
+**Rial**:
+The legal unit every amount is stored and calculated in; one tenth of a **Toman**.
+
+**VAT**:
+Value added tax (مالیات بر ارزش افزوده): a percentage of a **Sale** or **Purchase** collected for the tax office. Checkout prices include it; **Invoices** and **Purchases** add it on top.
+_Avoid_: tax, duty
+
+**Consumer price**:
+The highest price the manufacturer prints on a product (قیمت مصرف‌کننده); the store may sell below it.
+_Avoid_: MSRP, list price
+
+**Savings**:
+What the customer saved against the **Consumer price** on a **Receipt** (سود شما از این خرید).
+
+**Cash rounding**:
+The adjustment that makes a **Receipt** total payable in notes, by a step set in the store's settings.
+
+## Products
+
+**Product**:
+Anything the store sells or keeps in stock, with one **Base unit**, a code and its prices.
+_Avoid_: item, SKU, article
+
+**Base unit**:
+The unit a **Product**'s stock is counted in (عدد، کیلوگرم، لیتر).
+
+**Pack unit**:
+A larger unit a **Product** is also bought or sold in (کارتن، بسته), as a fixed number of **Base units**.
+_Avoid_: case, sub-unit
+
+**Weighed product**:
+A **Product** sold by weight whose quantity comes from a **Scale label**.
+
+**Scale label**:
+A barcode printed by the store's scale that carries a **Weighed product**'s code and its weight or price.
+
+**Category**:
+A node in the store's product tree; its code prefixes the codes of the **Products** under it.
+_Avoid_: group, department, family
+
+**Moving average cost**:
+The cost of one **Base unit** of a **Product**: total stock value divided by quantity on hand, recalculated on every receipt of goods.
+_Avoid_: FIFO cost, last cost
+
+## People
+
+**Party**:
+Anyone the store trades with, as **Customer**, **Supplier**, **Visitor**, or several at once.
+_Avoid_: contact, person, account
+
+**Customer**:
+A **Party** the store sells to on credit or by name; a checkout sale without one is to the **Walk-in customer**.
+
+**Walk-in customer**:
+The anonymous buyer at the register (مشتری عمومی).
+_Avoid_: guest, cash customer
+
+**Supplier**:
+A **Party** the store buys from.
+_Avoid_: vendor
+
+**Visitor**:
+A field sales representative (ویزیتور) who visits **Customers**, takes **Orders** on a phone, and earns **Commission** on their net sales.
+_Avoid_: salesman, rep, agent
+
+**Credit limit**:
+The most a **Customer** may owe before further credit sales are refused.
+
+**User**:
+A member of staff who signs in; holds one **Role**. A **Visitor**'s user is linked to their **Party**.
+
+**Role**:
+A named set of permissions given to **Users** (صندوقدار، حسابدار، انباردار …).
+
+## Selling
+
+**Register**:
+A checkout lane: it sells from one **Warehouse**, keeps notes in one **Cash box**, and settles card payments into one **Bank account**.
+_Avoid_: till, terminal, POS (for the place)
+
+**Shift**:
+One cashier's session at a **Register**, from opening cash to the counted cash at closing.
+_Avoid_: session, day
+
+**Z report**:
+The closing summary of a **Shift**: sales, returns, takings by payment method, expected and counted cash, and the variance.
+
+**Sale**:
+A recorded sale of goods: either a **Receipt** or an **Invoice**.
+
+**Receipt**:
+A **Sale** made at a **Register** during a **Shift**, at retail prices with **VAT** included.
+_Avoid_: ticket, bill
+
+**Invoice**:
+A **Sale** made in the back office to a named **Customer** at wholesale prices, **VAT** added on top, owed on the customer's account.
+_Avoid_: bill, factor (فاکتور) in code and docs
+
+**Return**:
+Goods brought back against a specific earlier **Sale**, refunded in cash, to a card, or as credit on the account.
+_Avoid_: refund (for the goods), reversal
+
+**Held cart**:
+An unfinished **Receipt** set aside at the **Register** to serve the next customer.
+
+**Order**:
+A **Visitor**'s request for goods on behalf of a **Customer**; once approved it becomes an **Invoice**.
+_Avoid_: pre-invoice, quote
+
+**Commission**:
+A **Visitor**'s share of the net sales (excluding **VAT**, after **Returns**) of their **Customers** over a period.
+
+## Buying and stock
+
+**Purchase**:
+Goods received from a **Supplier** with their invoice, increasing stock at cost and the debt to the supplier.
+
+**Warehouse**:
+A place stock is kept and counted in.
+_Avoid_: store (the store is the whole business), depot
+
+**Stock document**:
+A movement of stock that is neither a **Sale** nor a **Purchase**: opening stock, adjustment in or out, transfer between **Warehouses**, or a **Stocktake**.
+
+**Stocktake**:
+A count of a **Warehouse** (انبارگردانی); on finishing, the differences from the books become adjustments.
+_Avoid_: inventory count, audit
+
+**Kardex**:
+The movement history of one **Product** in one **Warehouse**, with running quantity and value.
+
+## Money movements
+
+**Cash box**:
+A place cash is kept (صندوق): a **Register**'s drawer or the office safe.
+
+**Bank account**:
+An account of the store at a bank, identified by its Sheba (IBAN).
+
+**Receipt of payment**:
+Money received from a **Party** or for an account (دریافت), in cash, by bank transfer, or by **Cheque**.
+_Avoid_: collection
+
+**Payment**:
+Money paid to a **Party** or for an expense (پرداخت), in cash, by bank transfer, by issuing a **Cheque**, or by passing on a received one.
+
+**Transfer**:
+Money moved between the store's own **Cash boxes** and **Bank accounts**.
+
+**Cheque**:
+A Sayad cheque (چک صیادی), received from or issued to a **Party**, followed from receipt to clearing, bouncing, return or cancellation.
+
+**Endorsement**:
+Paying a **Supplier** with a **Customer**'s cheque instead of depositing it (خرج چک).
+
+## Books
+
+**Account**:
+A line of the chart of accounts, at one of three levels: group (گروه), general (کل) and subsidiary (معین). Entries post to subsidiary accounts only.
+_Avoid_: ledger (for the account itself)
+
+**Detail account**:
+A second dimension of an entry (تفصیلی): the **Party**, **Cash box**, **Bank account** or cost center it concerns.
+_Avoid_: sub-account, analytic account
+
+**Voucher**:
+A balanced journal entry (سند حسابداری), draft or posted; a posted voucher is never edited, only reversed.
+_Avoid_: journal, transaction, document (alone)
+
+**Reversal**:
+A **Voucher** that is the mirror image of a posted one, cancelling its effect.
+
+**Fiscal year**:
+The accounting year, from 1 Farvardin to the end of Esfand.
+
+**Closing**:
+Ending a **Fiscal year**: temporary accounts close into retained earnings, and permanent balances open the next year.
+
+**Trial balance**:
+The six-column list of **Account** balances: opening, period debits and credits, and closing.
+
+**Ledger**:
+The entries of one **Account** or **Detail account** over a period, with a running balance.

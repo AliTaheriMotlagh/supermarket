@@ -1,0 +1,784 @@
+// Administration: store settings (tax, rounding, scale labels, receipt), checkout registers, users and
+// roles with grouped permissions, the audit log, backup download, and the not-found page.
+
+import { Compass, DatabaseBackup, Pencil, Plus, Save } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import type { AuditEntry, Role, User } from '#contracts/auth.ts';
+import type { Page } from '#contracts/common.ts';
+import type { Warehouse } from '#contracts/inventory.ts';
+import { PERMISSION_GROUPS, PERMISSIONS, type Permission } from '#contracts/permissions.ts';
+import type { Register } from '#contracts/sales.ts';
+import type { Settings } from '#contracts/settings.ts';
+import type { BankAccount, CashBox } from '#contracts/treasury.ts';
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  DataTable,
+  Dialog,
+  EmptyState,
+  Field,
+  fa,
+  JDateTime,
+  MoneyInput,
+  PageHeader,
+  Pagination,
+  PercentInput,
+  SearchBox,
+  Select,
+  Tabs,
+  TextArea,
+  TextInput,
+} from '#ui/index.ts';
+import { EntityDialog, EntityPage } from '../components/crud.tsx';
+import { FormSection, Toolbar } from '../components/page.tsx';
+import { api } from '../lib/api.ts';
+import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
+import { useSession } from '../lib/session.tsx';
+
+// ———————————————————————————————— Settings
+
+export function SettingsPage() {
+  const data = useApi<Settings>('/settings').data;
+  if (!data) return <div className="py-20 text-center text-ink-3">در حال بارگذاری…</div>;
+  return <SettingsForm initial={data} />;
+}
+
+function SettingsForm({ initial }: { initial: Settings }) {
+  const form = useForm<Settings>(initial);
+  const v = form.values;
+  const set = <K extends keyof Settings>(section: K, patch: Partial<Settings[K]>) =>
+    form.set(section, { ...v[section], ...patch } as Settings[K]);
+  const save = useAction(() => api.put<Settings>('/settings', v), {
+    success: 'تنظیمات ذخیره شد',
+    onSuccess: (s) => form.reset(s),
+    onError: form.fail,
+  });
+  const err = (path: string) => form.errors[path];
+  return (
+    <>
+      <PageHeader
+        title="تنظیمات فروشگاه"
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              icon={<DatabaseBackup className="size-4" />}
+              onClick={() => window.open('/api/system/backup', '_blank', 'noopener')}
+            >
+              دریافت نسخه پشتیبان
+            </Button>
+            <Button
+              icon={<Save className="size-4" />}
+              loading={save.isPending}
+              onClick={() => save.mutate(undefined)}
+            >
+              ذخیره
+            </Button>
+          </>
+        }
+      />
+      <div className="flex flex-col gap-4">
+        <FormSection title="مشخصات فروشگاه (در سربرگ فاکتور و رسید)">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Field label="نام فروشگاه" error={err('store.name')}>
+              {(id) => (
+                <TextInput
+                  id={id}
+                  value={v.store.name}
+                  onChange={(e) => set('store', { name: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="نام حقوقی">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  value={v.store.legalName}
+                  onChange={(e) => set('store', { legalName: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="تلفن">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  value={v.store.phone}
+                  onChange={(e) => set('store', { phone: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="کد اقتصادی">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  value={v.store.economicCode}
+                  onChange={(e) => set('store', { economicCode: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="شناسه ملی">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  value={v.store.nationalId}
+                  onChange={(e) => set('store', { nationalId: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="شماره ثبت">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  value={v.store.registrationNo}
+                  onChange={(e) => set('store', { registrationNo: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="کد پستی">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  value={v.store.postalCode}
+                  onChange={(e) => set('store', { postalCode: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="نشانی" className="md:col-span-2">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  value={v.store.address}
+                  onChange={(e) => set('store', { address: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="متن پایین رسید" className="md:col-span-3">
+              {(id) => (
+                <TextArea
+                  id={id}
+                  rows={2}
+                  value={v.store.receiptFooter}
+                  onChange={(e) => set('store', { receiptFooter: e.target.value })}
+                />
+              )}
+            </Field>
+          </div>
+        </FormSection>
+        <FormSection title="مالیات">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Field
+              label="نرخ پیش‌فرض مالیات بر ارزش افزوده (٪)"
+              hint="برای کالایی که نرخ جداگانه ندارد"
+              error={err('tax.vatRateBp')}
+            >
+              {(id) => (
+                <PercentInput
+                  id={id}
+                  value={v.tax.vatRateBp}
+                  onChange={(bp) => set('tax', { vatRateBp: bp ?? 0 })}
+                />
+              )}
+            </Field>
+          </div>
+        </FormSection>
+        <FormSection title="صندوق فروش">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Field label="گرد کردن مبلغ رسید" hint="مبلغ پایه گرد کردن (تومان)">
+              {(id) => (
+                <MoneyInput
+                  id={id}
+                  value={v.pos.roundingStep}
+                  onChange={(r) => set('pos', { roundingStep: r ?? 10 })}
+                />
+              )}
+            </Field>
+            <Field label="روش گرد کردن">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={v.pos.roundingMode}
+                  onChange={(e) =>
+                    set('pos', { roundingMode: e.target.value as Settings['pos']['roundingMode'] })
+                  }
+                >
+                  <option value="none">بدون گرد کردن</option>
+                  <option value="down">به پایین (به نفع مشتری)</option>
+                  <option value="nearest">نزدیک‌ترین</option>
+                  <option value="up">به بالا</option>
+                </Select>
+              )}
+            </Field>
+            <Field label="عرض کاغذ رسید">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={v.pos.receiptWidthMm}
+                  onChange={(e) => set('pos', { receiptWidthMm: Number(e.target.value) as 58 | 80 })}
+                >
+                  <option value={80}>۸۰ میلی‌متر</option>
+                  <option value={58}>۵۸ میلی‌متر</option>
+                </Select>
+              )}
+            </Field>
+            <Checkbox
+              label="چاپ خودکار رسید پس از هر فروش"
+              checked={v.pos.printReceipt}
+              onChange={(c) => set('pos', { printReceipt: c })}
+            />
+            <Checkbox
+              label="فروش با موجودی منفی مجاز است"
+              hint="در سوپرمارکت معمولاً روشن است تا صف صندوق نایستد"
+              checked={v.pos.allowNegativeStock}
+              onChange={(c) => set('pos', { allowNegativeStock: c })}
+            />
+          </div>
+        </FormSection>
+        <FormSection title="بارکد ترازو و کدینگ داخلی">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Field
+              label="پیشوند بارکد ترازو"
+              hint="با ویرگول جدا کنید؛ مثلاً ۲۱، ۲۲"
+              error={err('scale.prefixes')}
+            >
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  value={v.scale.prefixes.join(',')}
+                  onChange={(e) =>
+                    set('scale', {
+                      prefixes: e.target.value
+                        .split(/[,،\s]+/)
+                        .map((x) => x.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              )}
+            </Field>
+            <Field label="ارقام کد کالا روی برچسب">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={v.scale.itemDigits}
+                  onChange={(e) => set('scale', { itemDigits: Number(e.target.value) })}
+                >
+                  {[3, 4, 5, 6].map((n) => (
+                    <option key={n} value={n}>
+                      {fa(n)} رقم
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="ارقام مقدار روی برچسب">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={v.scale.valueDigits}
+                  onChange={(e) => set('scale', { valueDigits: Number(e.target.value) })}
+                >
+                  {[4, 5, 6].map((n) => (
+                    <option key={n} value={n}>
+                      {fa(n)} رقم
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="مقدار برچسب">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={v.scale.valueKind}
+                  onChange={(e) => set('scale', { valueKind: e.target.value as 'weight' | 'price' })}
+                >
+                  <option value="weight">وزن (گرم)</option>
+                  <option value="price">قیمت</option>
+                </Select>
+              )}
+            </Field>
+            {v.scale.valueKind === 'price' && (
+              <Field label="واحد قیمت برچسب">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={v.scale.priceUnit}
+                    onChange={(e) => set('scale', { priceUnit: e.target.value as 'rial' | 'toman' })}
+                  >
+                    <option value="toman">تومان</option>
+                    <option value="rial">ریال</option>
+                  </Select>
+                )}
+              </Field>
+            )}
+            <Field
+              label="پیشوند بارکد داخلی"
+              hint="برای کالای بدون بارکد کارخانه"
+              error={err('barcode.internalPrefix')}
+            >
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  value={v.barcode.internalPrefix}
+                  onChange={(e) => set('barcode', { internalPrefix: e.target.value })}
+                />
+              )}
+            </Field>
+          </div>
+        </FormSection>
+      </div>
+    </>
+  );
+}
+
+// ———————————————————————————————— Registers
+
+export function RegistersPage() {
+  const warehouses = useApi<Warehouse[]>('/warehouses').data ?? [];
+  const cash = useApi<CashBox[]>('/cash-boxes').data ?? [];
+  const banks = useApi<BankAccount[]>('/bank-accounts').data ?? [];
+  const { can } = useSession();
+  return (
+    <EntityPage<Register>
+      title="صندوق‌های فروش (POS)"
+      subtitle="هر صندوق از یک انبار کالا برمی‌دارد، نقد را در یک صندوق وجه نگه می‌دارد و کارتخوانش به یک حساب بانکی واریز می‌شود"
+      path="/registers"
+      noun="صندوق فروش"
+      canWrite={can('settings.manage')}
+      columns={[
+        { key: 'n', header: 'نام', cell: (r) => <span className="font-medium">{r.name}</span> },
+        { key: 'w', header: 'انبار', cell: (r) => r.warehouseName },
+        { key: 'c', header: 'صندوق وجه نقد', cell: (r) => r.cashBoxName },
+        {
+          key: 'b',
+          header: 'حساب کارتخوان',
+          cell: (r) => r.bankAccountName ?? <span className="text-ink-3">—</span>,
+        },
+      ]}
+      fields={[
+        { name: 'name', label: 'نام صندوق', required: true },
+        {
+          name: 'warehouseId',
+          label: 'انبار',
+          type: 'select',
+          required: true,
+          options: warehouses.filter((w) => w.isActive).map((w) => ({ value: w.id, label: w.name })),
+        },
+        {
+          name: 'cashBoxId',
+          label: 'صندوق وجه نقد',
+          type: 'select',
+          required: true,
+          options: cash.filter((c) => c.isActive).map((c) => ({ value: c.id, label: c.name })),
+        },
+        {
+          name: 'bankAccountId',
+          label: 'حساب بانکی کارتخوان',
+          type: 'select',
+          options: banks.filter((b) => b.isActive).map((b) => ({ value: b.id, label: b.name })),
+        },
+        { name: 'isActive', label: 'فعال', type: 'checkbox' },
+      ]}
+      blank={{
+        name: '',
+        warehouseId: warehouses[0]?.id ?? null,
+        cashBoxId: cash[0]?.id ?? null,
+        bankAccountId: banks[0]?.id ?? null,
+        isActive: true,
+      }}
+      toForm={(r) => ({
+        name: r.name,
+        warehouseId: r.warehouseId,
+        cashBoxId: r.cashBoxId,
+        bankAccountId: r.bankAccountId,
+        isActive: r.isActive,
+      })}
+    />
+  );
+}
+
+// ———————————————————————————————— Users and roles
+
+export function UsersPage() {
+  const [tab, setTab] = useState<'users' | 'roles'>('users');
+  return (
+    <>
+      <PageHeader
+        title="کاربران و نقش‌ها"
+        subtitle="هر کاربر یک نقش دارد؛ نقش تعیین می‌کند چه صفحه‌ها و کارهایی در دسترس اوست"
+      />
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'users', label: 'کاربران' },
+          { value: 'roles', label: 'نقش‌ها و دسترسی‌ها' },
+        ]}
+      />
+      {tab === 'users' ? <Users /> : <Roles />}
+    </>
+  );
+}
+
+function Users() {
+  const users = useApi<User[]>('/users');
+  const roles = useApi<Role[]>('/roles').data ?? [];
+  const visitors = useApi<{ id: number; name: string }[]>('/parties/options', { role: 'visitor' }).data ?? [];
+  const [editing, setEditing] = useState<User | 'new' | null>(null);
+  return (
+    <Card padded={false}>
+      <Toolbar>
+        <span className="grow" />
+        <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+          کاربر جدید
+        </Button>
+      </Toolbar>
+      <DataTable
+        rows={users.data}
+        rowKey={(u) => u.id}
+        loading={users.isFetching}
+        columns={[
+          { key: 'n', header: 'نام', cell: (u) => <span className="font-medium">{u.fullName}</span> },
+          {
+            key: 'u',
+            header: 'نام کاربری',
+            cell: (u) => (
+              <span dir="ltr" className="num text-ink-2">
+                {u.username}
+              </span>
+            ),
+          },
+          { key: 'r', header: 'نقش', cell: (u) => <Badge tone="primary">{u.roleName}</Badge> },
+          { key: 'l', header: 'آخرین ورود', cell: (u) => <JDateTime at={u.lastLoginAt} /> },
+          {
+            key: 's',
+            header: 'وضعیت',
+            cell: (u) => (u.isActive ? <Badge tone="good">فعال</Badge> : <Badge>غیرفعال</Badge>),
+          },
+          {
+            key: 'x',
+            header: '',
+            align: 'end',
+            cell: (u) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Pencil className="size-3.5" />}
+                onClick={() => setEditing(u)}
+              >
+                ویرایش
+              </Button>
+            ),
+          },
+        ]}
+      />
+      {editing && (
+        <EntityDialog
+          open
+          onClose={() => setEditing(null)}
+          editing={editing !== 'new'}
+          title={editing === 'new' ? 'کاربر جدید' : `ویرایش ${editing.fullName}`}
+          fields={[
+            { name: 'fullName', label: 'نام و نام خانوادگی', required: true },
+            {
+              name: 'username',
+              label: 'نام کاربری',
+              type: 'ltr',
+              required: true,
+              hint: 'حروف انگلیسی و عدد',
+            },
+            {
+              name: 'roleId',
+              label: 'نقش',
+              type: 'select',
+              required: true,
+              options: roles.map((r) => ({ value: r.id, label: r.name })),
+            },
+            {
+              name: 'partyId',
+              label: 'شخص ویزیتور',
+              type: 'select',
+              hint: 'فقط برای کاربرِ ویزیتور: سفارش‌ها به نام این شخص ثبت می‌شود',
+              options: visitors.map((p) => ({ value: p.id, label: p.name })),
+            },
+            {
+              name: 'password',
+              label: editing === 'new' ? 'رمز عبور' : 'رمز عبور جدید',
+              type: 'ltr',
+              required: editing === 'new',
+              hint: editing === 'new' ? 'حداقل ۶ نویسه' : 'خالی بگذارید تا تغییر نکند',
+            },
+            {
+              name: 'isActive',
+              label: 'فعال (غیرفعال کردن، کاربر را از همه دستگاه‌ها خارج می‌کند)',
+              type: 'checkbox',
+            },
+          ]}
+          initial={
+            editing === 'new'
+              ? {
+                  fullName: '',
+                  username: '',
+                  roleId: roles.find((r) => r.code === 'cashier')?.id ?? roles[0]?.id ?? null,
+                  partyId: null,
+                  password: '',
+                  isActive: true,
+                }
+              : {
+                  fullName: editing.fullName,
+                  username: editing.username,
+                  roleId: editing.roleId,
+                  partyId: editing.partyId,
+                  password: '',
+                  isActive: editing.isActive,
+                }
+          }
+          submit={(v) => {
+            const body = { ...v, password: v.password ? v.password : undefined };
+            return editing === 'new' ? api.post('/users', body) : api.put(`/users/${editing.id}`, body);
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
+function Roles() {
+  const roles = useApi<Role[]>('/roles');
+  const [editing, setEditing] = useState<Role | 'new' | null>(null);
+  return (
+    <Card padded={false}>
+      <Toolbar>
+        <span className="grow" />
+        <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+          نقش جدید
+        </Button>
+      </Toolbar>
+      <DataTable
+        rows={roles.data}
+        rowKey={(r) => r.id}
+        loading={roles.isFetching}
+        onRowClick={(r) => setEditing(r)}
+        columns={[
+          { key: 'n', header: 'نقش', cell: (r) => <span className="font-medium">{r.name}</span> },
+          {
+            key: 'c',
+            header: 'کد',
+            cell: (r) => (
+              <span dir="ltr" className="text-ink-3">
+                {r.code}
+              </span>
+            ),
+          },
+          {
+            key: 'p',
+            header: 'دسترسی‌ها',
+            align: 'end',
+            cell: (r) => <span className="num">{fa(r.permissions.length)}</span>,
+          },
+          { key: 's', header: '', cell: (r) => r.isSystem && <Badge>پیش‌فرض</Badge> },
+        ]}
+      />
+      {editing && <RoleDialog role={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+    </Card>
+  );
+}
+
+function RoleDialog({ role, onClose }: { role: Role | null; onClose: () => void }) {
+  const form = useForm({
+    code: role?.code ?? '',
+    name: role?.name ?? '',
+    permissions: role?.permissions ?? ([] as Permission[]),
+  });
+  const save = useAction(
+    () => (role ? api.put(`/roles/${role.id}`, form.values) : api.post('/roles', form.values)),
+    { success: 'نقش ذخیره شد', onSuccess: onClose, onError: form.fail },
+  );
+  const has = new Set(form.values.permissions);
+  const toggle = (p: Permission, on: boolean) =>
+    form.set(
+      'permissions',
+      on ? [...form.values.permissions, p] : form.values.permissions.filter((x) => x !== p),
+    );
+  const all = Object.keys(PERMISSIONS) as Permission[];
+  const grouped = PERMISSION_GROUPS.map((g) => ({
+    ...g,
+    items: all.filter((p) =>
+      g.prefix ? p.startsWith(g.prefix) : !PERMISSION_GROUPS.some((o) => o.prefix && p.startsWith(o.prefix)),
+    ),
+  }));
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      size="xl"
+      title={role ? `نقش ${role.name}` : 'نقش جدید'}
+      footer={
+        <Button loading={save.isPending} onClick={() => save.mutate(undefined)}>
+          ذخیره
+        </Button>
+      }
+    >
+      <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="نام نقش" required error={form.errors.name}>
+          {(id) => (
+            <TextInput id={id} value={form.values.name} onChange={(e) => form.set('name', e.target.value)} />
+          )}
+        </Field>
+        <Field label="کد" required error={form.errors.code} hint="حروف کوچک انگلیسی؛ مثلاً stock_keeper">
+          {(id) => (
+            <TextInput
+              id={id}
+              dir="ltr"
+              value={form.values.code}
+              disabled={role?.isSystem}
+              onChange={(e) => form.set('code', e.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {grouped.map((g) => (
+          <fieldset key={g.title} className="rounded-lg border border-line p-3">
+            <legend className="flex items-center gap-2 px-1 text-sm font-semibold">
+              {g.title}
+              <button
+                type="button"
+                className="text-xs font-normal text-primary"
+                onClick={() => {
+                  const allOn = g.items.every((p) => has.has(p));
+                  form.set(
+                    'permissions',
+                    allOn
+                      ? form.values.permissions.filter((p) => !g.items.includes(p))
+                      : [...new Set([...form.values.permissions, ...g.items])],
+                  );
+                }}
+              >
+                {g.items.every((p) => has.has(p)) ? 'هیچ‌کدام' : 'همه'}
+              </button>
+            </legend>
+            <div className="flex flex-col gap-2">
+              {g.items.map((p) => (
+                <Checkbox
+                  key={p}
+                  label={PERMISSIONS[p]}
+                  checked={has.has(p)}
+                  onChange={(on) => toggle(p, on)}
+                />
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+// ———————————————————————————————— Audit log
+
+const ACTIONS: Record<string, string> = {
+  create: 'ایجاد',
+  update: 'ویرایش',
+  delete: 'حذف',
+  post: 'قطعی کردن',
+  reverse: 'معکوس',
+  login: 'ورود',
+  logout: 'خروج',
+  login_failed: 'ورود ناموفق',
+  approve: 'تأیید',
+  reject: 'رد',
+  cancel: 'لغو',
+  close: 'بستن',
+  invoice: 'صدور فاکتور',
+  reset_password: 'بازنشانی رمز',
+  change_password: 'تغییر رمز',
+};
+
+export function AuditPage() {
+  const s = useListState({ entity: '' });
+  const list = useApi<Page<AuditEntry>>('/audit', s.query);
+  const [open, setOpen] = useState<AuditEntry | null>(null);
+  return (
+    <>
+      <PageHeader title="رویدادنگاری" subtitle="چه کسی، چه زمانی، چه کاری کرد؛ این فهرست ویرایش‌پذیر نیست" />
+      <Card padded={false}>
+        <Toolbar>
+          <SearchBox
+            className="w-full sm:w-64"
+            value={s.q}
+            onChange={s.setQ}
+            placeholder="کاربر، عمل یا موجودیت…"
+          />
+          <TextInput
+            className="w-40"
+            dir="ltr"
+            placeholder="entity"
+            value={s.filters.entity}
+            onChange={(e) => s.setFilter('entity', e.target.value)}
+          />
+        </Toolbar>
+        <DataTable
+          rows={list.data?.rows}
+          rowKey={(r) => r.id}
+          loading={list.isFetching}
+          dense
+          onRowClick={setOpen}
+          columns={[
+            { key: 't', header: 'زمان', cell: (r) => <JDateTime at={r.at} /> },
+            {
+              key: 'u',
+              header: 'کاربر',
+              cell: (r) => r.userName ?? <span className="text-ink-3">سیستم</span>,
+            },
+            { key: 'a', header: 'عمل', cell: (r) => <Badge>{ACTIONS[r.action] ?? r.action}</Badge> },
+            {
+              key: 'e',
+              header: 'موجودیت',
+              cell: (r) => (
+                <span dir="ltr" className="num text-ink-2">
+                  {r.entity}
+                  {r.entityId ? ` #${r.entityId}` : ''}
+                </span>
+              ),
+            },
+          ]}
+        />
+        {list.data && <Pagination page={s.page} pageSize={50} total={list.data.total} onPage={s.setPage} />}
+      </Card>
+      {open && (
+        <Dialog
+          open
+          onClose={() => setOpen(null)}
+          title={`${ACTIONS[open.action] ?? open.action} — ${open.entity}`}
+        >
+          <pre dir="ltr" className="max-h-96 overflow-auto rounded-lg bg-surface-2 p-3 text-xs">
+            {JSON.stringify(open.data, null, 2) ?? '—'}
+          </pre>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+// ———————————————————————————————— Not found
+
+export function NotFoundPage() {
+  return (
+    <EmptyState icon={<Compass />} title="این صفحه پیدا نشد">
+      <Link className="text-primary" to="/">
+        بازگشت به صفحه اصلی
+      </Link>
+    </EmptyState>
+  );
+}

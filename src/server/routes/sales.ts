@@ -1,0 +1,55 @@
+// Checkout: registers, shifts, POS catalog sync, receipts and returns; back-office invoices.
+
+import { Hono } from 'hono';
+import type { System } from '#system/index.ts';
+import { actor, body, type Env, idParam, params, perm } from '../http.ts';
+
+export function salesRoutes({ sales, catalog, settings }: System) {
+  return (
+    new Hono<Env>()
+      .get('/registers', async (c) => c.json(await sales.listRegisters()))
+      .post('/registers', perm('settings.manage'), async (c) =>
+        c.json(await sales.createRegister(actor(c), await body(c)), 201),
+      )
+      .put('/registers/:id', perm('settings.manage'), async (c) => {
+        await sales.updateRegister(actor(c), idParam(c), await body(c));
+        return c.json({ ok: true });
+      })
+      // POS terminals hold the catalog in memory and poll this with their version; 304 when unchanged.
+      .get('/pos/catalog', perm('pos.sell'), async (c) => {
+        const since = Number(c.req.query('since') ?? 0) || 0;
+        const etag = `W/"catalog-${await catalog.version()}-${(await settings.get()).tax.vatRateBp}-${since}"`;
+        if (c.req.header('if-none-match') === etag) return c.body(null, 304);
+        c.header('etag', etag);
+        c.header('cache-control', 'no-cache');
+        return c.json(await catalog.posCatalog(since));
+      })
+      .get('/pos/shift', perm('pos.sell'), async (c) => c.json(await sales.myShift(actor(c))))
+      .post('/pos/shifts', perm('pos.sell'), async (c) =>
+        c.json(await sales.openShift(actor(c), await body(c)), 201),
+      )
+      .post('/pos/shifts/:id/close', perm('pos.sell'), async (c) =>
+        c.json(await sales.closeShift(actor(c), idParam(c), await body(c))),
+      )
+      .post('/pos/sales', perm('pos.sell'), async (c) =>
+        c.json(await sales.posSale(actor(c), await body(c)), 201),
+      )
+      .get('/pos/receipts/:number', perm('pos.return'), async (c) =>
+        c.json(await sales.findReceipt(idParam(c, 'number'))),
+      )
+      .post('/pos/returns', perm('pos.return'), async (c) =>
+        c.json(await sales.posReturn(actor(c), await body(c)), 201),
+      )
+      .get('/shifts', perm('pos.shifts'), async (c) => c.json(await sales.listShifts(params(c))))
+      .get('/shifts/:id', perm('pos.sell'), async (c) => c.json(await sales.shiftSummary(idParam(c))))
+      .get('/sales', perm('sales.read'), async (c) => c.json(await sales.listSales(params(c))))
+      // Cashiers reprint and take returns against receipts, so reading one needs only pos.sell.
+      .get('/sales/:id', perm('pos.sell'), async (c) => c.json(await sales.getSale(idParam(c))))
+      .post('/invoices', perm('sales.write'), async (c) =>
+        c.json(await sales.createInvoice(actor(c), await body(c)), 201),
+      )
+      .post('/invoice-returns', perm('sales.write'), async (c) =>
+        c.json(await sales.createInvoiceReturn(actor(c), await body(c)), 201),
+      )
+  );
+}

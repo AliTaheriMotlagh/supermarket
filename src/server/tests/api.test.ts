@@ -1,0 +1,299 @@
+// The HTTP surface as a client sees it: sessions, permissions, Persian errors, CSRF, caching headers,
+// the register's catalog sync and a full checkout, all through `app.request` (no network).
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { createTestSystem, type TestSystem } from '#system/testing.ts';
+import { type App, createApp } from '../app.ts';
+
+let s: TestSystem;
+let app: App;
+
+beforeAll(async () => {
+  s = await createTestSystem();
+  app = createApp(s, {
+    database: { kind: 'pglite', dump: async () => new Blob(['backup-bytes']) },
+    log: () => {},
+  });
+});
+afterAll(() => s.close());
+
+type Options = { body?: unknown; cookie?: string; headers?: Record<string, string> };
+
+async function call(method: string, path: string, opts: Options = {}, target: App = app) {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (opts.body !== undefined) headers['content-type'] ??= 'application/json';
+  if (opts.cookie) headers.cookie = opts.cookie;
+  const body =
+    opts.body === undefined
+      ? undefined
+      : typeof opts.body === 'string'
+        ? opts.body
+        : JSON.stringify(opts.body);
+  const res = await target.request(path, { method, headers, body });
+  const text = await res.text();
+  // biome-ignore lint/suspicious/noExplicitAny: tests read arbitrary JSON response bodies
+  let json: any;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: res.status, headers: res.headers, json, text };
+}
+
+async function login(username: string, password: string): Promise<string> {
+  const res = await call('POST', '/api/auth/login', { body: { username, password } });
+  expect(res.status).toBe(200);
+  return `sid=${res.headers.get('set-cookie')!.match(/sid=([^;]+)/)![1]}`;
+}
+
+async function createUser(admin: string, username: string, roleCode: string): Promise<string> {
+  const roles = (await call('GET', '/api/roles', { cookie: admin })).json as { id: number; code: string }[];
+  const res = await call('POST', '/api/users', {
+    cookie: admin,
+    body: {
+      username,
+      fullName: `کاربر ${username}`,
+      roleId: roles.find((r) => r.code === roleCode)!.id,
+      password: 'secret12',
+    },
+  });
+  expect(res.status).toBe(201);
+  return login(username, 'secret12');
+}
+
+describe('sessions', () => {
+  test('health is public; everything else needs a session', async () => {
+    expect((await call('GET', '/api/health')).json).toEqual({ ok: true, db: 'pglite' });
+    const res = await call('GET', '/api/auth/me');
+    expect(res.status).toBe(401);
+    expect(res.json.error).toMatchObject({ code: 'UNAUTHENTICATED', message: 'لطفاً دوباره وارد شوید' });
+  });
+
+  test('login sets an HttpOnly, SameSite cookie; logout ends the session', async () => {
+    const wrong = await call('POST', '/api/auth/login', { body: { username: 'admin', password: 'nope' } });
+    expect(wrong.status).toBe(401);
+    expect(wrong.json.error.message).toBe('نام کاربری یا رمز عبور اشتباه است');
+
+    const res = await call('POST', '/api/auth/login', { body: { username: 'ADMIN', password: 'admin1234' } });
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ username: 'admin', role: { code: 'admin' } });
+    const setCookie = res.headers.get('set-cookie')!;
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Lax/i);
+    const cookie = `sid=${setCookie.match(/sid=([^;]+)/)![1]}`;
+
+    expect((await call('GET', '/api/auth/me', { cookie })).json.username).toBe('admin');
+    expect((await call('POST', '/api/auth/logout', { cookie, body: {} })).status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { cookie })).status).toBe(401);
+  });
+
+  test('API clients may send the token as a Bearer header', async () => {
+    const token = (await login('admin', 'admin1234')).slice('sid='.length);
+    const res = await call('GET', '/api/auth/me', { headers: { authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(200);
+  });
+
+  test('a disabled user is logged out at once', async () => {
+    const admin = await login('admin', 'admin1234');
+    const cookie = await createUser(admin, 'leaver', 'cashier');
+    const users = (await call('GET', '/api/users', { cookie: admin })).json as {
+      id: number;
+      username: string;
+      roleId: number;
+    }[];
+    const u = users.find((x) => x.username === 'leaver')!;
+    await call('PUT', `/api/users/${u.id}`, {
+      cookie: admin,
+      body: { username: 'leaver', fullName: 'رفته', roleId: u.roleId, isActive: false },
+    });
+    expect((await call('GET', '/api/auth/me', { cookie })).status).toBe(401);
+  });
+});
+
+describe('errors and protection', () => {
+  test('validation errors are Persian, with field details', async () => {
+    const admin = await login('admin', 'admin1234');
+    const res = await call('POST', '/api/products', { cookie: admin, body: {} });
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe('VALIDATION');
+    expect(res.json.error.message).toBe('نام کالا الزامی است');
+    expect(res.json.error.details).toContainEqual({ path: 'unitId', message: 'این فیلد الزامی است' });
+    expect(res.json.error.details.map((d: { path: string }) => d.path)).toEqual(
+      expect.arrayContaining(['name', 'unitId', 'salePrice']),
+    );
+
+    const bad = await call('POST', '/api/products', { cookie: admin, body: '{not json' });
+    expect(bad.status).toBe(400);
+    expect(bad.json.error.message).toBe('بدنه درخواست JSON معتبر نیست');
+  });
+
+  test('a role without the permission gets 403 on both reads and writes', async () => {
+    const admin = await login('admin', 'admin1234');
+    const cashier = await createUser(admin, 'cashier1', 'cashier');
+    for (const [method, path] of [
+      ['GET', '/api/users'],
+      ['GET', '/api/reports/trial-balance'],
+      ['GET', '/api/dashboard'],
+      ['POST', '/api/vouchers'],
+      ['PUT', '/api/settings'],
+    ] as const) {
+      const res = await call(method, path, { cookie: cashier, body: method === 'GET' ? undefined : {} });
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.json.error.code).toBe('FORBIDDEN');
+    }
+    expect((await call('GET', '/api/products', { cookie: cashier })).status).toBe(200);
+  });
+
+  test('cross-site form posts are refused (CSRF); JSON from the app is accepted', async () => {
+    const admin = await login('admin', 'admin1234');
+    const forged = await call('POST', '/api/auth/logout', {
+      cookie: admin,
+      body: 'x=1',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://evil.example' },
+    });
+    expect(forged.status).toBe(403);
+    expect((await call('GET', '/api/auth/me', { cookie: admin })).status).toBe(200);
+  });
+
+  test('security headers on every response; API responses are never cached', async () => {
+    const admin = await login('admin', 'admin1234');
+    const res = await call('GET', '/api/auth/me', { cookie: admin });
+    // Same-origin framing only: the register prints receipts through a hidden frame of its own.
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  test('unknown API paths answer JSON 404', async () => {
+    const admin = await login('admin', 'admin1234');
+    const res = await call('GET', '/api/nope', { cookie: admin });
+    expect(res.status).toBe(404);
+    expect(res.json.error.code).toBe('NOT_FOUND');
+  });
+
+  test('barcode images: SVG for printable codes, 400 for anything else', async () => {
+    const admin = await login('admin', 'admin1234');
+    const ok = await call('GET', '/api/barcode/6260000000017.svg', { cookie: admin });
+    expect(ok.headers.get('content-type')).toBe('image/svg+xml');
+    expect(ok.text).toContain('<svg');
+    const markup = await call('GET', `/api/barcode/${encodeURIComponent('<script>')}`, { cookie: admin });
+    expect(markup.text).not.toContain('<script>');
+    expect((await call('GET', `/api/barcode/${encodeURIComponent('شیر')}`, { cookie: admin })).status).toBe(
+      400,
+    );
+  });
+
+  test('backup download is for settings managers only', async () => {
+    const admin = await login('admin', 'admin1234');
+    const res = await call('GET', '/api/system/backup', { cookie: admin });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/gzip');
+    expect(res.headers.get('content-disposition')).toMatch(
+      /attachment; filename="backup-\d{4}-\d{2}-\d{2}\.tar\.gz"/,
+    );
+    const accountant = await createUser(admin, 'acc1', 'accountant');
+    expect((await call('GET', '/api/system/backup', { cookie: accountant })).status).toBe(403);
+  });
+});
+
+describe('checkout through the API', () => {
+  test('catalog sync with ETag, a sale (idempotent on retry), and closing the shift', async () => {
+    const admin = await login('admin', 'admin1234');
+    const units = (await call('GET', '/api/units', { cookie: admin })).json as { id: number; name: string }[];
+    const created = await call('POST', '/api/products', {
+      cookie: admin,
+      body: {
+        name: 'شیر کم‌چرب',
+        unitId: units.find((u) => u.name === 'عدد')!.id,
+        salePrice: 520_000,
+        generateBarcode: true,
+      },
+    });
+    expect(created.status).toBe(201);
+    const productId = created.json.id as number;
+
+    const cashier = await createUser(admin, 'cashier2', 'cashier');
+    const [register] = (await call('GET', '/api/registers', { cookie: cashier })).json;
+    const shift = await call('POST', '/api/pos/shifts', {
+      cookie: cashier,
+      body: { registerId: register.id, openingCash: 1_000_000 },
+    });
+    expect(shift.status).toBe(201);
+
+    const first = await call('GET', '/api/pos/catalog', { cookie: cashier });
+    expect(first.status).toBe(200);
+    expect(first.json.items.find((i: { id: number }) => i.id === productId)).toMatchObject({
+      name: 'شیر کم‌چرب',
+      price: 520_000,
+    });
+    const etag = first.headers.get('etag')!;
+    expect(
+      (await call('GET', '/api/pos/catalog', { cookie: cashier, headers: { 'if-none-match': etag } })).status,
+    ).toBe(304);
+
+    // A price change produces a new version: the register fetches only what changed.
+    const product = (await call('GET', `/api/products/${productId}`, { cookie: admin })).json;
+    await call('PUT', `/api/products/${productId}`, {
+      cookie: admin,
+      body: { ...product, salePrice: 540_000 },
+    });
+    expect(
+      (await call('GET', '/api/pos/catalog', { cookie: cashier, headers: { 'if-none-match': etag } })).status,
+    ).toBe(200);
+    const delta = await call('GET', `/api/pos/catalog?since=${first.json.version}`, { cookie: cashier });
+    expect(delta.json.items).toEqual([expect.objectContaining({ id: productId, price: 540_000 })]);
+
+    const sale = {
+      clientUuid: 'api-test-sale-1',
+      shiftId: shift.json.id,
+      lines: [{ productId, qty: 2_000 }],
+      payments: [{ method: 'cash', amount: 1_080_000 }],
+      cashTendered: 1_100_000,
+    };
+    const receipt = await call('POST', '/api/pos/sales', { cookie: cashier, body: sale });
+    expect(receipt.status).toBe(201);
+    expect(receipt.json).toMatchObject({ total: 1_080_000, change: 20_000 });
+    const retry = await call('POST', '/api/pos/sales', { cookie: cashier, body: sale });
+    expect(retry.json.id).toBe(receipt.json.id);
+    // A cashier finds the receipt by its printed number for a return, without sales.read.
+    const found = await call('GET', `/api/pos/receipts/${receipt.json.number}`, { cookie: cashier });
+    expect(found.json.id).toBe(receipt.json.id);
+    expect((await call('GET', '/api/pos/receipts/999999', { cookie: cashier })).status).toBe(404);
+
+    const wrongTotal = await call('POST', '/api/pos/sales', {
+      cookie: cashier,
+      body: { ...sale, clientUuid: 'api-test-sale-2', payments: [{ method: 'cash', amount: 1_000 }] },
+    });
+    expect(wrongTotal.status).toBe(422);
+    expect(wrongTotal.json.error.code).toBe('RULE');
+
+    const closed = await call('POST', `/api/pos/shifts/${shift.json.id}/close`, {
+      cookie: cashier,
+      body: { countedCash: 2_080_000 },
+    });
+    expect(closed.status).toBe(200);
+    expect(closed.json).toMatchObject({ expectedCash: 2_080_000, variance: 0 });
+  });
+});
+
+describe('web app hosting', () => {
+  test('hashed assets are immutable, pages fall back to index.html, /api never does', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'web-'));
+    mkdirSync(join(root, 'assets'));
+    writeFileSync(join(root, 'index.html'), '<!doctype html><title>app</title>');
+    writeFileSync(join(root, 'assets', 'app-1a2b.js'), 'console.log(1)');
+    const web = createApp(s, { webRoot: root, log: () => {} });
+
+    const asset = await call('GET', '/assets/app-1a2b.js', {}, web);
+    expect(asset.headers.get('cache-control')).toContain('immutable');
+    const page = await call('GET', '/pos/checkout', {}, web);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('<title>app</title>');
+    expect(page.headers.get('cache-control')).toBe('no-cache');
+    expect((await call('GET', '/api/missing', {}, web)).status).toBe(401);
+  });
+});

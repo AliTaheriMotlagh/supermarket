@@ -1,0 +1,421 @@
+// Iranian display and input: Toman amounts (Persian digits, Latin thousands commas), quantities,
+// Jalali dates. Values are always the stored form: Rial integers, thousandths, ISO dates.
+
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { type InputHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  formatJalali,
+  formatJalaliDateTime,
+  isoToJalali,
+  JALALI_MONTHS,
+  jalaliMonthLength,
+  jalaliToIso,
+  parseJalali,
+  todayIso,
+  WEEKDAYS,
+  weekdayOf,
+} from '#iran/jalali.ts';
+import { formatMoney, parseMoney } from '#iran/money.ts';
+import { formatQty, parseQty } from '#iran/quantity.ts';
+import { formatNumber, parseNumber, toEnDigits, toFaDigits } from '#iran/text.ts';
+import { amountToWords } from '#iran/words.ts';
+import { cx } from './core.tsx';
+
+export const fa = (n: number | string) => toFaDigits(String(n));
+
+/** Toman with thousands separators; negative amounts in parentheses (accounting style) or with a minus. */
+export function Amount({
+  rial,
+  label = false,
+  negative = 'minus',
+  className,
+  muted,
+}: {
+  rial: number | null | undefined;
+  label?: boolean;
+  negative?: 'minus' | 'paren';
+  className?: string;
+  muted?: boolean;
+}) {
+  if (rial === null || rial === undefined) return <span className="text-ink-3">—</span>;
+  const text = formatMoney(Math.abs(rial), { label: false });
+  const shown = rial < 0 ? (negative === 'paren' ? `(${text})` : `−${text}`) : text;
+  return (
+    <span className={cx('num whitespace-nowrap', muted && rial === 0 && 'text-ink-3', className)}>
+      <bdi dir="ltr">{shown}</bdi>
+      {label && <span className="text-[0.85em] text-ink-3"> تومان</span>}
+    </span>
+  );
+}
+
+export function Qty({ milli, unit, className }: { milli: number; unit?: string; className?: string }) {
+  return (
+    <span className={cx('num whitespace-nowrap', className)}>
+      <bdi dir="ltr">{milli < 0 ? `−${formatQty(-milli)}` : formatQty(milli)}</bdi>
+      {unit && <span className="ms-1 text-[0.85em] text-ink-3">{unit}</span>}
+    </span>
+  );
+}
+
+export function JDate({ iso, long }: { iso: string | null | undefined; long?: boolean }) {
+  if (!iso) return <span className="text-ink-3">—</span>;
+  return (
+    <span className="num whitespace-nowrap">{formatJalali(iso.slice(0, 10), long ? 'long' : 'numeric')}</span>
+  );
+}
+
+export function JDateTime({ at }: { at: string | Date | null | undefined }) {
+  if (!at) return <span className="text-ink-3">—</span>;
+  return <span className="num whitespace-nowrap">{formatJalaliDateTime(at)}</span>;
+}
+
+/** Keeps the caret after the same number of digits when the text is reformatted while typing. */
+function useFormattedInput(format: (raw: string) => string, external: string) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(external);
+  const caretDigits = useRef<number | null>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(external);
+  }, [external]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || caretDigits.current === null) return;
+    let seen = 0;
+    let pos = 0;
+    while (pos < text.length && seen < caretDigits.current) {
+      if (/[\d۰-۹.٫]/.test(text[pos]!)) seen++;
+      pos++;
+    }
+    el.setSelectionRange(pos, pos);
+    caretDigits.current = null;
+  }, [text]);
+  /** Reformats what was typed and returns it: callers parse this, so the value always matches the text. */
+  const onChange = (raw: string, caret: number | null) => {
+    caretDigits.current = (raw.slice(0, caret ?? raw.length).match(/[\d۰-۹٠-٩.٫]/g) ?? []).length;
+    const shown = format(raw);
+    setText(shown);
+    return shown;
+  };
+  return { ref, text, setText, onChange, focused };
+}
+
+const groupDigits = (raw: string, decimals: number) => {
+  const en = toEnDigits(raw)
+    .replace(/٫/g, '.')
+    .replace(/[^\d.]/g, '');
+  if (!en) return '';
+  const [int = '', frac] = en.split('.');
+  const grouped = toFaDigits(Number(int || '0').toLocaleString('en-US'));
+  return decimals > 0 && frac !== undefined ? `${grouped}٫${toFaDigits(frac.slice(0, decimals))}` : grouped;
+};
+
+type NumberFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  invalid?: boolean;
+};
+
+/** Amount typed in Toman (Persian or Latin digits), stored as Rial. Shows the amount in words. */
+export function MoneyInput({
+  value,
+  onChange,
+  invalid,
+  words = false,
+  className,
+  onFocus,
+  onBlur,
+  ...rest
+}: NumberFieldProps & { value: number | null; onChange: (rial: number | null) => void; words?: boolean }) {
+  const external = value === null ? '' : formatNumber(value / 10, { maxDecimals: 1 });
+  const f = useFormattedInput((raw) => groupDigits(raw, 1), external);
+  return (
+    <div className="w-full">
+      <div className="relative">
+        <input
+          {...rest}
+          ref={f.ref}
+          inputMode="decimal"
+          dir="ltr"
+          className={cx('input num pl-14 text-right', className)}
+          aria-invalid={invalid || undefined}
+          value={f.text}
+          onFocus={(e) => {
+            f.focused.current = true;
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            f.focused.current = false;
+            f.setText(external);
+            onBlur?.(e);
+          }}
+          onChange={(e) => {
+            onChange(parseMoney(f.onChange(e.target.value, e.target.selectionStart)));
+          }}
+        />
+        <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-xs text-ink-3">
+          تومان
+        </span>
+      </div>
+      {words && value ? <p className="mt-1 text-xs text-ink-3">{amountToWords(value)}</p> : null}
+    </div>
+  );
+}
+
+/** Quantity in the item's unit, stored in thousandths. Whole units reject decimals. */
+export function QtyInput({
+  value,
+  onChange,
+  decimal = true,
+  unit,
+  invalid,
+  className,
+  onFocus,
+  onBlur,
+  ...rest
+}: NumberFieldProps & {
+  value: number | null;
+  onChange: (milli: number | null) => void;
+  decimal?: boolean;
+  unit?: string;
+}) {
+  const external = value === null ? '' : formatQty(value);
+  const f = useFormattedInput((raw) => groupDigits(raw, decimal ? 3 : 0), external);
+  return (
+    <div className="relative w-full">
+      <input
+        {...rest}
+        ref={f.ref}
+        inputMode={decimal ? 'decimal' : 'numeric'}
+        dir="ltr"
+        className={cx('input num text-right', unit && 'pl-14', className)}
+        aria-invalid={invalid || undefined}
+        value={f.text}
+        onFocus={(e) => {
+          f.focused.current = true;
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          f.focused.current = false;
+          f.setText(external);
+          onBlur?.(e);
+        }}
+        onChange={(e) => {
+          onChange(parseQty(f.onChange(e.target.value, e.target.selectionStart)));
+        }}
+      />
+      {unit && (
+        <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-xs text-ink-3">
+          {unit}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Percent typed as 5 or 2.5, stored as basis points (500, 250). */
+export function PercentInput({
+  value,
+  onChange,
+  invalid,
+  className,
+  ...rest
+}: NumberFieldProps & { value: number | null; onChange: (bp: number | null) => void }) {
+  const [text, setText] = useState(value === null ? '' : fa(value / 100));
+  useEffect(() => {
+    setText((t) =>
+      parseNumber(t) === (value === null ? null : value / 100) ? t : value === null ? '' : fa(value / 100),
+    );
+  }, [value]);
+  return (
+    <div className="relative w-full">
+      <input
+        {...rest}
+        inputMode="decimal"
+        dir="ltr"
+        className={cx('input num pl-9 text-right', className)}
+        aria-invalid={invalid || undefined}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = parseNumber(e.target.value);
+          onChange(n === null ? null : Math.round(n * 100));
+        }}
+      />
+      <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-ink-3">
+        ٪
+      </span>
+    </div>
+  );
+}
+
+/** Jalali date field: type «۱۴۰۵/۹/۲۵» or pick from the calendar. Value is an ISO date. */
+export function DateInput({
+  value,
+  onChange,
+  invalid,
+  id,
+  placeholder = '۱۴۰۵/۰۱/۰۱',
+  clearable,
+}: {
+  value: string | null;
+  onChange: (iso: string | null) => void;
+  invalid?: boolean;
+  id?: string;
+  placeholder?: string;
+  clearable?: boolean;
+}) {
+  const [text, setText] = useState(value ? formatJalali(value) : '');
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => setText(value ? formatJalali(value) : ''), [value]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  const commit = () => {
+    if (!text.trim()) return onChange(clearable ? null : value);
+    const iso = parseJalali(text);
+    if (iso) onChange(iso);
+    else setText(value ? formatJalali(value) : '');
+  };
+  return (
+    <div ref={box} className="relative w-full">
+      <input
+        id={id}
+        dir="ltr"
+        className="input num pl-10 text-right"
+        aria-invalid={invalid || undefined}
+        placeholder={placeholder}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          }
+          if (e.key === 'ArrowDown' && e.altKey) setOpen(true);
+        }}
+      />
+      <button
+        type="button"
+        aria-label="انتخاب از تقویم"
+        className="absolute inset-y-0 left-1 grid w-8 place-items-center text-ink-3 hover:text-ink"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <CalendarDays className="size-4.5" />
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 z-50 mt-1">
+          <Calendar
+            value={value}
+            onPick={(iso) => {
+              onChange(iso);
+              setOpen(false);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Calendar({ value, onPick }: { value: string | null; onPick: (iso: string) => void }) {
+  const today = todayIso();
+  const start = isoToJalali(value ?? today);
+  const [view, setView] = useState({ jy: start.jy, jm: start.jm });
+  const first = jalaliToIso(view.jy, view.jm, 1);
+  const lead = weekdayOf(first);
+  const days = jalaliMonthLength(view.jy, view.jm);
+  const move = (delta: number) =>
+    setView((v) => {
+      const m = v.jm + delta;
+      return m < 1 ? { jy: v.jy - 1, jm: 12 } : m > 12 ? { jy: v.jy + 1, jm: 1 } : { jy: v.jy, jm: m };
+    });
+  return (
+    <div className="w-72 rounded-xl border border-line bg-surface p-3 shadow-pop">
+      <div className="mb-2 flex items-center justify-between">
+        <button
+          type="button"
+          aria-label="ماه قبل"
+          className="grid size-8 place-items-center rounded-lg hover:bg-surface-2"
+          onClick={() => move(-1)}
+        >
+          <ChevronRight className="size-4" />
+        </button>
+        <span className="text-sm font-semibold">
+          {JALALI_MONTHS[view.jm - 1]} {fa(view.jy)}
+        </span>
+        <button
+          type="button"
+          aria-label="ماه بعد"
+          className="grid size-8 place-items-center rounded-lg hover:bg-surface-2"
+          onClick={() => move(1)}
+        >
+          <ChevronLeft className="size-4" />
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-0.5 text-center text-xs">
+        {WEEKDAYS.map((w) => (
+          <span key={w} className="py-1 text-ink-3" title={w}>
+            {w[0]}
+          </span>
+        ))}
+        {Array.from({ length: lead }, (_, i) => (
+          <span key={`lead-${i}`} />
+        ))}
+        {Array.from({ length: days }, (_, i) => {
+          const iso = jalaliToIso(view.jy, view.jm, i + 1);
+          return (
+            <button
+              key={iso}
+              type="button"
+              onClick={() => onPick(iso)}
+              className={cx(
+                'num grid h-8 place-items-center rounded-lg text-sm transition-colors',
+                iso === value ? 'bg-primary text-primary-ink' : 'hover:bg-surface-2',
+                iso === today && iso !== value && 'font-bold text-primary',
+              )}
+            >
+              {fa(i + 1)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-2 flex justify-end border-t border-line pt-2">
+        <button type="button" className="text-xs font-medium text-primary" onClick={() => onPick(today)}>
+          امروز
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Two date fields for a report period. */
+export function DateRange({
+  from,
+  to,
+  onChange,
+}: {
+  from: string | null;
+  to: string | null;
+  onChange: (r: { from: string | null; to: string | null }) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="w-36">
+        <DateInput
+          value={from}
+          clearable
+          onChange={(v) => onChange({ from: v, to })}
+          placeholder="از تاریخ"
+        />
+      </div>
+      <span className="text-ink-3">تا</span>
+      <div className="w-36">
+        <DateInput value={to} clearable onChange={(v) => onChange({ from, to: v })} placeholder="تا تاریخ" />
+      </div>
+    </div>
+  );
+}

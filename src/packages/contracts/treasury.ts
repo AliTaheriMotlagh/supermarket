@@ -1,0 +1,175 @@
+import { z } from 'zod';
+import { isValidCardNumber, isValidIban } from '#iran/validators.ts';
+import {
+  DateRangeQuery,
+  id,
+  isoDate,
+  ListQuery,
+  optionalId,
+  positiveRial,
+  queryId,
+  requiredText,
+} from './common.ts';
+
+export const CashBoxInput = z.object({
+  name: requiredText('نام صندوق'),
+  isActive: z.boolean().default(true),
+});
+
+export const BankAccountInput = z.object({
+  name: requiredText('عنوان حساب'),
+  bankName: requiredText('نام بانک'),
+  accountNo: z.string().trim().max(30).optional().nullable(),
+  iban: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .refine((v) => !v || isValidIban(v), 'شماره شبا نامعتبر است'),
+  cardNo: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .refine((v) => !v || isValidCardNumber(v), 'شماره کارت نامعتبر است'),
+  isActive: z.boolean().default(true),
+});
+
+export const ChequeFields = z.object({
+  /** شناسه صیادی (16 digits) */
+  sayadId: z
+    .string()
+    .trim()
+    .regex(/^\d{16}$/, 'شناسه صیادی ۱۶ رقم است')
+    .optional()
+    .nullable(),
+  serialNo: requiredText('سریال چک'),
+  bankName: requiredText('نام بانک'),
+  dueDate: isoDate,
+  amount: positiveRial,
+  drawer: z.string().trim().max(100).optional().nullable(),
+  note: z.string().trim().max(300).optional().nullable(),
+});
+
+/** One way money moves in a receipt or payment. */
+export const TreasuryItemInput = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('cash'), cashBoxId: id, amount: positiveRial }),
+  z.object({
+    method: z.literal('bank'),
+    bankAccountId: id,
+    amount: positiveRial,
+    reference: z.string().trim().max(40).optional(),
+  }),
+  /** Receipt: a cheque received from the party. Payment: our cheque drawn on `bankAccountId`. */
+  z.object({ method: z.literal('cheque'), cheque: ChequeFields, bankAccountId: optionalId }),
+  /** Payment only: hand over (endorse, خرج) a cheque we received earlier. */
+  z.object({ method: z.literal('endorse'), chequeId: id }),
+]);
+export type TreasuryItemInput = z.infer<typeof TreasuryItemInput>;
+
+export const TreasuryDocInput = z
+  .object({
+    kind: z.enum(['receipt', 'payment']),
+    date: isoDate.optional(),
+    /** Customer, supplier or visitor; their receivable/payable account is used. */
+    partyId: optionalId,
+    /** Or any other subsidiary account, e.g. rent expense for a payment without a party. */
+    accountId: optionalId,
+    description: z.string().trim().max(500).default(''),
+    items: z.array(TreasuryItemInput).min(1, 'حداقل یک ردیف دریافت/پرداخت لازم است'),
+  })
+  .refine(
+    (d) => Boolean(d.partyId) !== Boolean(d.accountId),
+    'یا طرف حساب یا حساب مقابل را انتخاب کنید (فقط یکی)',
+  );
+export type TreasuryDocInput = z.infer<typeof TreasuryDocInput>;
+
+const fund = z
+  .object({ cashBoxId: optionalId, bankAccountId: optionalId })
+  .refine((f) => Boolean(f.cashBoxId) !== Boolean(f.bankAccountId), 'صندوق یا حساب بانکی را انتخاب کنید');
+export const TransferInput = z.object({
+  date: isoDate.optional(),
+  from: fund,
+  to: fund,
+  amount: positiveRial,
+  description: z.string().trim().max(500).default(''),
+});
+
+export const CHEQUE_STATUS = {
+  in_hand: 'نزد صندوق',
+  deposited: 'در جریان وصول',
+  cleared: 'وصول شده',
+  bounced: 'برگشتی',
+  returned: 'عودت به مشتری',
+  endorsed: 'خرج شده',
+  issued: 'صادر شده',
+  cancelled: 'ابطال شده',
+} as const;
+export type ChequeStatus = keyof typeof CHEQUE_STATUS;
+export type ChequeAction = 'deposit' | 'clear' | 'bounce' | 'return' | 'cancel';
+
+export const ChequeActionInput = z.object({
+  action: z.enum(['deposit', 'clear', 'bounce', 'return', 'cancel']),
+  date: isoDate.optional(),
+  /** Bank account to deposit into / that cleared the cheque. */
+  bankAccountId: optionalId,
+  note: z.string().trim().max(300).optional(),
+});
+
+export const ChequeQuery = ListQuery.extend({
+  direction: z.enum(['received', 'issued']).optional(),
+  status: z.string().optional(),
+  partyId: queryId,
+  ...DateRangeQuery.shape,
+});
+export const TreasuryDocQuery = ListQuery.extend({
+  kind: z.enum(['receipt', 'payment', 'transfer']).optional(),
+  partyId: queryId,
+  ...DateRangeQuery.shape,
+});
+
+export type CashBox = { id: number; name: string; isActive: boolean; detailId: number; balance: number };
+export type BankAccount = {
+  id: number;
+  name: string;
+  bankName: string;
+  accountNo: string | null;
+  iban: string | null;
+  cardNo: string | null;
+  isActive: boolean;
+  detailId: number;
+  balance: number;
+};
+
+export type Cheque = {
+  id: number;
+  direction: 'received' | 'issued';
+  sayadId: string | null;
+  serialNo: string;
+  bankName: string;
+  dueDate: string;
+  amount: number;
+  partyId: number;
+  partyName: string;
+  bankAccountId: number | null;
+  bankAccountName: string | null;
+  status: ChequeStatus;
+  drawer: string | null;
+  note: string | null;
+  actions: ChequeAction[];
+};
+
+export type TreasuryDoc = {
+  id: number;
+  number: number;
+  kind: 'receipt' | 'payment' | 'transfer';
+  date: string;
+  partyId: number | null;
+  partyName: string | null;
+  accountId: number | null;
+  accountName: string | null;
+  amount: number;
+  description: string;
+  voucherId: number | null;
+  items: { method: string; title: string; amount: number; reference: string | null }[];
+};

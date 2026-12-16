@@ -1,0 +1,92 @@
+// Every screen and its address. Pages load on first visit (one chunk per area), so the register and
+// the visitor app stay small.
+import type { ComponentType } from 'react';
+import { createBrowserRouter, Navigate } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { AppShell } from './layout/app-shell.tsx';
+import { homeFor } from './lib/nav.ts';
+import { useSession } from './lib/session.tsx';
+
+type Module = Record<string, unknown>;
+const page = (load: () => Promise<Module>, name: string) => async () => ({
+  Component: (await load())[name] as ComponentType,
+});
+
+const sales = () => import('./pages/sales.tsx');
+const visitors = () => import('./pages/visitors.tsx');
+const catalog = () => import('./pages/catalog.tsx');
+const inventory = () => import('./pages/inventory.tsx');
+const purchasing = () => import('./pages/purchasing.tsx');
+const parties = () => import('./pages/parties.tsx');
+const treasury = () => import('./pages/treasury.tsx');
+const accounting = () => import('./pages/accounting.tsx');
+const reports = () => import('./pages/reports.tsx');
+const admin = () => import('./pages/admin.tsx');
+const print = () => import('./print/print-pages.tsx');
+
+function Home() {
+  const { can } = useSession();
+  return <Navigate to={homeFor(can)} replace />;
+}
+
+const router = createBrowserRouter([
+  { path: '/pos', lazy: page(() => import('./pos/pos-page.tsx'), 'PosPage') },
+  { path: '/visitor', lazy: page(() => import('./visitor/visitor-app.tsx'), 'VisitorApp') },
+  { path: '/print/sale/:id', lazy: page(print, 'SalePrint') },
+  { path: '/print/purchase/:id', lazy: page(print, 'PurchasePrint') },
+  { path: '/print/labels', lazy: page(print, 'LabelsPrint') },
+  { path: '/print/voucher/:id', lazy: page(print, 'VoucherPrint') },
+  {
+    path: '/',
+    Component: AppShell,
+    children: [
+      { index: true, Component: Home },
+      { path: 'dashboard', lazy: page(() => import('./pages/dashboard.tsx'), 'DashboardPage') },
+      { path: 'sales', lazy: page(sales, 'SalesPage') },
+      { path: 'sales/invoice', lazy: page(sales, 'InvoicePage') },
+      { path: 'sales/:id', lazy: page(sales, 'SalePage') },
+      { path: 'shifts', lazy: page(sales, 'ShiftsPage') },
+      { path: 'orders', lazy: page(visitors, 'OrdersPage') },
+      { path: 'commissions', lazy: page(visitors, 'CommissionsPage') },
+      { path: 'products', lazy: page(catalog, 'ProductsPage') },
+      { path: 'products/:id', lazy: page(catalog, 'ProductPage') },
+      { path: 'categories', lazy: page(catalog, 'CategoriesPage') },
+      { path: 'catalog-setup', lazy: page(catalog, 'CatalogSetupPage') },
+      { path: 'bulk-price', lazy: page(catalog, 'BulkPricePage') },
+      { path: 'labels', lazy: page(catalog, 'LabelsPage') },
+      { path: 'stock', lazy: page(inventory, 'StockPage') },
+      { path: 'kardex', lazy: page(inventory, 'KardexPage') },
+      { path: 'stock-docs', lazy: page(inventory, 'StockDocsPage') },
+      { path: 'stock-docs/:id', lazy: page(inventory, 'StockDocPage') },
+      { path: 'stocktakes', lazy: page(inventory, 'StocktakesPage') },
+      { path: 'warehouses', lazy: page(inventory, 'WarehousesPage') },
+      { path: 'purchases', lazy: page(purchasing, 'PurchasesPage') },
+      { path: 'purchases/:id', lazy: page(purchasing, 'PurchasePage') },
+      { path: 'parties', lazy: page(parties, 'PartiesPage') },
+      { path: 'parties/:id', lazy: page(parties, 'PartyPage') },
+      { path: 'funds', lazy: page(treasury, 'FundsPage') },
+      { path: 'treasury', lazy: page(treasury, 'TreasuryPage') },
+      { path: 'treasury/:id', lazy: page(treasury, 'TreasuryDocPage') },
+      { path: 'cheques', lazy: page(treasury, 'ChequesPage') },
+      { path: 'vouchers', lazy: page(accounting, 'VouchersPage') },
+      { path: 'vouchers/:id', lazy: page(accounting, 'VoucherPage') },
+      { path: 'accounts', lazy: page(accounting, 'AccountsPage') },
+      { path: 'trial-balance', lazy: page(accounting, 'TrialBalancePage') },
+      { path: 'ledger', lazy: page(accounting, 'LedgerPage') },
+      { path: 'statements', lazy: page(accounting, 'StatementsPage') },
+      { path: 'fiscal-years', lazy: page(accounting, 'FiscalYearsPage') },
+      { path: 'reports/sales', lazy: page(reports, 'SalesReportsPage') },
+      { path: 'reports/vat', lazy: page(reports, 'VatReportPage') },
+      { path: 'reports/valuation', lazy: page(reports, 'ValuationPage') },
+      { path: 'settings', lazy: page(admin, 'SettingsPage') },
+      { path: 'registers', lazy: page(admin, 'RegistersPage') },
+      { path: 'users', lazy: page(admin, 'UsersPage') },
+      { path: 'audit', lazy: page(admin, 'AuditPage') },
+      { path: '*', lazy: page(admin, 'NotFoundPage') },
+    ],
+  },
+]);
+
+export function App() {
+  return <RouterProvider router={router} />;
+}

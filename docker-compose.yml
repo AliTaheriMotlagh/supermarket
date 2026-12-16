@@ -1,0 +1,36 @@
+# One store server with the embedded database:     docker compose up -d
+# With a PostgreSQL server (hypermarkets):         DATABASE_URL=postgres://sm:sm@postgres:5432/supermarket docker compose --profile postgres up -d
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      DATABASE_URL: ${DATABASE_URL:-}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+    volumes:
+      - store-data:/data
+    stop_grace_period: 15s
+
+  postgres:
+    profiles: [postgres]
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sm
+      POSTGRES_PASSWORD: sm
+      POSTGRES_DB: supermarket
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sm -d supermarket"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  store-data:
+  pg-data:

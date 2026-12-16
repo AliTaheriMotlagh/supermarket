@@ -1,0 +1,92 @@
+/**
+ * Store server: opens the database (embedded in DATA_DIR, or PostgreSQL at DATABASE_URL), migrates,
+ * runs the idempotent first-run setup, optionally loads demo data, then serves the API and the web
+ * app to every register and back-office PC on the store network. Stops cleanly on Ctrl+C / SIGTERM.
+ */
+import { networkInterfaces } from 'node:os';
+import { serve } from '@hono/node-server';
+import { seedDemo } from '#system/demo.ts';
+import { createSystem } from '#system/index.ts';
+import { createApp } from './app.ts';
+import { ConfigError, loadConfig } from './config.ts';
+import { startMaintenance } from './maintenance.ts';
+import { DatabaseInUseError, openStoreDatabase } from './runtime.ts';
+
+const log = (message: string, error?: unknown) => {
+  const line = `${new Date().toISOString()} ${message}`;
+  if (error) console.error(line, error);
+  else console.log(line);
+};
+
+async function main() {
+  const config = loadConfig();
+  const database = await openStoreDatabase(config, { migrate: true });
+  log(`database: ${database.kind === 'pglite' ? `embedded (${config.dataDir})` : 'PostgreSQL'}`);
+
+  const system = createSystem(database.db);
+  const { adminCreated } = await system.bootstrap({ adminPassword: config.adminPassword });
+  if (adminCreated)
+    log('created user "admin" with the password in ADMIN_PASSWORD: change it after the first login');
+  if (config.seedDemo) {
+    const [first] = await system.auth.listUsers();
+    const admin = await system.auth.actorOf(first!.id);
+    if (await seedDemo(system, admin!)) log('demo data loaded (staff users have the password "demo1234")');
+  }
+
+  const app = createApp(system, {
+    webRoot: config.webRoot,
+    secureCookies: config.secureCookies,
+    database,
+    log,
+  });
+  const maintenance = startMaintenance({
+    database,
+    purgeExpiredSessions: system.auth.purgeExpiredSessions,
+    backupDir: config.backupDir,
+    backupKeep: config.backupKeep,
+    log,
+  });
+  void maintenance.runNow();
+
+  const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () => {
+    log(`ready on http://localhost:${config.port}`);
+    for (const ip of lanAddresses()) log(`  registers and PCs on the network: http://${ip}:${config.port}`);
+    if (!config.webRoot) log('web app not built: run "npm run build", or "npm run dev" for development');
+  });
+  server.on('error', async (e: NodeJS.ErrnoException) => {
+    log(
+      e.code === 'EADDRINUSE' ? `port ${config.port} is already in use (set PORT in .env)` : 'server error',
+      e,
+    );
+    await database.close();
+    process.exit(1);
+  });
+
+  let stopping = false;
+  const stop = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    log(`${signal}: shutting down`);
+    maintenance.stop();
+    const force = setTimeout(() => process.exit(1), 10_000);
+    await new Promise<void>((done) => server.close(() => done()));
+    await database.close();
+    clearTimeout(force);
+    process.exit(0);
+  };
+  process.once('SIGINT', () => void stop('SIGINT'));
+  process.once('SIGTERM', () => void stop('SIGTERM'));
+}
+
+function lanAddresses(): string[] {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal)
+    .map((a) => a!.address);
+}
+
+main().catch((e) => {
+  if (e instanceof ConfigError || e instanceof DatabaseInUseError) console.error(e.message);
+  else console.error('failed to start', e);
+  process.exit(1);
+});

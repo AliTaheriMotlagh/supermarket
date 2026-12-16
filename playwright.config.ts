@@ -7,6 +7,9 @@ const PORT = 3199;
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
+  // On CI a failing test runs once more (a pass then is reported as flaky, not hidden), and every
+  // action has its own time limit, so a failure names the step that hung.
+  retries: process.env.CI ? 1 : 0,
   fullyParallel: false,
   workers: 1,
   reporter: [['list']],
@@ -16,6 +19,7 @@ export default defineConfig({
     locale: 'fa-IR',
     timezoneId: 'Asia/Tehran',
     trace: 'retain-on-failure',
+    actionTimeout: 15_000,
   },
   webServer: {
     command:

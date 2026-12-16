@@ -56,6 +56,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
         env: { PW_CHANNEL: chromium }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: e2e-results, path: test-results, if-no-files-found: ignore }
 
   build:
     needs: [version, check]

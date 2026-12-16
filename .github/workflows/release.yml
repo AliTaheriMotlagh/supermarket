@@ -62,7 +62,7 @@ jobs:
   build:
     needs: [version, check]
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - {

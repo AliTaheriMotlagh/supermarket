@@ -90,7 +90,11 @@ if (!expected || expected !== actual) {
   throw new Error(`checksum mismatch for ${archive}`);
 }
 const unpack = join(cache, archive.replace(/\.(tar\.gz|zip)$/, ''));
-if (!existsSync(unpack)) run('tar', ['-xf', archivePath, '-C', cache]);
+// Windows' own tar (bsdtar) opens .zip files and reads D:\… as a path; a GNU tar first on PATH (Git
+// Bash, as in a bash step on GitHub's Windows runners) takes "D:" for a remote host.
+const tar =
+  process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+if (!existsSync(unpack)) run(tar, ['-xf', archivePath, '-C', cache]);
 const binaries = join(desktop, 'src-tauri', 'binaries');
 mkdirSync(binaries, { recursive: true });
 const sidecar = join(binaries, `node-${target}${target.includes('windows') ? '.exe' : ''}`);

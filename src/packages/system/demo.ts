@@ -109,6 +109,7 @@ export async function seedDemo(s: System, admin: Actor): Promise<boolean> {
   const settings = await s.settings.get();
   await s.settings.update(admin, {
     ...settings,
+    demo: true,
     store: {
       ...settings.store,
       name: 'سوپرمارکت نمونه',

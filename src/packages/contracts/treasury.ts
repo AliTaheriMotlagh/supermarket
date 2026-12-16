@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isValidCardNumber, isValidIban } from '#iran/validators.ts';
+import { toEnDigits } from '#iran/text.ts';
+import { isValidCardNumber, isValidIban, isValidSayadId } from '#iran/validators.ts';
 import {
   DateRangeQuery,
   id,
@@ -39,8 +40,8 @@ export const ChequeFields = z.object({
   /** شناسه صیادی (16 digits) */
   sayadId: z
     .string()
-    .trim()
-    .regex(/^\d{16}$/, 'شناسه صیادی ۱۶ رقم است')
+    .refine((v) => !v.trim() || isValidSayadId(v), 'شناسه صیادی ۱۶ رقم است')
+    .transform((v) => toEnDigits(v).replace(/[\s-]/g, '') || null)
     .optional()
     .nullable(),
   serialNo: requiredText('سریال چک'),

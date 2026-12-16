@@ -74,7 +74,7 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
       isSupplier: p.isSupplier,
       isVisitor: p.isVisitor,
       nationalId,
-      economicCode: p.economicCode ? toEnDigits(p.economicCode) : null,
+      economicCode: p.economicCode ? toEnDigits(p.economicCode).replace(/[\s-]/g, '') : null,
       mobile,
       phone: p.phone ? toEnDigits(p.phone) : null,
       address: p.address ? normalizeFa(p.address) : null,

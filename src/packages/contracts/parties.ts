@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { toEnDigits } from '#iran/text.ts';
 import { isValidLegalId, isValidNationalCode, isValidPostalCode, normalizeMobile } from '#iran/validators.ts';
 import {
   DateRangeQuery,
@@ -52,6 +53,8 @@ export const PartyInput = z
     }
     if (p.mobile && !normalizeMobile(p.mobile))
       ctx.addIssue({ code: 'custom', path: ['mobile'], message: 'شماره موبایل نامعتبر است' });
+    if (p.economicCode && !/^\d{10,14}$/.test(toEnDigits(p.economicCode).replace(/[\s-]/g, '')))
+      ctx.addIssue({ code: 'custom', path: ['economicCode'], message: 'کد اقتصادی ۱۰ تا ۱۴ رقم است' });
     if (p.postalCode && !isValidPostalCode(p.postalCode))
       ctx.addIssue({ code: 'custom', path: ['postalCode'], message: 'کد پستی ۱۰ رقمی است' });
   });

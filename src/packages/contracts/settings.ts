@@ -81,6 +81,8 @@ export const SettingsSchema = z.object({
         .default(null),
     })
     .prefault({}),
+  /** A demo store: the login page offers one-tap sign-in as each demo user, and every screen says so. */
+  demo: z.boolean().default(false),
   /** Overrides of the default account code per posting role, e.g. { "sales": "60101" }. */
   accounts: z.record(z.string(), z.string()).default({}),
 });

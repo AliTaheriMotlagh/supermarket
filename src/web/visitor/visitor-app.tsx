@@ -28,6 +28,7 @@ import {
   type Tone,
   useFeedback,
 } from '#ui/index.ts';
+import { DemoBanner } from '../layout/app-shell.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
@@ -71,6 +72,7 @@ export function VisitorApp() {
   useEffect(() => localStorage.setItem(DRAFT, JSON.stringify(draft)), [draft]);
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col bg-page">
+      <DemoBanner />
       <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-line bg-surface px-4">
         <div>
           <div className="text-sm font-bold">{me.fullName}</div>

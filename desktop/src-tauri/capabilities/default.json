@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "store",
-  "description": "The setup page and the store server's pages may call the app's commands (print, change mode).",
-  "windows": ["main", "print-*"],
+  "description": "The setup page and the store server's pages may call the app's commands (print, change mode, open the demo store).",
+  "windows": ["main", "demo", "print-*"],
   "remote": { "urls": ["http://*:*/*", "http://*/*"] },
   "permissions": ["core:default"]
 }

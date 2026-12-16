@@ -56,6 +56,10 @@
       .found button b { display: block; }
       .found button span { font-size: 12px; color: var(--ink-2); direction: ltr; display: inline-block; }
       .status { font-size: 13px; color: var(--ink-2); margin: 0; }
+      .demo { display: flex; align-items: center; gap: 16px; background: var(--surface); border: 1px dashed var(--primary); border-radius: 16px; padding: 14px 18px; margin-bottom: 16px; font-size: 14px; line-height: 1.8; color: var(--ink-2); }
+      .demo b { color: var(--ink); display: block; }
+      .demo button { flex-shrink: 0; }
+      @media (max-width: 640px) { .demo { flex-direction: column; align-items: stretch; } }
     </style>
   </head>
   <body>
@@ -66,12 +70,18 @@
         <div id="error-text"></div>
         <button type="button" id="retry">تلاش دوباره</button>
       </div>
+      <div class="demo">
+        <div>
+          <b>اول می‌خواهید ببینید؟</b>
+          فروشگاه نمونه با کالا، فروش، چک و سند آماده، در پنجره‌ای جدا باز می‌شود و به داده‌های فروشگاه شما دست نمی‌زند.
+        </div>
+        <button type="button" class="secondary" id="demo-store">دیدن فروشگاه نمونه</button>
+      </div>
       <div class="cards">
         <section>
           <h2>سرور فروشگاه</h2>
           <p>داده‌های فروشگاه روی همین رایانه نگه‌داری می‌شود و صندوق‌ها و رایانه‌های دیگر به آن وصل می‌شوند. فقط یک رایانه در فروشگاه سرور است و باید هنگام کار روشن بماند.</p>
           <label>پورت شبکه <input type="number" id="port" value="3000" min="1024" max="65535" /></label>
-          <label class="check"><input type="checkbox" id="demo" /> بارگذاری داده نمونه برای آشنایی</label>
           <button type="button" id="server">این رایانه سرور است</button>
           <button type="button" class="secondary" id="restore">بازگردانی از فایل پشتیبان</button>
         </section>
@@ -114,7 +124,7 @@
 
       $('server').addEventListener('click', () => {
         busy(true);
-        invoke('choose_mode', { mode: 'server', port: Number($('port').value) || 3000, seedDemo: $('demo').checked }).catch((e) => fail(String(e)));
+        invoke('choose_mode', { mode: 'server', port: Number($('port').value) || 3000, seedDemo: false }).catch((e) => fail(String(e)));
       });
       $('client').addEventListener('click', () => {
         busy(true);
@@ -157,6 +167,13 @@
           return null;
         });
         if (done === false) busy(false);
+      });
+      $('demo-store').addEventListener('click', async () => {
+        busy(true);
+        $('busy').textContent = 'فروشگاه نمونه آماده می‌شود (بار اول حدود نیم دقیقه)…';
+        await invoke('open_demo_store').catch((e) => fail(String(e)));
+        busy(false);
+        $('busy').textContent = 'در حال آماده‌سازی…';
       });
       $('retry').addEventListener('click', () => {
         busy(true);

@@ -2,6 +2,7 @@
 
 import {
   CircleHelp,
+  GraduationCap,
   KeyRound,
   LogOut,
   Menu,
@@ -87,6 +88,7 @@ export function AppShell() {
         />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
+        <DemoBanner />
         <TopBar onMenu={() => setOpen(true)} />
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 lg:p-6">
           <Suspense fallback={<div className="py-20 text-center text-ink-3">در حال بارگذاری…</div>}>
@@ -95,6 +97,60 @@ export function AppShell() {
         </main>
       </div>
     </div>
+  );
+}
+
+/** In a demo store, every screen says its data is not real. */
+export function DemoBanner({ floating = false }: { floating?: boolean }) {
+  const settings = useSettings();
+  if (!settings?.demo) return null;
+  return (
+    <div
+      role="note"
+      className={cx(
+        'no-print bg-warn-soft px-3 py-1 text-center text-xs text-warn-ink',
+        floating && 'fixed inset-x-0 top-0 z-50',
+      )}
+    >
+      نسخه نمایشی: داده‌ها نمونه‌اند. هر کاری را بی‌نگرانی امتحان کنید.
+    </div>
+  );
+}
+
+/**
+ * Desktop app: opens the demo store in its own window (its own data; the real store is untouched).
+ * Inside the demo store it starts the demo over from fresh sample data.
+ */
+function DemoStoreButton() {
+  const settings = useSettings();
+  const { confirm, toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const inDemo = settings?.demo ?? false;
+  const open = async () => {
+    if (
+      inDemo &&
+      !(await confirm({
+        title: 'شروع دوباره فروشگاه نمونه',
+        message: 'هر چه در فروشگاه نمونه ثبت کرده‌اید پاک می‌شود و داده‌های نمونه از نو ساخته می‌شود.',
+        confirmLabel: 'شروع دوباره',
+      }))
+    )
+      return;
+    setBusy(true);
+    if (!inDemo) toast('فروشگاه نمونه در پنجره‌ای جدا باز می‌شود (بار اول حدود نیم دقیقه)', 'info');
+    await desktop('open_demo_store', { reset: inDemo }).catch((e) => toast(String(e), 'error'));
+    setBusy(false);
+  };
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      loading={busy}
+      icon={<GraduationCap className="size-4.5" />}
+      onClick={open}
+    >
+      <span className="hidden md:inline">{inDemo ? 'شروع دوباره نمونه' : 'فروشگاه نمونه'}</span>
+    </Button>
   );
 }
 
@@ -155,6 +211,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             <MonitorCog className="size-4.5" />
           </IconButton>
         )}
+        {isDesktop() && <DemoStoreButton />}
         {/* The user guide, served by the store server itself: works without the internet. */}
         <a
           href="/help/"

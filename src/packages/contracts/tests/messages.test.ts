@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { ProductInput } from '#contracts/catalog.ts';
 import { id, isoDate, ListQuery, requiredText } from '#contracts/common.ts';
+import { ChequeFields } from '#contracts/treasury.ts';
 
 const messages = (schema: z.ZodType, input: unknown) =>
   Object.fromEntries((schema.safeParse(input).error?.issues ?? []).map((i) => [i.path.join('.'), i.message]));
@@ -52,4 +53,11 @@ test('required text has a length limit, said in Persian digits', () => {
   expect(messages(z.object({ t: requiredText('عنوان', 5) }), { t: 'abcdef' })).toEqual({
     t: 'عنوان حداکثر ۵ نویسه است',
   });
+});
+
+test('a Sayad cheque id typed with Persian digits and dashes is accepted and stored in Latin digits', () => {
+  const base = { serialNo: '123', bankName: 'ملت', dueDate: '2026-12-30', amount: 10 };
+  expect(ChequeFields.parse({ ...base, sayadId: '۱۲۳۴-۵۶۷۸-۹۰۱۲-۳۴۵۶' }).sayadId).toBe('1234567890123456');
+  expect(ChequeFields.parse({ ...base, sayadId: '' }).sayadId).toBeNull();
+  expect(messages(ChequeFields, { ...base, sayadId: '۱۲۳' })).toEqual({ sayadId: 'شناسه صیادی ۱۶ رقم است' });
 });

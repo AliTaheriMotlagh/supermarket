@@ -52,7 +52,7 @@ export function SettingsPage() {
 function SettingsForm({ initial }: { initial: Settings }) {
   const form = useForm<Settings>(initial);
   const v = form.values;
-  const set = <K extends keyof Settings>(section: K, patch: Partial<Settings[K]>) =>
+  const set = <K extends Exclude<keyof Settings, 'demo'>>(section: K, patch: Partial<Settings[K]>) =>
     form.set(section, { ...v[section], ...patch } as Settings[K]);
   const save = useAction(() => api.put<Settings>('/settings', v), {
     success: 'تنظیمات ذخیره شد',
@@ -261,6 +261,12 @@ function SettingsForm({ initial }: { initial: Settings }) {
                 </Select>
               )}
             </Field>
+            <Checkbox
+              label="فروشگاه نمونه (آموزش)"
+              hint="صفحه ورود، ورود یک‌لمسی کاربران نمونه را نشان می‌دهد و همه صفحه‌ها برچسب «نسخه نمایشی» دارند"
+              checked={v.demo}
+              onChange={(c) => form.set('demo', c)}
+            />
             <Checkbox
               label="چاپ خودکار رسید پس از هر فروش"
               checked={v.pos.printReceipt}

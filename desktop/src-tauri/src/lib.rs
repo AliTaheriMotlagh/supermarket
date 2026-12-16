@@ -14,6 +14,10 @@
 //! server by itself (and again when the server's address changes); the app starts with the computer;
 //! the server computer does not sleep while it serves; the server can restore a backup and copy its
 //! daily backups to a second folder (another drive or a flash disk).
+//!
+//! Any computer can also open the **demo store**: a second server on this computer only, with its own
+//! data folder full of sample data, in its own window. It never touches the real store's data and can
+//! be reset to its first state at any time.
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -32,6 +36,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
 const DEFAULT_PORT: u16 = 3000;
+/// The demo store listens on this computer only, on its own port.
+const DEMO_PORT: u16 = 3099;
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +59,8 @@ struct DesktopConfig {
 #[derive(Default)]
 struct AppState {
     server: Mutex<Option<Child>>,
+    /// The demo store's server, while it runs.
+    demo: Mutex<Option<Child>>,
     /// The only origin besides the setup page the window may show, e.g. http://127.0.0.1:3000
     origin: Mutex<Option<String>>,
     /// Print windows that print without a dialog (receipts), by window label.
@@ -185,6 +193,11 @@ fn node_path() -> PathBuf {
 /// Stops the server cleanly: closing its stdin makes it shut the database down; killed after 10 s.
 fn stop_server(app: &AppHandle) {
     let child = app.state::<AppState>().server.lock().unwrap().take();
+    stop_child(child);
+}
+
+/// Closes a server's stdin (it then shuts its database down cleanly), and kills it after 10 seconds.
+fn stop_child(child: Option<Child>) {
     if let Some(mut child) = child {
         drop(child.stdin.take());
         let until = Instant::now() + Duration::from_secs(10);
@@ -296,6 +309,124 @@ fn start_server(app: &AppHandle, config: &DesktopConfig) {
     stop_server(app);
     let message = format!("سرور فروشگاه اجرا نشد.\n\n{}\n\n(گزارش کامل: {})", log_tail(&log_path, 12), log_path.display());
     show_setup(app, Some(&message));
+}
+
+// ———————————————————————————————— The demo store
+
+fn demo_data_dir(app: &AppHandle) -> PathBuf {
+    app.path().app_data_dir().expect("data dir").join("demo")
+}
+
+/// Our demo server answers on the demo port (another program on that port does not count).
+fn demo_running(addr: &SocketAddr) -> bool {
+    let Ok(mut stream) = TcpStream::connect_timeout(addr, Duration::from_secs(2)) else { return false };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    if stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut response = String::new();
+    let _ = stream.read_to_string(&mut response);
+    is_demo_health(&response)
+}
+
+fn is_demo_health(response: &str) -> bool {
+    let ok = response.lines().next().is_some_and(|status| status.split(' ').nth(1) == Some("200"));
+    ok && response.contains("\"app\":\"supermarket\"") && response.contains("\"demo\":true")
+}
+
+fn stop_demo(app: &AppHandle) {
+    let child = app.state::<AppState>().demo.lock().unwrap().take();
+    stop_child(child);
+}
+
+/// Starts the demo store if it is not running (first start loads the sample data: about half a minute).
+fn start_demo(app: &AppHandle) -> Result<(), String> {
+    let addr: SocketAddr = ([127, 0, 0, 1], DEMO_PORT).into();
+    if demo_running(&addr) {
+        return Ok(());
+    }
+    stop_demo(app);
+    if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok() {
+        return Err(format!("درگاه {DEMO_PORT} را برنامه دیگری گرفته است؛ فروشگاه نمونه باز نشد"));
+    }
+    let dir = demo_data_dir(app);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log = OpenOptions::new().create(true).append(true).open(dir.join("server.log")).map_err(|e| e.to_string())?;
+    let mut cmd = server_command(app, &DesktopConfig::default(), "main.ts");
+    cmd.env("DATA_DIR", dir.join("db"))
+        .env("BACKUP_DIR", dir.join("backups"))
+        .env_remove("BACKUP_COPY_DIR")
+        .env("PORT", DEMO_PORT.to_string())
+        .env("HOST", "127.0.0.1")
+        .env("SEED_DEMO", "true")
+        .env("ADMIN_PASSWORD", "admin1234")
+        .env("STOP_ON_STDIN_CLOSE", "1")
+        .stdin(Stdio::piped())
+        .stdout(log.try_clone().map(Stdio::from).unwrap_or(Stdio::null()))
+        .stderr(Stdio::from(log));
+    let child = cmd.spawn().map_err(|e| format!("اجرای فروشگاه نمونه ممکن نشد: {e}"))?;
+    *app.state::<AppState>().demo.lock().unwrap() = Some(child);
+    let until = Instant::now() + Duration::from_secs(180);
+    while Instant::now() < until {
+        if demo_running(&addr) {
+            return Ok(());
+        }
+        let exited = app
+            .state::<AppState>()
+            .demo
+            .lock()
+            .unwrap()
+            .as_mut()
+            .map(|c| matches!(c.try_wait(), Ok(Some(_))))
+            .unwrap_or(true);
+        if exited {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    stop_demo(app);
+    Err(format!("فروشگاه نمونه اجرا نشد.\n\n{}", log_tail(&dir.join("server.log"), 12)))
+}
+
+fn show_demo_window(app: &AppHandle) -> Result<(), String> {
+    let url = Url::parse(&format!("http://127.0.0.1:{DEMO_PORT}/")).unwrap();
+    if let Some(w) = app.get_webview_window("demo") {
+        let _ = w.navigate(url);
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let origin = origin_of(&url);
+    WebviewWindowBuilder::new(app, "demo", WebviewUrl::External(url))
+        .title("فروشگاه نمونه (نسخه نمایشی)")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(360.0, 600.0)
+        .on_navigation(move |u| origin_of(u) == origin)
+        .on_download(downloads_handler(app.clone()))
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Opens the demo store in its own window; `reset` first throws its data away for a fresh sample store.
+#[tauri::command]
+async fn open_demo_store(app: AppHandle, reset: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if reset.unwrap_or(false) {
+            if let Some(w) = app.get_webview_window("demo") {
+                let _ = w.close();
+            }
+            stop_demo(&app);
+            let dir = demo_data_dir(&app);
+            if dir.exists() {
+                fs::remove_dir_all(&dir).map_err(|e| format!("پاک کردن فروشگاه نمونه ممکن نشد: {e}"))?;
+            }
+        }
+        start_demo(&app)?;
+        show_demo_window(&app)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ———————————————————————————————— Client mode
@@ -722,7 +853,8 @@ pub fn run() {
             restore_backup,
             choose_backup_copy_dir,
             print_url,
-            print_ready
+            print_ready,
+            open_demo_store
         ])
         .setup(|app| {
             build_main_window(app.handle())?;
@@ -743,6 +875,7 @@ pub fn run() {
         .expect("failed to build the app")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                stop_demo(app);
                 stop_server(app);
             }
         });
@@ -781,6 +914,15 @@ mod discovery_tests {
         assert_eq!(parse_health(ok).as_deref(), Some("فروشگاه من"));
         let old = "HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"db\":\"pglite\"}";
         assert_eq!(parse_health(old).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn only_our_demo_store_counts_as_the_demo() {
+        let demo = "HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"app\":\"supermarket\",\"store\":\"x\",\"demo\":true,\"db\":\"pglite\"}";
+        assert!(is_demo_health(demo));
+        assert!(!is_demo_health(&demo.replace("\"demo\":true", "\"demo\":false")));
+        assert!(!is_demo_health("HTTP/1.1 404 Not Found\r\n\r\n{\"app\":\"supermarket\",\"demo\":true}"));
+        assert!(!is_demo_health("HTTP/1.1 200 OK\r\n\r\n<html>\"demo\":true</html>"));
     }
 
     #[test]

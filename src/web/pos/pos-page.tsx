@@ -62,6 +62,7 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { PartyPicker } from '../components/pickers.tsx';
+import { DemoBanner } from '../layout/app-shell.tsx';
 import { api, RequestError } from '../lib/api.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
@@ -115,7 +116,12 @@ export function PosPage() {
 }
 
 function FullScreen({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-dvh items-center justify-center bg-page p-4">{children}</div>;
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-page p-4">
+      <DemoBanner floating />
+      {children}
+    </div>
+  );
 }
 
 // ———————————————————————————————— Opening a shift
@@ -459,6 +465,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
 
   return (
     <div className="flex h-dvh flex-col bg-page">
+      <DemoBanner />
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
         {leaveForAdmin && (
           <Link to="/" className="flex items-center gap-1 text-sm text-ink-2 hover:text-primary">

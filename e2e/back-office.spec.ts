@@ -113,3 +113,13 @@ test('a barcode scanned into an invoice adds its own product, even when Enter co
   await expect(page.locator('tbody tr')).toHaveCount(2); // the line and the «add» row
   expect(errors).toEqual([]);
 });
+
+test('the demo store offers one-tap sign-in as each role and says it is a demo', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'سوپرمارکت نمونه' })).toBeVisible();
+  await page.getByRole('button', { name: /صندوقدار/ }).click();
+  await expect(page).toHaveURL(/\/pos/);
+  await expect(page.getByRole('note')).toContainText('نسخه نمایشی');
+  expect(errors).toEqual([]);
+});

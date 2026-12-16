@@ -70,6 +70,7 @@ describe('sessions', () => {
       ok: true,
       app: 'supermarket',
       store: expect.any(String),
+      demo: false,
       db: 'pglite',
     });
     const res = await call('GET', '/api/auth/me');

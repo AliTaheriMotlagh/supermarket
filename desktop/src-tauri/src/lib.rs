@@ -7,8 +7,9 @@
 //!
 //! The window only ever shows the setup page or the store server's own pages. Receipts and shift
 //! reports print without a dialog on Windows (WebView2 `PrintAsync` to the default printer); other
-//! documents, and everything on macOS, open the print dialog. New versions are offered at start-up
-//! and installed after the user agrees (signed updates from the store's download site).
+//! documents, and everything on macOS, open the print dialog. New versions are installed only when
+//! someone asks for one («بررسی به‌روزرسانی»): signed updates from the store's download site, with a
+//! progress bar, the store working on until the download is complete.
 //!
 //! Everything works without the internet, on the store's network alone. A register finds the store
 //! server by itself (and again when the server's address changes); the app starts with the computer;
@@ -793,43 +794,126 @@ fn silent_print(window: WebviewWindow) -> Result<(), String> {
 
 // ———————————————————————————————— Updates
 
-/// Offers a newer version once it is published. The store server is stopped cleanly before the
-/// installer replaces the app's files; data lives outside the app and is untouched.
-async fn offer_update(app: AppHandle) {
-    let Ok(updater) = app.updater() else { return };
-    let Ok(Some(update)) = updater.check().await else { return };
-    let server = load_config(&app).mode.as_deref() == Some("server");
-    let message = format!(
-        "نسخه {} برنامه آماده است (نسخه فعلی: {}).{}\n\nاکنون نصب شود؟",
-        update.version,
-        update.current_version,
-        if server { "\n\nاین رایانه سرور فروشگاه است: صندوق‌ها تا راه‌اندازی دوباره (حدود یک دقیقه) به سرور دسترسی ندارند." } else { "" }
-    );
-    let yes = app
-        .dialog()
-        .message(message)
-        .title("به‌روزرسانی سوپرمارکت")
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom("نصب و راه‌اندازی دوباره".into(), "بعداً".into()))
-        .blocking_show();
-    if !yes {
-        return;
-    }
-    stop_server(&app);
-    match update.download_and_install(|_, _| {}, || {}).await {
-        Ok(()) => app.restart(),
-        Err(e) => {
-            app.dialog()
-                .message(format!("به‌روزرسانی انجام نشد: {e}"))
-                .kind(MessageDialogKind::Error)
-                .blocking_show();
-            start(&app);
-        }
-    }
+/// Where an update started from the app stands, for the progress bar of the page that started it.
+#[derive(Default)]
+struct UpdateProgress {
+    /// "idle", "downloading", "installing" or "failed".
+    phase: Mutex<String>,
+    downloaded: AtomicU64,
+    /// 0 while the size is unknown.
+    total: AtomicU64,
+    error: Mutex<Option<String>>,
 }
 
-async fn tokio_sleep(d: Duration) {
-    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    current_version: String,
+    /// The newer version, or none when this is the latest.
+    version: Option<String>,
+    notes: Option<String>,
+    /// This computer is the store server: registers lose the server while it updates.
+    server: bool,
+}
+
+fn update_failed(e: impl std::fmt::Display) -> String {
+    format!(
+        "ارتباط با سایت به‌روزرسانی برقرار نشد. اینترنت این رایانه را بررسی کنید و دوباره تلاش کنید؛ یا نسخه تازه را از سایت برنامه دریافت و نصب کنید.\n\n({e})"
+    )
+}
+
+/// Asks the download site whether a newer version exists. Nothing is downloaded or installed here,
+/// and nothing runs by itself: updates happen only when someone asks for one.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
+    let updater = app.updater_builder().timeout(Duration::from_secs(30)).build().map_err(update_failed)?;
+    let update = updater.check().await.map_err(update_failed)?;
+    Ok(UpdateInfo {
+        current_version: app.package_info().version.to_string(),
+        version: update.as_ref().map(|u| u.version.clone()),
+        notes: update.and_then(|u| u.body),
+        server: load_config(&app).mode.as_deref() == Some("server"),
+    })
+}
+
+/// Downloads the newer version while the store keeps working (with progress for `update_progress`),
+/// then stops the store server and the demo store cleanly, installs, and restarts the app. Data lives
+/// outside the app and is untouched. On failure everything keeps running as it was.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Result<(), String> {
+    let progress = app.state::<UpdateProgress>();
+    {
+        let mut phase = progress.phase.lock().unwrap();
+        if *phase == "downloading" || *phase == "installing" {
+            return Err("به‌روزرسانی در حال انجام است".into());
+        }
+        *phase = "downloading".into();
+    }
+    progress.downloaded.store(0, Ordering::Relaxed);
+    progress.total.store(0, Ordering::Relaxed);
+    *progress.error.lock().unwrap() = None;
+    let result = download_and_restart(&app).await;
+    if let Err(e) = &result {
+        *progress.phase.lock().unwrap() = "failed".into();
+        *progress.error.lock().unwrap() = Some(e.clone());
+    }
+    result
+}
+
+async fn download_and_restart(app: &AppHandle) -> Result<(), String> {
+    // No overall timeout: the installer is tens of megabytes and the line may be slow.
+    let updater = app.updater().map_err(update_failed)?;
+    let update = updater.check().await.map_err(update_failed)?.ok_or("این نسخه، تازه‌ترین نسخه است")?;
+    let progress = app.state::<UpdateProgress>();
+    let bytes = update
+        .download(
+            |chunk, total| {
+                progress.downloaded.fetch_add(chunk as u64, Ordering::Relaxed);
+                if let Some(t) = total {
+                    progress.total.store(t, Ordering::Relaxed);
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(update_failed)?;
+    *progress.phase.lock().unwrap() = "installing".into();
+    // Nothing may hold the app's files while they are replaced (on Windows the installer takes over
+    // from here and this process exits).
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        stop_demo(&handle);
+        stop_server(&handle);
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Err(e) = update.install(bytes) {
+        let handle = app.clone();
+        std::thread::spawn(move || start(&handle));
+        return Err(format!("نصب نسخه تازه انجام نشد؛ برنامه با نسخه فعلی ادامه می‌دهد.\n\n({e})"));
+    }
+    app.restart();
+}
+
+#[derive(Serialize)]
+struct UpdateProgressView {
+    phase: String,
+    downloaded: u64,
+    total: u64,
+    error: Option<String>,
+}
+
+#[tauri::command]
+fn update_progress(app: AppHandle) -> UpdateProgressView {
+    let p = app.state::<UpdateProgress>();
+    let phase = p.phase.lock().unwrap().clone();
+    let view = UpdateProgressView {
+        phase: if phase.is_empty() { "idle".into() } else { phase },
+        downloaded: p.downloaded.load(Ordering::Relaxed),
+        total: p.total.load(Ordering::Relaxed),
+        error: p.error.lock().unwrap().clone(),
+    };
+    view
 }
 
 pub fn run() {
@@ -844,6 +928,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .manage(AppState::default())
+        .manage(UpdateProgress::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
             choose_mode,
@@ -854,21 +939,15 @@ pub fn run() {
             choose_backup_copy_dir,
             print_url,
             print_ready,
-            open_demo_store
+            open_demo_store,
+            update_check,
+            update_install,
+            update_progress
         ])
         .setup(|app| {
             build_main_window(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || start(&handle));
-            // Look for a new version a little after start-up, then every six hours.
-            let updates = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                tokio_sleep(Duration::from_secs(20)).await;
-                loop {
-                    offer_update(updates.clone()).await;
-                    tokio_sleep(Duration::from_secs(6 * 3600)).await;
-                }
-            });
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -60,9 +60,30 @@
       .demo-title { color: var(--ink); display: block; }
       .demo button { flex-shrink: 0; }
       @media (max-width: 640px) { .demo { flex-direction: column; align-items: stretch; } }
+      /* While the store opens (the usual start): only the mark, the same as the app's own splash. */
+      .splash { display: none; position: fixed; inset: 0; place-items: center; background: var(--page); }
+      .splash .mark { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; background: var(--primary); animation: pulse 1.4s ease-in-out infinite; }
+      .splash p { position: absolute; bottom: 18%; inset-inline: 0; text-align: center; color: var(--ink-2); font-size: 14px; opacity: 0; transition: opacity 0.4s; }
+      .splash p.shown { opacity: 1; }
+      @keyframes pulse { 50% { opacity: 0.55; transform: scale(0.94); } }
+      body.starting main { display: none; }
+      body.starting .splash { display: grid; }
+      .footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; font-size: 12px; color: var(--ink-2); }
+      .footer button { margin: 0; padding: 6px 12px; font-size: 13px; }
+      .update { display: none; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; font-size: 14px; line-height: 1.8; }
+      .update progress { width: 100%; height: 8px; accent-color: var(--primary); }
+      #update-text { white-space: pre-wrap; }
+      .update .actions { display: flex; gap: 8px; margin-top: 8px; }
+      .update .actions button { margin: 0; padding: 8px 14px; }
     </style>
   </head>
-  <body>
+  <body class="starting">
+    <div class="splash" role="status" aria-label="در حال باز شدن فروشگاه">
+      <span class="mark">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/></svg>
+      </span>
+      <p id="splash-text">در حال باز کردن فروشگاه…</p>
+    </div>
     <main>
       <h1>به سامانه فروشگاه خوش آمدید</h1>
       <p class="lead">این رایانه چه نقشی در فروشگاه دارد؟ این انتخاب فقط یک بار پرسیده می‌شود.</p>
@@ -99,6 +120,17 @@
       <p class="hint">
         ورود اول به سرور تازه: نام کاربری <b>admin</b> و رمز <b>admin1234</b> (پس از ورود عوض کنید). برنامه با روشن شدن رایانه باز می‌شود و رایانه سرور تا وقتی برنامه باز است به خواب نمی‌رود.
       </p>
+      <div class="footer">
+        <span id="version"></span>
+        <button type="button" class="secondary" id="update-check">بررسی به‌روزرسانی</button>
+      </div>
+      <div class="update" id="update" aria-live="polite">
+        <div id="update-text"></div>
+        <progress id="update-bar" hidden></progress>
+        <div class="actions" id="update-actions" hidden>
+          <button type="button" id="update-install">نصب نسخه تازه</button>
+        </div>
+      </div>
     </main>
     <script>
       const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
@@ -114,12 +146,66 @@
       };
       const error = new URLSearchParams(location.search).get('error');
       if (error) fail(error);
+      // The choice of mode shows only on the first start or when the store did not open; otherwise
+      // this page is just the splash until the store's own page replaces it.
+      const showChooser = () => {
+        document.body.classList.remove('starting');
+        search();
+      };
+      setTimeout(() => $('splash-text').classList.add('shown'), 1500);
 
       invoke('desktop_info').then((info) => {
         const c = info.config || {};
         if (c.port) $('port').value = c.port;
         if (c.serverUrl) $('url').value = c.serverUrl.replace(/^http:\/\//, '');
         $('retry').hidden = !c.mode;
+        $('version').textContent = `نسخه ${info.version}`;
+        if (c.mode === 'client') $('splash-text').textContent = 'در حال اتصال به سرور فروشگاه…';
+        if (!c.mode || error) showChooser();
+      }, showChooser);
+
+      // Updates: only when asked for.
+      const updateBox = (text) => {
+        $('update').style.display = 'block';
+        $('update-text').textContent = text;
+      };
+      $('update-check').addEventListener('click', async () => {
+        $('update-check').disabled = true;
+        $('update-actions').hidden = true;
+        updateBox('در حال بررسی نسخه تازه…');
+        try {
+          const u = await invoke('update_check');
+          if (!u.version) updateBox(`نسخه ${u.currentVersion} تازه‌ترین نسخه است.`);
+          else {
+            updateBox(`نسخه ${u.version} آماده نصب است (نسخه فعلی: ${u.currentVersion}).${u.notes ? `\n\n${u.notes.replace(/\*\*/g, '')}` : ''}`);
+            $('update-text').style.whiteSpace = 'pre-wrap';
+            $('update-actions').hidden = false;
+          }
+        } catch (e) {
+          updateBox(String(e));
+        }
+        $('update-check').disabled = false;
+      });
+      $('update-install').addEventListener('click', async () => {
+        $('update-actions').hidden = true;
+        $('update-check').disabled = true;
+        $('update-bar').hidden = false;
+        updateBox('در حال دریافت نسخه تازه…');
+        $('update-bar').hidden = false;
+        const timer = setInterval(async () => {
+          const p = await invoke('update_progress').catch(() => null);
+          if (!p) return;
+          if (p.total) $('update-bar').value = p.downloaded / p.total;
+          if (p.phase === 'installing') $('update-text').textContent = 'در حال نصب؛ برنامه خودش دوباره باز می‌شود…';
+        }, 400);
+        try {
+          await invoke('update_install');
+        } catch (e) {
+          clearInterval(timer);
+          $('update-bar').hidden = true;
+          updateBox(String(e));
+          $('update-check').disabled = false;
+        }
       });
 
       $('server').addEventListener('click', () => {
@@ -159,7 +245,6 @@
         }
       };
       $('search').addEventListener('click', search);
-      search();
       $('restore').addEventListener('click', async () => {
         busy(true);
         const done = await invoke('restore_backup').catch((e) => {

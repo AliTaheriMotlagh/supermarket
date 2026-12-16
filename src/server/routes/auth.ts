@@ -1,11 +1,11 @@
 // Sessions, the current user, users, roles and the audit log.
 
 import { Hono } from 'hono';
-import { deleteCookie, getCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm, SESSION_COOKIE } from '../http.ts';
 
-export function authRoutes({ auth }: System) {
+export function authRoutes({ auth }: System, { secureCookies = false } = {}) {
   return new Hono<Env>()
     .post('/auth/logout', async (c) => {
       const token = getCookie(c, SESSION_COOKIE);
@@ -13,7 +13,20 @@ export function authRoutes({ auth }: System) {
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
       return c.json({ ok: true });
     })
-    .get('/auth/me', async (c) => c.json(await auth.me(actor(c))))
+    .get('/auth/me', async (c) => {
+      // Opening the app counts as use: a remembered session is pushed ahead (at most once a day).
+      const token = getCookie(c, SESSION_COOKIE);
+      const maxAge = await auth.renew(token);
+      if (token && maxAge)
+        setCookie(c, SESSION_COOKIE, token, {
+          httpOnly: true,
+          sameSite: 'Lax',
+          path: '/',
+          secure: secureCookies,
+          maxAge,
+        });
+      return c.json(await auth.me(actor(c)));
+    })
     .post('/auth/password', async (c) => {
       await auth.changePassword(actor(c), await body(c));
       return c.json({ ok: true });

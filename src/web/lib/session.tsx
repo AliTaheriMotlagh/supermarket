@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useEffect } from 'react';
 import type { Me } from '#contracts/auth.ts';
 import type { Permission } from '#contracts/permissions.ts';
 import { LoginPage } from '../layout/login-page.tsx';
+import { Splash } from '../layout/splash.tsx';
 import { api, SESSION_EXPIRED } from './api.ts';
 
 type Session = { me: Me; can: (...permissions: Permission[]) => boolean; logout: () => Promise<void> };
@@ -25,8 +26,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_EXPIRED, expired);
   }, [qc]);
 
-  if (me.isPending)
-    return <div className="grid min-h-dvh place-items-center text-ink-3">در حال بارگذاری…</div>;
+  if (me.isPending) return <Splash />;
   if (!me.data) return <LoginPage onLogin={(m) => qc.setQueryData(ME, m)} />;
   const user = me.data;
   const granted = new Set(user.permissions);
@@ -35,8 +35,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     can: (...permissions) => permissions.every((p) => granted.has(p)),
     logout: async () => {
       await api.post('/auth/logout').catch(() => undefined);
-      qc.clear();
-      qc.setQueryData(ME, null);
+      // A fresh start: no cached data, register state or page of the previous user survives.
+      // (Clearing the query cache in place would leave the screen subscribed to a dropped query.)
+      location.replace('/');
     },
   };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;

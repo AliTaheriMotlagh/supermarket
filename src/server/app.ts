@@ -92,7 +92,7 @@ export function createApp(system: System, opts: AppOptions = {}) {
     if (!c.res.headers.has('cache-control')) c.header('cache-control', 'no-store');
   });
   for (const routes of [
-    authRoutes(system),
+    authRoutes(system, { secureCookies: opts.secureCookies }),
     catalogRoutes(system),
     partyRoutes(system),
     inventoryRoutes(system),

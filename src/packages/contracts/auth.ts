@@ -5,6 +5,8 @@ import { ALL_PERMISSIONS, type Permission } from './permissions.ts';
 export const LoginInput = z.object({
   username: requiredText('نام کاربری'),
   password: z.string().min(1, 'رمز عبور الزامی است'),
+  /** Stay signed in on this device for 30 days (renewed while used); otherwise until the browser closes. */
+  remember: z.boolean().default(true),
 });
 
 export const ChangePasswordInput = z.object({

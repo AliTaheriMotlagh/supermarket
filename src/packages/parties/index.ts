@@ -4,7 +4,7 @@
  * and statement (صورت‌حساب) come straight from the books, never from a cached column.
  */
 
-import { and, asc, count, eq, or } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 import type { AccountingModule } from '#accounting/index.ts';
@@ -88,13 +88,24 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
   }
 
   const module = {
-    async list(query: z.input<typeof PartyQuery> = {}): Promise<Page<Party>> {
+    /**
+     * `orUnassigned`: with `visitorId`, also the parties no visitor has yet (a visitor's search), the
+     * visitor's own listed first.
+     */
+    async list(
+      query: z.input<typeof PartyQuery> = {},
+      { orUnassigned = false } = {},
+    ): Promise<Page<Party>> {
       const q = PartyQuery.parse(query);
       const where = and(
         q.role === 'customer' ? eq(parties.isCustomer, true) : undefined,
         q.role === 'supplier' ? eq(parties.isSupplier, true) : undefined,
         q.role === 'visitor' ? eq(parties.isVisitor, true) : undefined,
-        q.visitorId ? eq(parties.visitorId, q.visitorId) : undefined,
+        q.visitorId
+          ? orUnassigned
+            ? or(eq(parties.visitorId, q.visitorId), isNull(parties.visitorId))
+            : eq(parties.visitorId, q.visitorId)
+          : undefined,
         q.status === 'all' ? undefined : eq(parties.isActive, q.status === 'active'),
         q.q ? or(eq(parties.code, toEnDigits(q.q)), searchWords(parties.searchKey, q.q)) : undefined,
       );
@@ -104,7 +115,10 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
         .from(parties)
         .leftJoin(visitor, eq(visitor.id, parties.visitorId))
         .where(where)
-        .orderBy(asc(parties.name))
+        .orderBy(
+          ...(orUnassigned && q.visitorId ? [sql`${parties.visitorId} is null`] : []),
+          asc(parties.name),
+        )
         .limit(q.pageSize)
         .offset((q.page - 1) * q.pageSize);
       return { rows: await withBalances(list), total: total?.n ?? 0, page: q.page, pageSize: q.pageSize };

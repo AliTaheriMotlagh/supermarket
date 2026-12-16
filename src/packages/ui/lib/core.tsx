@@ -3,7 +3,6 @@ import {
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
   useId,
 } from 'react';
@@ -258,28 +257,6 @@ export function TextArea({
     />
   );
 }
-
-export function Select({
-  invalid,
-  className,
-  children,
-  ...rest
-}: SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }) {
-  return (
-    <select
-      className={cx(
-        'input appearance-none bg-[length:1rem] bg-[left_0.6rem_center] bg-no-repeat pl-8',
-        className,
-      )}
-      aria-invalid={invalid || undefined}
-      style={{ backgroundImage: CHEVRON }}
-      {...rest}
-    >
-      {children}
-    </select>
-  );
-}
-const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237f8893' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`;
 
 export function Checkbox({
   label,

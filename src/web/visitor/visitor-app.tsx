@@ -138,13 +138,23 @@ function Customers({ onOrder }: { onOrder: (c: { id: number; name: string }) => 
     <div className="flex flex-col gap-3">
       <SearchBox value={q} onChange={setQ} placeholder="نام، کد یا موبایل مشتری…" />
       {list.isLoading && <Spinner />}
-      {list.data?.rows.length === 0 && <EmptyState icon={<Users />} title="مشتری‌ای پیدا نشد" />}
+      {list.data?.rows.length === 0 && (
+        <EmptyState
+          icon={<Users />}
+          title={q.trim() ? 'مشتری‌ای با این نام پیدا نشد' : 'هنوز مشتری‌ای به شما سپرده نشده'}
+        >
+          {q.trim()
+            ? 'بخشی از نام، کد یا شماره موبایل را بنویسید.'
+            : 'نام مشتری را جستجو کنید یا از مدیر فروش بخواهید مشتریان مسیرتان را به شما بسپارد.'}
+        </EmptyState>
+      )}
       {list.data?.rows.map((c) => (
         <div key={c.id} className="rounded-xl border border-line bg-surface p-3 shadow-card">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="font-semibold">{c.name}</div>
               {c.address && <div className="text-xs text-ink-3">{c.address}</div>}
+              {c.visitorId === null && <div className="text-xs text-ink-3">مشتری فروشگاه (بدون ویزیتور)</div>}
             </div>
             {c.mobile && (
               <a
@@ -202,7 +212,8 @@ function OrderForm({
   const { toast } = useFeedback();
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState<number | null>(null);
-  const products = useApi<Page<ProductRow>>(q.trim().length >= 2 ? '/products' : null, { q, pageSize: 20 });
+  const searching = q.trim().length >= 2;
+  const products = useApi<Page<ProductRow>>(searching ? '/products' : null, { q, pageSize: 20 });
   const total = draft.lines.reduce((a, l) => a + lineAmount(l.price, l.qty), 0);
   const send = useAction(
     () =>
@@ -268,7 +279,7 @@ function OrderForm({
         <span className="font-semibold">{draft.customer?.name ?? 'انتخاب مشتری'}</span>
       </button>
       <SearchBox value={q} onChange={setQ} placeholder="افزودن کالا: نام، کد یا بارکد…" />
-      {q.trim().length >= 2 && (
+      {searching && (
         <ul className="flex flex-col gap-1 rounded-xl border border-line bg-surface p-1 shadow-card">
           {products.isFetching && !products.data && <Spinner />}
           {products.data?.rows.map((p) => (
@@ -296,7 +307,7 @@ function OrderForm({
           )}
         </ul>
       )}
-      {draft.lines.length === 0 ? (
+      {searching ? null : draft.lines.length === 0 ? (
         <EmptyState icon={<ShoppingBag />} title="سفارش خالی است">
           کالا را جستجو کنید و به سفارش اضافه کنید.
         </EmptyState>
@@ -362,29 +373,33 @@ function OrderForm({
           ))}
         </ul>
       )}
-      <TextArea
-        rows={2}
-        placeholder="توضیح برای انبار یا مدیر فروش…"
-        value={draft.note}
-        onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
-      />
-      <div className="sticky bottom-20 rounded-xl border border-line bg-surface p-3 shadow-pop">
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-ink-2">جمع (بدون مالیات)</span>
-          <span className="text-lg font-bold">
-            <Amount rial={total} label />
-          </span>
-        </div>
-        <Button
-          className="mt-2 w-full"
-          size="lg"
-          loading={send.isPending}
-          disabled={!draft.customer || !draft.lines.length}
-          onClick={() => send.mutate(undefined)}
-        >
-          ارسال سفارش
-        </Button>
-      </div>
+      {!searching && draft.lines.length > 0 && (
+        <>
+          <TextArea
+            rows={2}
+            placeholder="توضیح برای انبار یا مدیر فروش…"
+            value={draft.note}
+            onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+          />
+          <div className="sticky bottom-20 rounded-xl border border-line bg-surface p-3 shadow-pop">
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-ink-2">جمع (بدون مالیات)</span>
+              <span className="text-lg font-bold">
+                <Amount rial={total} label />
+              </span>
+            </div>
+            <Button
+              className="mt-2 w-full"
+              size="lg"
+              loading={send.isPending}
+              disabled={!draft.customer || !draft.lines.length}
+              onClick={() => send.mutate(undefined)}
+            >
+              {draft.customer ? 'ارسال سفارش' : 'اول مشتری را انتخاب کنید'}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

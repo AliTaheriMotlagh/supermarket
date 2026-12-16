@@ -3,7 +3,16 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Amount, DataTable, DateInput, Dialog, MoneyInput, PercentInput, QtyInput } from '../index.ts';
+import {
+  Amount,
+  DataTable,
+  DateInput,
+  Dialog,
+  MoneyInput,
+  PercentInput,
+  QtyInput,
+  Select,
+} from '../index.ts';
 
 afterEach(cleanup);
 
@@ -168,5 +177,79 @@ describe('Dialog', () => {
     );
     expect(screen.getByRole('dialog', { name: 'دریافت وجه' })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText('دوم'));
+  });
+});
+
+describe('Select', () => {
+  // jsdom lays nothing out; the list only needs to scroll its highlighted option into view.
+  beforeAll(() => {
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+  const units = (
+    <>
+      <option value="">انتخاب واحد</option>
+      <option value="1">عدد</option>
+      <option value="2">کیلوگرم</option>
+      <option value="3" disabled>
+        بسته (غیرفعال)
+      </option>
+    </>
+  );
+
+  it('opens on click and reports the picked value as e.target.value, like a native select', async () => {
+    const onChange = vi.fn();
+    render(
+      <Select aria-label="واحد" value="1" onChange={(e) => onChange(e.target.value)}>
+        {units}
+      </Select>,
+    );
+    const box = screen.getByRole('combobox', { name: 'واحد' });
+    expect(box.textContent).toBe('عدد');
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole('option', { name: 'کیلوگرم' }));
+    expect(onChange).toHaveBeenCalledWith('2');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('works from the keyboard and skips disabled options', async () => {
+    const user = userEvent.setup();
+    render(
+      <Controlled
+        initial="1"
+        render={(v, set) => (
+          <Select aria-label="واحد" value={v} onChange={(e) => set(e.target.value)}>
+            {units}
+          </Select>
+        )}
+      />,
+    );
+    const box = screen.getByRole('combobox');
+    box.focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+    // From عدد: down to کیلوگرم, past the disabled بسته, round to the first option, then back.
+    expect(box.textContent).toBe('انتخاب واحد');
+    await user.keyboard('{ArrowDown}{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(box.textContent).toBe('انتخاب واحد');
+  });
+
+  it('long lists get a search that ignores Arabic letters and digit scripts', async () => {
+    const onChange = vi.fn();
+    const names = ['شیر', 'ماست', 'پنیر', 'کره', 'دوغ', 'خامه', 'کشک', 'بستنی', 'کیک ۱۲ تایی'];
+    render(
+      <Select aria-label="گروه" value="" onChange={(e) => onChange(e.target.value)}>
+        <option value="">همه</option>
+        {names.map((n, i) => (
+          <option key={n} value={i}>
+            {n}
+          </option>
+        ))}
+      </Select>,
+    );
+    await userEvent.click(screen.getByRole('combobox'));
+    await userEvent.type(screen.getByRole('textbox', { name: 'جستجو در فهرست' }), 'كيك 12');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['کیک ۱۲ تایی']);
+    await userEvent.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith('8');
   });
 });

@@ -60,6 +60,19 @@ beforeAll(async () => {
 });
 afterAll(() => s.close());
 
+describe('customers', () => {
+  it('lists the visitor\'s own customers; a search also finds customers no visitor has yet', async () => {
+    await s.parties.create(s.admin, { name: 'بقالی تازه‌وارد', isCustomer: true });
+    const names = async (q?: string) => (await s.visitors.myCustomers(visitor, q)).rows.map((c) => c.name);
+    expect(await names()).toEqual(['بقالی سر کوچه']);
+    // Own customers first; another visitor's customers never.
+    expect(await names('بقالی')).toEqual(['بقالی سر کوچه', 'بقالی تازه‌وارد']);
+    expect(await names('فروشگاه دیگر')).toEqual([]);
+    // Arabic letters and Persian digits find the same customers.
+    expect(await names('بقالي تازه')).toEqual(['بقالی تازه‌وارد']);
+  });
+});
+
 describe('orders', () => {
   it('are taken by the visitor for their own customers at wholesale prices', async () => {
     const order = await s.visitors.createOrder(visitor, {

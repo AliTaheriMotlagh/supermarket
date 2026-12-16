@@ -239,10 +239,17 @@ export function createVisitors({ db, accounting, catalog, parties, sales }: Deps
       return { rows: list, total: total?.n ?? 0, page: q.page, pageSize: q.pageSize };
     },
 
-    /** The visitor's customers with their balances (the visitor's route list). */
+    /**
+     * The visitor's customers with their balances (the visitor's route list). A search also finds the
+     * customers no visitor has yet, for whom the visitor may take an order too.
+     */
     async myCustomers(actor: Actor, q = '') {
       const visitorId = visitorOf(actor);
-      return parties.list({ role: 'customer', visitorId, q: q || undefined, pageSize: 500 });
+      const search = q.trim() || undefined;
+      return parties.list(
+        { role: 'customer', visitorId, q: search, pageSize: search ? 100 : 500 },
+        { orUnassigned: Boolean(search) },
+      );
     },
 
     // ── Commission ───────────────────────────────────────────────────────────────────

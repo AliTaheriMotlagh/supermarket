@@ -25,7 +25,6 @@ export {
   IconButton,
   Kbd,
   PageHeader,
-  Select,
   Spinner,
   Tabs,
   TextArea,
@@ -47,3 +46,4 @@ export {
   QtyInput,
 } from './lib/iran.tsx';
 export { Dialog, FeedbackProvider, useFeedback } from './lib/overlay.tsx';
+export { Select } from './lib/select.tsx';

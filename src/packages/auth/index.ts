@@ -4,7 +4,7 @@
  * `resolve(token)` is on the hot path of every request and is cached for 30 seconds.
  */
 
-import { and, count, desc, eq, ilike, lt, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, ilike, lt, or, sql } from 'drizzle-orm';
 import type { AuditEntry, Me, Role, User } from '#contracts/auth.ts';
 import { ChangePasswordInput, LoginInput, RoleInput, UserInput } from '#contracts/auth.ts';
 import type { ListQuery, Page } from '#contracts/common.ts';
@@ -17,7 +17,11 @@ import { LruCache } from '#platform/cache.ts';
 import { AppError, notFound, rule, unauthenticated } from '#platform/errors.ts';
 import { hashPassword, newToken, tokenId, verifyPassword } from './lib/passwords.ts';
 
+/** A session that is not remembered ends with the browser, or after a long working day at most. */
 const SESSION_HOURS = 16;
+/** "Stay signed in": 30 days, renewed while the device is in use. */
+const REMEMBER_DAYS = 30;
+const DAY_MS = 86_400_000;
 const MAX_FAILURES = 5;
 const LOCK_MS = 60_000;
 
@@ -59,7 +63,7 @@ export function createAuth({ db }: { db: Db }) {
   return {
     /** Checks credentials and opens a session. Five failures lock the username for a minute. */
     async login(input: unknown, meta: { ip?: string | null; userAgent?: string | null } = {}) {
-      const { username, password } = LoginInput.parse(input);
+      const { username, password, remember } = LoginInput.parse(input);
       const key = username.toLowerCase();
       const failure = failures.get(key);
       if (failure && failure.until > Date.now())
@@ -79,14 +83,36 @@ export function createAuth({ db }: { db: Db }) {
         await tx.insert(sessions).values({
           id: tokenId(token),
           userId: u.id,
-          expiresAt: new Date(Date.now() + SESSION_HOURS * 3_600_000),
+          expiresAt: new Date(Date.now() + (remember ? REMEMBER_DAYS * DAY_MS : SESSION_HOURS * 3_600_000)),
           ip: meta.ip ?? null,
           userAgent: meta.userAgent?.slice(0, 200) ?? null,
         });
         await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id));
         await audit(tx, { userId: u.id }, 'login', 'user', u.id);
       });
-      return { token, maxAgeSec: SESSION_HOURS * 3_600 };
+      // Not remembered: a browser-session cookie (no max-age), gone when the browser or app closes.
+      return { token, maxAgeSec: remember ? REMEMBER_DAYS * 86_400 : undefined };
+    },
+
+    /**
+     * Keeps a remembered session alive while it is used: once a day it is pushed 30 days ahead again.
+     * Returns the cookie's new max-age, or null when nothing changed (not remembered, or renewed today).
+     */
+    async renew(token: string | undefined | null): Promise<number | null> {
+      if (!token) return null;
+      const now = Date.now();
+      const renewed = await db
+        .update(sessions)
+        .set({ expiresAt: new Date(now + REMEMBER_DAYS * DAY_MS) })
+        .where(
+          and(
+            eq(sessions.id, tokenId(token)),
+            gt(sessions.expiresAt, new Date(now + SESSION_HOURS * 3_600_000)),
+            lt(sessions.expiresAt, new Date(now + (REMEMBER_DAYS - 1) * DAY_MS)),
+          ),
+        )
+        .returning({ id: sessions.id });
+      return renewed.length ? REMEMBER_DAYS * 86_400 : null;
     },
 
     async logout(token: string): Promise<void> {

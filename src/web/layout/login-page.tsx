@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { Me } from '#contracts/auth.ts';
-import { Button, Field, TextInput } from '#ui/index.ts';
+import { Button, Checkbox, Field, TextInput } from '#ui/index.ts';
 import { api, RequestError } from '../lib/api.ts';
 
 type Health = { store: string; demo: boolean };
@@ -42,6 +42,7 @@ const DEMO_PASSWORD = 'demo1234';
 export function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -53,7 +54,7 @@ export function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
     setBusy(user);
     setError(null);
     try {
-      onLogin(await api.post<Me>('/auth/login', { username: user, password: pass }));
+      onLogin(await api.post<Me>('/auth/login', { username: user, password: pass, remember }));
     } catch (err) {
       setError(err instanceof RequestError ? err.message : 'ورود ناموفق بود');
       setBusy(null);
@@ -106,6 +107,12 @@ export function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
               />
             )}
           </Field>
+          <Checkbox
+            label="مرا در این دستگاه به خاطر بسپار"
+            hint="تا ۳۰ روز بدون رمز وارد می‌شوید. روی دستگاه مشترک، تیک را بردارید."
+            checked={remember}
+            onChange={setRemember}
+          />
           {error && (
             <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">
               {error}

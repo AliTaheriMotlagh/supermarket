@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createTestSystem, type TestSystem } from '#system/testing.ts';
 import { type App, createApp } from '../app.ts';
@@ -95,6 +96,31 @@ describe('sessions', () => {
     expect((await call('GET', '/api/auth/me', { cookie })).json.username).toBe('admin');
     expect((await call('POST', '/api/auth/logout', { cookie, body: {} })).status).toBe(200);
     expect((await call('GET', '/api/auth/me', { cookie })).status).toBe(401);
+  });
+
+  test('"stay signed in" keeps the session 30 days and renews it; otherwise it ends with the browser', async () => {
+    const remembered = await call('POST', '/api/auth/login', { body: { username: 'admin', password: 'admin1234' } });
+    expect(remembered.headers.get('set-cookie')).toMatch(/Max-Age=2592000/);
+    const once = await call('POST', '/api/auth/login', {
+      body: { username: 'admin', password: 'admin1234', remember: false },
+    });
+    expect(once.headers.get('set-cookie')).not.toMatch(/Max-Age/i);
+
+    // A remembered session close to its end is pushed 30 days ahead when the app opens.
+    const token = remembered.headers.get('set-cookie')!.match(/sid=([^;]+)/)![1]!;
+    const cookie = `sid=${token}`;
+    await s.db.execute(
+      sql`update sessions set expires_at = now() + interval '3 days' where user_id = (select id from users where username = 'admin')
+          and expires_at > now() + interval '20 days'`,
+    );
+    const me = await call('GET', '/api/auth/me', { cookie });
+    expect(me.status).toBe(200);
+    expect(me.headers.get('set-cookie')).toMatch(/Max-Age=2592000/);
+    // Renewed already: the next opening changes nothing.
+    expect((await call('GET', '/api/auth/me', { cookie })).headers.get('set-cookie')).toBeNull();
+    // A browser-only session is never stretched.
+    const onceCookie = `sid=${once.headers.get('set-cookie')!.match(/sid=([^;]+)/)![1]}`;
+    expect((await call('GET', '/api/auth/me', { cookie: onceCookie })).headers.get('set-cookie')).toBeNull();
   });
 
   test('API clients may send the token as a Bearer header', async () => {

@@ -156,6 +156,35 @@ fn downloads_handler(app: AppHandle) -> impl Fn(tauri::Webview, DownloadEvent<'_
     }
 }
 
+/// The webview's HTTP cache (files only: sign-ins, settings and local storage live elsewhere).
+fn web_cache_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    #[cfg(target_os = "macos")]
+    if let Ok(d) = app.path().app_cache_dir() {
+        dirs.push(d.join("WebKit").join("NetworkCache"));
+    }
+    #[cfg(windows)]
+    if let Ok(d) = app.path().app_local_data_dir() {
+        let profile = d.join("EBWebView").join("Default");
+        dirs.push(profile.join("Cache"));
+        dirs.push(profile.join("Code Cache"));
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = app;
+    dirs
+}
+
+/// Empties the webview's HTTP cache before the first window opens. After an update a cached page of
+/// the previous version would load code files the new version no longer has («Unexpected Application
+/// Error … not a valid JavaScript MIME type»); the server now forbids caching its pages, but copies
+/// cached by earlier versions stay until they are removed here. Everything comes from the store's
+/// own server, so starting with an empty cache costs nothing.
+fn clear_web_cache(app: &AppHandle) {
+    for dir in web_cache_dirs(app) {
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 fn build_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let nav = app.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -946,6 +975,7 @@ pub fn run() {
             update_progress
         ])
         .setup(|app| {
+            clear_web_cache(app.handle());
             build_main_window(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || start(&handle));

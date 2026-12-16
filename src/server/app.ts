@@ -114,8 +114,14 @@ export function createApp(system: System, opts: AppOptions = {}) {
   app.route('/api', api);
 
   // The built web app; its assets are gzipped at build time (vite.config.ts), never per request.
+  // Only the hashed files under /assets may be cached: every other file, the pages above all, is
+  // asked for again each time, or after an update a cached page would load the previous version's
+  // code, whose files are gone. A missing asset is a 404, never the page (a browser would refuse
+  // HTML as a script, and the app recovers from a failed load by reloading the page).
   if (opts.webRoot) {
     const root = opts.webRoot;
+    const fresh = (_p: string, c: { header: (k: string, v: string) => void }) =>
+      c.header('cache-control', 'no-cache');
     app.use(
       '/assets/*',
       serveStatic({
@@ -124,15 +130,9 @@ export function createApp(system: System, opts: AppOptions = {}) {
         onFound: (_p, c) => c.header('cache-control', 'public, max-age=31536000, immutable'),
       }),
     );
-    app.use('/*', serveStatic({ root, precompressed: true }));
-    app.get(
-      '*',
-      serveStatic({
-        path: join(root, 'index.html'),
-        precompressed: true,
-        onFound: (_p, c) => c.header('cache-control', 'no-cache'),
-      }),
-    );
+    app.all('/assets/*', (c) => c.text('Not Found', 404, { 'cache-control': 'no-store' }));
+    app.use('/*', serveStatic({ root, precompressed: true, onFound: fresh }));
+    app.get('*', serveStatic({ path: join(root, 'index.html'), precompressed: true, onFound: fresh }));
   }
 
   app.onError((e, c) => {

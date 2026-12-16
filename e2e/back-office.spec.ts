@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { NAV } from '../src/web/lib/nav.ts';
 import { login, watchErrors } from './helpers.ts';
 
 // Every back-office screen renders for the administrator, without script errors or server failures.
@@ -323,4 +324,30 @@ function windows1256(text: string): Buffer {
       return b;
     }),
   );
+}
+
+// Every staff role opens its home screen and every page of its own menu (as the menu shows it for
+// its permissions) without a broken screen, a script error or a server failure.
+for (const role of ['cashier', 'manager', 'accountant', 'warehouse', 'purchaser', 'visitor', 'auditor']) {
+  test(`${role} opens every page of their menu`, async ({ page }) => {
+    const errors = watchErrors(page);
+    const broken = page.getByText(/این صفحه باز نشد|این صفحه پیدا نشد|Unexpected Application Error/);
+    await login(page, role);
+    await page.waitForLoadState('networkidle');
+    const home = new URL(page.url()).pathname;
+    const me = (await (await page.request.get('/api/auth/me')).json()) as { permissions: string[] };
+    const may = new Set(me.permissions);
+    const menu = NAV.flatMap((s) => s.items)
+      .filter((i) => may.has(i.perm))
+      .map((i) => i.to);
+    if (role !== 'cashier' && role !== 'visitor') expect(menu.length, role).toBeGreaterThan(3);
+    for (const path of [home, ...menu]) {
+      if (path !== home) await page.goto(path);
+      await page.waitForLoadState('networkidle');
+      await expect(broken, `${role} ${path}`).toHaveCount(0);
+      if (path !== '/pos' && path !== '/visitor')
+        await expect(page.locator('main h1').first(), `${role} ${path}`).toBeVisible();
+      expect(errors, `${role} ${path}`).toEqual([]);
+    }
+  });
 }

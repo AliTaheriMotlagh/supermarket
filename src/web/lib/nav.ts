@@ -126,5 +126,5 @@ export function homeFor(can: (p: Permission) => boolean): string {
   if (can('pos.sell')) return '/pos';
   if (can('visitor.orders') && !can('visitor.manage')) return '/visitor';
   for (const s of NAV) for (const i of s.items) if (can(i.perm)) return i.to;
-  return '/account';
+  return '/no-access';
 }

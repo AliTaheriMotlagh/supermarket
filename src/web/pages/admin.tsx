@@ -1,7 +1,7 @@
 // Administration: store settings (tax, rounding, scale labels, receipt), checkout registers, users and
 // roles with grouped permissions, the audit log, backup download, and the not-found page.
 
-import { Compass, DatabaseBackup, FolderInput, Pencil, Plus, RotateCcw, Save } from 'lucide-react';
+import { Compass, DatabaseBackup, FolderInput, Lock, Pencil, Plus, RotateCcw, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { AuditEntry, Role, User } from '#contracts/auth.ts';
@@ -847,6 +847,18 @@ export function AuditPage() {
 }
 
 // ———————————————————————————————— Not found
+
+/** Home of a user whose roles give no screen yet. */
+export function NoAccessPage() {
+  return (
+    <>
+      <PageHeader title="هنوز دسترسی ندارید" />
+      <EmptyState icon={<Lock />} title="نقش شما هنوز به هیچ بخشی دسترسی نمی‌دهد">
+        از مدیر فروشگاه بخواهید در «کاربران و نقش‌ها» دسترسی لازم را به شما بدهد، سپس دوباره وارد شوید.
+      </EmptyState>
+    </>
+  );
+}
 
 export function NotFoundPage() {
   return (

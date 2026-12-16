@@ -407,6 +407,31 @@ describe('web app hosting', () => {
     expect((await call('GET', '/api/missing', {}, web)).status).toBe(401);
   });
 
+  test('after an update no page is kept stale and a removed asset is a 404, never the page', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'web-'));
+    mkdirSync(join(root, 'assets'));
+    mkdirSync(join(root, 'help'));
+    const html = '<!doctype html><title>app</title>'.repeat(60);
+    writeFileSync(join(root, 'index.html'), html);
+    writeFileSync(join(root, 'index.html.gz'), gzipSync(html));
+    writeFileSync(join(root, 'help', 'index.html'), '<!doctype html><title>help</title>');
+    writeFileSync(join(root, 'favicon.svg'), '<svg/>');
+    const web = createApp(s, { webRoot: root, log: () => {} });
+
+    // The window opens at «/»: a cached copy of it would load the previous version's code.
+    for (const path of ['/', '/index.html', '/pos', '/help/', '/help/index.html']) {
+      for (const gzip of [false, true]) {
+        const res = await web.request(path, { headers: gzip ? { 'accept-encoding': 'gzip' } : {} });
+        expect(res.status, path).toBe(200);
+        expect(res.headers.get('cache-control'), `${path} gzip=${gzip}`).toBe('no-cache');
+      }
+    }
+    const missing = await call('GET', '/assets/pos-page-old1234.js', {}, web);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('content-type') ?? '').not.toMatch(/html/);
+    expect((await call('GET', '/favicon.svg', {}, web)).headers.get('cache-control')).toBe('no-cache');
+  });
+
   test('a browser that accepts gzip gets the file gzipped at build time', async () => {
     const root = mkdtempSync(join(tmpdir(), 'web-'));
     mkdirSync(join(root, 'assets'));

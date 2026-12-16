@@ -24,7 +24,16 @@ One installer for every computer in the store; on first start it asks what the c
 
 The mode can be changed later from the top bar (the monitor icon). Closing the app on the server stops the server cleanly; its log is `server.log` in the app's log folder (`~/Library/Logs/com.supermarket.pos`, `%LOCALAPPDATA%\com.supermarket.pos\logs`).
 
-Printing: on Windows, receipts and documents go straight to the **default printer** without a dialog (set the receipt printer as the default on registers); on macOS the print dialog opens. Windows asks once, on the server, whether to allow network access: allow it on private networks so registers can connect.
+Printing: on Windows, receipts and shift reports go straight to the **default printer** without a dialog (set the receipt printer as the default on registers); other documents, and everything on macOS, open the print dialog.
+
+Everything works on the store network alone, without the internet (the internet is needed only for سامانه مؤدیان and for updates):
+
+- **Windows installer**: installs for all users (it asks for administrator rights once) and adds a Windows Firewall rule, "Supermarket store server", letting the bundled `node.exe` accept connections from the local subnet only, on every network profile (shops' networks are often marked Public). The uninstaller removes it.
+- **Finding the server**: the register's setup page searches the computer's private networks (each /24 around its own addresses) for `GET /api/health` answering `"app": "supermarket"` and lists the stores found. A register remembers the store's name; when its saved address stops answering (the router gave the server a new address), it searches again and follows the same store.
+- **Always on**: the app starts at login (both modes), and the server computer does not sleep while the app runs (the screen may).
+- **Backups**: on the server, **تنظیمات → پشتیبان روی این رایانه** sets a second folder (`BACKUP_COPY_DIR`) on another drive or a flash disk and restores a backup; a fresh install restores from the setup page («بازگردانی از فایل پشتیبان»), which makes the computer the server. Restoring keeps the replaced data beside the data folder (`db.before-restore-<time>`).
+- **Help**: the user guide is served by the store server at `/help/` (the «راهنما» button in the top bar), built from `docs/user-guide.fa.md` by `npm run build`.
+- **WebView2** (Windows): present on Windows 11 and updated Windows 10; otherwise the installer downloads it from Microsoft. For PCs without internet, the download site offers Microsoft's offline installer (`/files/webview2/…`, uploaded by the release workflow).
 
 The app is built with Tauri: the system's own webview (WebView2 on Windows, installed automatically when missing) and the official Node.js runtime for the server, checked against its published SHA-256.
 
@@ -72,6 +81,7 @@ All settings are environment variables (or `.env`); an invalid value stops the s
 | `SEED_DEMO`                | false                           | Load the demo store into an empty database                                 |
 | `BACKUP_DIR`               | ./backups                       | Daily backups of the embedded database                                     |
 | `BACKUP_KEEP`              | 14                              | How many daily backups to keep                                             |
+| `BACKUP_COPY_DIR`          | (none)                          | A second folder that receives a copy of each daily backup                  |
 | `WEB_ROOT`                 | dist/web                        | Built web app to serve (ignored if it has no index.html)                   |
 | `SECURE_COOKIES`           | false                           | Set to true behind HTTPS                                                   |
 | `MOADIAN_PRIVATE_KEY_FILE` |                                 | سامانه مؤدیان signing key (PEM), a file on the server                      |
@@ -115,7 +125,7 @@ A repeated `reference` must return the first answer without charging again. Set 
 
 ## Backups
 
-The embedded database is backed up every day into `BACKUP_DIR` (`backup-YYYY-MM-DD.tar.gz`, newest `BACKUP_KEEP` kept), checkpointed and consistent while the store runs. Copy that folder off the machine.
+The embedded database is backed up every day into `BACKUP_DIR` (`backup-YYYY-MM-DD.tar.gz`, newest `BACKUP_KEEP` kept), checkpointed and consistent while the store runs. Set `BACKUP_COPY_DIR` (another drive, a flash disk or a network share) to keep a copy of each daily backup off the data disk; a failure there is logged and does not stop the main backup.
 
 ```sh
 npm run db:backup                         # now, into BACKUP_DIR (server must be stopped)

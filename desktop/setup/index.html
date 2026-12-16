@@ -49,6 +49,13 @@
       .error button { background: var(--bad-ink); margin-top: 10px; padding: 8px 14px; }
       .hint { font-size: 12px; color: var(--ink-2); margin-top: 16px; line-height: 1.8; }
       .busy { display: none; text-align: center; color: var(--ink-2); margin-top: 16px; }
+      button.secondary { background: transparent; color: var(--primary); border: 1px solid var(--primary); margin-top: 0; padding: 9px; }
+      .found { display: flex; flex-direction: column; gap: 8px; }
+      .found:empty { display: none; }
+      .found button { margin-top: 0; background: var(--primary-soft); color: var(--ink); text-align: start; padding: 10px 12px; font-weight: 500; }
+      .found button b { display: block; }
+      .found button span { font-size: 12px; color: var(--ink-2); direction: ltr; display: inline-block; }
+      .status { font-size: 13px; color: var(--ink-2); margin: 0; }
     </style>
   </head>
   <body>
@@ -66,17 +73,21 @@
           <label>پورت شبکه <input type="number" id="port" value="3000" min="1024" max="65535" /></label>
           <label class="check"><input type="checkbox" id="demo" /> بارگذاری داده نمونه برای آشنایی</label>
           <button type="button" id="server">این رایانه سرور است</button>
+          <button type="button" class="secondary" id="restore">بازگردانی از فایل پشتیبان</button>
         </section>
         <section>
           <h2>صندوق یا رایانه دفتر</h2>
-          <p>به سرور فروشگاه وصل می‌شود. نشانی سرور در صفحه «تنظیمات» برنامه روی رایانه سرور نوشته شده است.</p>
-          <label>نشانی سرور فروشگاه <input type="text" id="url" placeholder="192.168.1.10:3000" /></label>
+          <p>به سرور فروشگاه وصل می‌شود. برنامه سرور را در شبکه فروشگاه پیدا می‌کند؛ نشانی آن در «تنظیمات» برنامه روی رایانه سرور هم نوشته شده است.</p>
+          <p class="status" id="search-status" aria-live="polite"></p>
+          <div class="found" id="found"></div>
+          <button type="button" class="secondary" id="search">جستجوی سرور در شبکه</button>
+          <label>یا نشانی سرور فروشگاه <input type="text" id="url" placeholder="192.168.1.10:3000" /></label>
           <button type="button" id="client">اتصال به سرور</button>
         </section>
       </div>
       <p class="busy" id="busy">در حال آماده‌سازی…</p>
       <p class="hint">
-        ورود اول به سرور تازه: نام کاربری <b>admin</b> و رمز <b>admin1234</b> (پس از ورود عوض کنید). در ویندوز، اگر دیوار آتش اجازه دسترسی شبکه را پرسید، «شبکه خصوصی» را تأیید کنید تا صندوق‌ها به سرور برسند.
+        ورود اول به سرور تازه: نام کاربری <b>admin</b> و رمز <b>admin1234</b> (پس از ورود عوض کنید). برنامه با روشن شدن رایانه باز می‌شود و رایانه سرور تا وقتی برنامه باز است به خواب نمی‌رود.
       </p>
     </main>
     <script>
@@ -110,6 +121,43 @@
         invoke('choose_mode', { mode: 'client', serverUrl: $('url').value }).catch((e) => fail(String(e)));
       });
       $('url').addEventListener('keydown', (e) => e.key === 'Enter' && $('client').click());
+      // The store server on this network: found by the app, picked with one click.
+      const connectTo = (url) => {
+        busy(true);
+        invoke('choose_mode', { mode: 'client', serverUrl: url }).catch((e) => fail(String(e)));
+      };
+      const search = async () => {
+        $('search').disabled = true;
+        $('search-status').textContent = 'در حال جستجوی سرور فروشگاه در شبکه…';
+        $('found').replaceChildren();
+        const port = Number(($('url').value.match(/:(\d+)/) || [])[1]) || 3000;
+        const servers = await invoke('find_servers', { port }).catch(() => []);
+        $('search').disabled = false;
+        $('search-status').textContent = servers.length
+          ? 'سرور پیدا شد؛ برای اتصال روی آن بزنید:'
+          : 'سروری در شبکه پیدا نشد. برنامه را روی رایانه سرور باز کنید یا نشانی را بنویسید.';
+        for (const s of servers) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          const name = document.createElement('b');
+          name.textContent = s.store || 'سرور فروشگاه';
+          const addr = document.createElement('span');
+          addr.textContent = s.url.replace(/^http:\/\//, '');
+          b.append(name, addr);
+          b.addEventListener('click', () => connectTo(s.url));
+          $('found').append(b);
+        }
+      };
+      $('search').addEventListener('click', search);
+      search();
+      $('restore').addEventListener('click', async () => {
+        busy(true);
+        const done = await invoke('restore_backup').catch((e) => {
+          fail(String(e));
+          return null;
+        });
+        if (done === false) busy(false);
+      });
       $('retry').addEventListener('click', () => {
         busy(true);
         $('error').hidden = true;

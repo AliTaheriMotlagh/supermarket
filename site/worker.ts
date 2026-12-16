@@ -6,6 +6,7 @@
  *   release.json            the current release for the download page: version, date, files
  *   updates/latest.json     the desktop app's update manifest (Tauri updater, signed files)
  *   files/v<version>/<name> installers and update bundles, never changed once written
+ *   files/webview2/<name>   Microsoft's WebView2 offline installer, for Windows PCs without it
  *
  * Routes: /download/<windows|mac-arm|mac-intel> redirects to the current installer; /files/… serves a
  * file with range requests, so an interrupted download resumes.
@@ -121,7 +122,7 @@ export default {
     if (key) return manifest(env, key, request);
     const platform = /^\/download\/([a-z-]+)\/?$/.exec(path)?.[1];
     if (platform) return download(env, platform, url.origin);
-    if (/^\/files\/v[\w.-]+\/[^/]+$/.test(path)) return file(env, request, decodeURIComponent(path.slice(1)));
+    if (/^\/files\/[\w.-]+\/[^/]+$/.test(path)) return file(env, request, decodeURIComponent(path.slice(1)));
     return env.ASSETS.fetch(request);
   },
 };

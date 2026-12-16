@@ -1,9 +1,10 @@
 /**
  * Upkeep of a running store server: one backup of the embedded database per day (kept for
- * `keep` days) and removal of expired sessions. `startMaintenance` runs it hourly, so a server that
+ * `keep` days), copied to a second folder when one is set (another drive or a flash disk, so a failed
+ * disk does not take the backups with the data), and removal of expired sessions. `startMaintenance` runs it hourly, so a server that
  * was off at night still makes today's backup when it starts.
  */
-import { mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Database } from '#db/client.ts';
 import { todayIso } from '#iran/jalali.ts';
@@ -45,12 +46,38 @@ export async function dailyBackup(
   return written;
 }
 
+/**
+ * Copies the daily backups of `from` that `to` lacks, then keeps the newest `keep` there. Returns how
+ * many were copied.
+ */
+export async function copyBackups(from: string, to: string, keep: number): Promise<number> {
+  await mkdir(to, { recursive: true });
+  const present = new Set((await readdir(to)).filter((f) => DAILY.test(f)));
+  const wanted = (await readdir(from))
+    .filter((f) => DAILY.test(f))
+    .sort()
+    .slice(-keep);
+  let copied = 0;
+  for (const name of wanted) {
+    if (present.has(name)) continue;
+    await copyFile(join(from, name), join(to, `${name}.partial`));
+    await rename(join(to, `${name}.partial`), join(to, name));
+    present.add(name);
+    copied++;
+  }
+  const all = [...present].sort();
+  for (const old of all.slice(0, Math.max(0, all.length - keep))) await unlink(join(to, old));
+  return copied;
+}
+
 export type Maintenance = { stop(): void; runNow(): Promise<void> };
 
 export function startMaintenance(opts: {
   database: Pick<Database, 'dump'>;
   purgeExpiredSessions: () => Promise<void>;
   backupDir: string;
+  /** A second folder that receives a copy of each daily backup. */
+  backupCopyDir?: string | null;
   backupKeep: number;
   log: (message: string, error?: unknown) => void;
   everyMs?: number;
@@ -64,9 +91,16 @@ export function startMaintenance(opts: {
         if (file) opts.log(`backup written: ${file}`);
       } catch (e) {
         opts.log('maintenance failed', e);
-      } finally {
-        running = null;
       }
+      if (opts.backupCopyDir) {
+        try {
+          const copied = await copyBackups(opts.backupDir, opts.backupCopyDir, opts.backupKeep);
+          if (copied) opts.log(`backups copied to ${opts.backupCopyDir}: ${copied}`);
+        } catch (e) {
+          opts.log('backup copy failed', e);
+        }
+      }
+      running = null;
     })();
     return running;
   };

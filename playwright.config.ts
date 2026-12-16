@@ -18,7 +18,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'rm -rf .e2e && npx vite build --logLevel error && node src/server/main.ts',
+    command:
+      'rm -rf .e2e && npx vite build --logLevel error && node scripts/site-build.ts --app dist/web/help && node src/server/main.ts',
     url: `http://localhost:${PORT}/api/health`,
     timeout: 180_000,
     reuseExistingServer: false,

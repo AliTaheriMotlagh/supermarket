@@ -6,6 +6,7 @@
  *     has one home (the Markdown file) and the site follows it.
  *
  *   node scripts/site-build.ts        then: cd site && npx wrangler deploy
+ *   node scripts/site-build.ts --app dist/web/help   the same guide inside the store app (npm run build)
  */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -121,30 +122,67 @@ export function markdown(source: string): { html: string; headings: Heading[] } 
   return { html: out.join('\n'), headings };
 }
 
-function build() {
-  rmSync(dist, { recursive: true, force: true });
-  cpSync(join(site, 'public'), dist, { recursive: true });
-
-  cpSync(join(root, 'desktop', 'src-tauri', 'icons', '128x128.png'), join(dist, 'icon.png'));
+function copyShared(out: string) {
+  cpSync(join(site, 'public', 'style.css'), join(out, 'style.css'));
+  cpSync(join(root, 'desktop', 'src-tauri', 'icons', '128x128.png'), join(out, 'icon.png'));
   const fonts = join(root, 'node_modules', '@fontsource-variable', 'vazirmatn', 'files');
-  mkdirSync(join(dist, 'fonts'), { recursive: true });
+  mkdirSync(join(out, 'fonts'), { recursive: true });
   for (const subset of ['arabic', 'latin'])
     cpSync(
       join(fonts, `vazirmatn-${subset}-wght-normal.woff2`),
-      join(dist, 'fonts', `vazirmatn-${subset}.woff2`),
+      join(out, 'fonts', `vazirmatn-${subset}.woff2`),
     );
+}
 
+/**
+ * The guide page. `site`: /guide/ on the download site. `app`: self-contained (its own styles, fonts
+ * and pictures beside it) for /help/ inside the store app, so help works without the internet; its
+ * header leads back to the app, and it has no inline script (the app's CSP allows none).
+ */
+function guidePage(variant: 'site' | 'app'): string {
   const { html, headings } = markdown(readFileSync(join(root, 'docs', 'user-guide.fa.md'), 'utf8'));
   const toc = headings
     .filter((h) => h.level === 2)
     .map((h) => `<li><a href="#${esc(h.id)}">${esc(h.text.replace(/\*\*/g, ''))}</a></li>`)
     .join('\n');
-  const page = readFileSync(join(site, 'guide.html'), 'utf8')
+  let page = readFileSync(join(site, 'guide.html'), 'utf8')
     .replace('<!-- toc -->', toc)
     .replace('<!-- guide -->', html);
+  if (variant === 'app') {
+    page = page
+      .replaceAll('"../', '"./')
+      .replace(
+        /<nav aria-label="بخش‌ها">[\s\S]*?<\/nav>/,
+        '<nav aria-label="بخش‌ها"><a href="/">بازگشت به برنامه</a></nav>',
+      )
+      .replace(/<a class="brand" href="[^"]*">/, '<a class="brand" href="/">')
+      .replace('href="./#download"', 'href="https://supermarket.remixt.app/#download"')
+      .replace(/<script>[\s\S]*?<\/script>/, '');
+  }
+  return page;
+}
+
+function build() {
+  rmSync(dist, { recursive: true, force: true });
+  cpSync(join(site, 'public'), dist, { recursive: true });
+  copyShared(dist);
   mkdirSync(join(dist, 'guide'), { recursive: true });
-  writeFileSync(join(dist, 'guide', 'index.html'), page);
+  writeFileSync(join(dist, 'guide', 'index.html'), guidePage('site'));
   console.log(`✓ site built in ${dist}`);
 }
 
-if (import.meta.main) build();
+/** The guide inside the store app (`--app dist/web/help`, run after the web app's build). */
+function buildAppHelp(out: string) {
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  copyShared(out);
+  cpSync(join(site, 'public', 'img'), join(out, 'img'), { recursive: true });
+  writeFileSync(join(out, 'index.html'), guidePage('app'));
+  console.log(`✓ in-app help built in ${out}`);
+}
+
+if (import.meta.main) {
+  const app = process.argv.indexOf('--app');
+  if (app > 0) buildAppHelp(resolve(process.argv[app + 1]!));
+  else build();
+}

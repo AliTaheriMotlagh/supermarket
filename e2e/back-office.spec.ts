@@ -73,3 +73,26 @@ test('an unknown address shows the not-found page', async ({ page }) => {
   await page.goto('/no-such-page');
   await expect(page.getByText('این صفحه پیدا نشد')).toBeVisible();
 });
+
+test('the user guide opens from the top bar, served by the store server (works offline)', async ({
+  page,
+}) => {
+  const errors = watchErrors(page);
+  await login(page, 'manager');
+  const failed: string[] = [];
+  page.on('response', (r) => r.status() >= 400 && failed.push(`${r.status()} ${r.url()}`));
+  await page.getByRole('link', { name: 'راهنما' }).click();
+  await expect(page).toHaveURL(/\/help\/$/);
+  await expect(page.getByRole('heading', { name: 'راهنمای کاربران', level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'فهرست راهنما' }).getByRole('link')).not.toHaveCount(0);
+  const picture = page.getByRole('img', { name: /صندوق فروش/ }).first();
+  await picture.scrollIntoViewIfNeeded();
+  // Pictures load lazily: wait until this one has arrived from the server.
+  await expect
+    .poll(() => picture.evaluate((i) => (i as unknown as { naturalWidth: number }).naturalWidth))
+    .toBeGreaterThan(0);
+  await page.getByRole('link', { name: 'بازگشت به برنامه' }).click();
+  await expect(page).not.toHaveURL(/help/);
+  expect(errors).toEqual([]);
+  expect(failed).toEqual([]);
+});

@@ -44,6 +44,7 @@ async function main() {
     database,
     purgeExpiredSessions: system.auth.purgeExpiredSessions,
     backupDir: config.backupDir,
+    backupCopyDir: config.backupCopyDir,
     backupKeep: config.backupKeep,
     log,
   });

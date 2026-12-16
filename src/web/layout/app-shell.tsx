@@ -1,6 +1,7 @@
 // Back-office frame: the menu (right, RTL), the top bar and the page.
 
 import {
+  CircleHelp,
   KeyRound,
   LogOut,
   Menu,
@@ -154,6 +155,16 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             <MonitorCog className="size-4.5" />
           </IconButton>
         )}
+        {/* The user guide, served by the store server itself: works without the internet. */}
+        <a
+          href="/help/"
+          aria-label="راهنما"
+          title="راهنما"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2 hover:bg-surface-2"
+        >
+          <CircleHelp className="size-4.5" />
+          <span className="hidden md:inline">راهنما</span>
+        </a>
         <IconButton label={dark ? 'حالت روشن' : 'حالت تیره'} onClick={toggleTheme}>
           {dark ? <Sun className="size-4.5" /> : <Moon className="size-4.5" />}
         </IconButton>

@@ -66,7 +66,12 @@ async function createUser(admin: string, username: string, roleCode: string): Pr
 
 describe('sessions', () => {
   test('health is public; everything else needs a session', async () => {
-    expect((await call('GET', '/api/health')).json).toEqual({ ok: true, db: 'pglite' });
+    expect((await call('GET', '/api/health')).json).toEqual({
+      ok: true,
+      app: 'supermarket',
+      store: expect.any(String),
+      db: 'pglite',
+    });
     const res = await call('GET', '/api/auth/me');
     expect(res.status).toBe(401);
     expect(res.json.error).toMatchObject({ code: 'UNAUTHENTICATED', message: 'لطفاً دوباره وارد شوید' });

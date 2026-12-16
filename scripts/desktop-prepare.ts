@@ -42,6 +42,7 @@ const step = (s: string) => console.log(`\n▸ ${s}`);
 
 step('building the web app');
 run('npx', ['vite', 'build', '--logLevel', 'warn']);
+run('node', ['scripts/site-build.ts', '--app', 'dist/web/help']);
 
 step(`staging the server in ${stage}`);
 rmSync(stage, { recursive: true, force: true });

@@ -59,7 +59,15 @@ export function createApp(system: System, opts: AppOptions = {}) {
   app.use('/api/*', compress(), csrf());
 
   const api = new Hono<Env>();
-  api.get('/health', (c) => c.json({ ok: true, db: opts.database?.kind ?? null }));
+  // Public: the desktop app uses it to find the store server on the network and show the store's name.
+  api.get('/health', async (c) =>
+    c.json({
+      ok: true,
+      app: 'supermarket',
+      store: (await system.settings.get()).store.name,
+      db: opts.database?.kind ?? null,
+    }),
+  );
   api.post('/auth/login', async (c) => {
     const session = await system.auth.login(await body(c), {
       ip: c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? null,

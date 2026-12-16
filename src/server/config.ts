@@ -23,6 +23,7 @@ const EnvSchema = z.object({
   SEED_DEMO: flag.default(false),
   BACKUP_DIR: z.string().default('./backups'),
   BACKUP_KEEP: z.coerce.number().int().min(1).default(14),
+  BACKUP_COPY_DIR: z.string().optional(),
   WEB_ROOT: z.string().optional(),
   SECURE_COOKIES: flag.default(false),
   MOADIAN_PRIVATE_KEY_FILE: z.string().optional(),
@@ -40,6 +41,8 @@ export type Config = {
   seedDemo: boolean;
   backupDir: string;
   backupKeep: number;
+  /** A second folder for copies of the daily backups (another drive or a flash disk), or null. */
+  backupCopyDir: string | null;
   /** Built web app to serve, or null when it is not built (development: Vite serves it). */
   webRoot: string | null;
   secureCookies: boolean;
@@ -73,6 +76,7 @@ export function loadConfig(
     seedDemo: e.SEED_DEMO,
     backupDir: resolve(cwd, e.BACKUP_DIR),
     backupKeep: e.BACKUP_KEEP,
+    backupCopyDir: e.BACKUP_COPY_DIR ? resolve(cwd, e.BACKUP_COPY_DIR) : null,
     webRoot: existsSync(join(webRoot, 'index.html')) ? webRoot : null,
     secureCookies: e.SECURE_COOKIES,
     moadian: moadianCredentials(e, cwd),

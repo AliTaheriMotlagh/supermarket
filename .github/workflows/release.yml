@@ -4,7 +4,8 @@
 #   2. runs the full checks,
 #   3. builds the Windows installer and both macOS installers with their signed update bundles,
 #   4. uploads them to the download site (supermarket.remixt.app), which the installed apps read for
-#      updates, deploys the site, and tags the commit with a GitHub release as an archive.
+#      updates, deploys the site, and tags the commit with a GitHub release holding the same files
+#      (the second download and update source, scripts/release-mirror.ts).
 # Run by hand (Actions tab) it checks and builds only; the installers are the run's artifacts.
 name: release
 on:
@@ -124,11 +125,16 @@ jobs:
         with: { path: release, pattern: supermarket-* }
       - name: Upload to the download site
         run: node scripts/release-publish.ts release
+      - name: WebView2 offline installer on the site (for Windows PCs without it or without internet)
+        run: |
+          url=https://supermarket.remixt.app/files/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
+          if curl -sfI "$url" >/dev/null; then echo "already on the site"; exit 0; fi
+          curl -sSfL --retry 5 -o webview2.exe "https://go.microsoft.com/fwlink/?linkid=2124701"
+          cd site && npx --yes wrangler@4 r2 object put supermarket-downloads/files/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe \
+            --file ../webview2.exe --remote --content-type application/vnd.microsoft.portable-executable
       - name: Deploy the site
         run: npm run site:deploy
-      - name: Tag and GitHub release (archive)
+      - name: Tag and mirror to a GitHub release (second download and update source)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          node -p "require('./release/release.json').notes" > notes.md
-          find release -type f -name 'Supermarket_*' -print0 | xargs -0 gh release create "v$V" --target "$GITHUB_SHA" --title "v$V" --notes-file notes.md
+        run: node scripts/release-mirror.ts --target "$GITHUB_SHA"

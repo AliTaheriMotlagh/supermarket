@@ -9,11 +9,16 @@
 //! reports print without a dialog on Windows (WebView2 `PrintAsync` to the default printer); other
 //! documents, and everything on macOS, open the print dialog. New versions are offered at start-up
 //! and installed after the user agrees (signed updates from the store's download site).
+//!
+//! Everything works without the internet, on the store's network alone. A register finds the store
+//! server by itself (and again when the server's address changes); the app starts with the computer;
+//! the server computer does not sleep while it serves; the server can restore a backup and copy its
+//! daily backups to a second folder (another drive or a flash disk).
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::collections::HashMap;
@@ -22,6 +27,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_autostart::{ManagerExt, MacosLauncher};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -38,6 +44,10 @@ struct DesktopConfig {
     port: Option<u16>,
     /// Server mode: load the demo store into an empty database.
     seed_demo: Option<bool>,
+    /// Client mode: the store name the server reported, to find the same store again.
+    server_store: Option<String>,
+    /// Server mode: a second folder for copies of the daily backups.
+    backup_copy_dir: Option<String>,
 }
 
 #[derive(Default)]
@@ -199,33 +209,63 @@ fn healthy(addr: &SocketAddr) -> bool {
     matches!(stream.read(&mut head), Ok(n) if n >= 12 && head[9..12] == *b"200")
 }
 
+/// The bundled Node running one of the server's scripts (main.ts, cli.ts) on this computer's data.
+fn server_command(app: &AppHandle, config: &DesktopConfig, script: &str) -> Command {
+    let resources = app.path().resource_dir().expect("resource dir").join("app");
+    let data = app.path().app_data_dir().expect("data dir");
+    let mut cmd = Command::new(node_path());
+    cmd.arg("--disable-warning=ExperimentalWarning")
+        .arg(resources.join("src").join("server").join(script))
+        .current_dir(&resources)
+        .env("DATA_DIR", data.join("db"))
+        .env("BACKUP_DIR", data.join("backups"))
+        .env("WEB_ROOT", resources.join("dist").join("web"));
+    if let Some(dir) = &config.backup_copy_dir {
+        cmd.env("BACKUP_COPY_DIR", dir);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+/// The store server must not sleep while registers depend on it (the screen may still turn off).
+fn keep_awake() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        #[cfg(windows)]
+        std::thread::spawn(|| {
+            use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+            // Holds while this thread lives, i.e. until the app exits.
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+            loop {
+                std::thread::park();
+            }
+        });
+        #[cfg(target_os = "macos")]
+        {
+            let _ = Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn();
+        }
+    });
+}
+
 fn start_server(app: &AppHandle, config: &DesktopConfig) {
     stop_server(app);
     let port = config.port.unwrap_or(DEFAULT_PORT);
     let Some((log_path, log)) = log_file(app) else {
         return show_setup(app, Some("پوشه گزارش برنامه ساخته نشد"));
     };
-    let resources = app.path().resource_dir().expect("resource dir").join("app");
-    let data = app.path().app_data_dir().expect("data dir");
-    let mut cmd = Command::new(node_path());
-    cmd.arg("--disable-warning=ExperimentalWarning")
-        .arg(resources.join("src").join("server").join("main.ts"))
-        .current_dir(&resources)
-        .env("PORT", port.to_string())
+    let mut cmd = server_command(app, config, "main.ts");
+    cmd.env("PORT", port.to_string())
         .env("HOST", "0.0.0.0")
-        .env("DATA_DIR", data.join("db"))
-        .env("BACKUP_DIR", data.join("backups"))
-        .env("WEB_ROOT", resources.join("dist").join("web"))
         .env("SEED_DEMO", if config.seed_demo.unwrap_or(false) { "true" } else { "false" })
         .env("STOP_ON_STDIN_CLOSE", "1")
         .stdin(Stdio::piped())
         .stdout(log.try_clone().map(Stdio::from).unwrap_or(Stdio::null()))
         .stderr(Stdio::from(log));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    keep_awake();
     let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return show_setup(app, Some(&format!("اجرای سرور ممکن نشد: {e}"))),
@@ -260,24 +300,114 @@ fn start_server(app: &AppHandle, config: &DesktopConfig) {
 
 // ———————————————————————————————— Client mode
 
+fn connect(app: &AppHandle, server: &str) {
+    let url = Url::parse(server).unwrap();
+    *app.state::<AppState>().origin.lock().unwrap() = origin_of(&url);
+    show(app, url);
+}
+
+/// Opens the saved store server; when it does not answer (the server computer got a new address from
+/// the router), looks for the same store on the network and follows it.
 fn start_client(app: &AppHandle, config: &DesktopConfig) {
     let Some(server) = config.server_url.clone() else { return show_setup(app, None) };
     let url = Url::parse(&server).unwrap();
-    *app.state::<AppState>().origin.lock().unwrap() = origin_of(&url);
-    let reachable = url
-        .socket_addrs(|| Some(DEFAULT_PORT))
-        .ok()
-        .and_then(|addrs| addrs.into_iter().next())
-        .map(|a| healthy(&a))
-        .unwrap_or(false);
-    if reachable {
-        show(app, url);
-    } else {
-        show_setup(
-            app,
-            Some(&format!("سرور فروشگاه در {server} پاسخ نمی‌دهد. روشن بودن رایانه سرور و اتصال شبکه را بررسی کنید.")),
-        );
+    let addr = url.socket_addrs(|| Some(DEFAULT_PORT)).ok().and_then(|a| a.into_iter().next());
+    if addr.is_some_and(|a| probe(&a, Duration::from_secs(2)).is_some()) {
+        return connect(app, &server);
     }
+    let port = url.port().unwrap_or(DEFAULT_PORT);
+    let found = find_servers_on_lan(port);
+    let same = found.iter().find(|f| config.server_store.is_some() && Some(&f.store) == config.server_store.as_ref());
+    // One store, perhaps seen through several network adapters of the same computer.
+    let one_store = !found.is_empty() && found.iter().all(|f| f.store == found[0].store);
+    let pick = same.or(if one_store { found.first() } else { None });
+    if let Some(f) = pick {
+        let mut moved = config.clone();
+        moved.server_url = Some(f.url.clone());
+        moved.server_store = Some(f.store.clone());
+        let _ = save_config(app, &moved);
+        return connect(app, &f.url);
+    }
+    show_setup(
+        app,
+        Some(&format!(
+            "سرور فروشگاه در {server} پاسخ نمی‌دهد و در شبکه هم پیدا نشد. روشن بودن رایانه سرور، باز بودن برنامه روی آن و اتصال شبکه را بررسی کنید."
+        )),
+    );
+}
+
+// ———————————————————————————————— Finding the store server on the network
+
+#[derive(Serialize, Clone, Debug)]
+struct FoundServer {
+    url: String,
+    store: String,
+}
+
+/// Asks `addr` for /api/health; the store's name when it is this app's server.
+fn probe(addr: &SocketAddr, connect_timeout: Duration) -> Option<String> {
+    let mut stream = TcpStream::connect_timeout(addr, connect_timeout).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
+    stream.write_all(format!("GET /api/health HTTP/1.0\r\nHost: {addr}\r\n\r\n").as_bytes()).ok()?;
+    let mut buf = Vec::new();
+    stream.take(64 * 1024).read_to_end(&mut buf).ok()?;
+    parse_health(&String::from_utf8_lossy(&buf))
+}
+
+fn parse_health(response: &str) -> Option<String> {
+    let (head, body) = response.split_once("\r\n\r\n")?;
+    if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+    let ours = json.get("app").and_then(|a| a.as_str()) == Some("supermarket")
+        // Version 0.1.0 servers answer without "app".
+        || (json.get("ok") == Some(&serde_json::Value::Bool(true)) && json.get("db").is_some());
+    ours.then(|| json.get("store").and_then(|s| s.as_str()).unwrap_or("").to_string())
+}
+
+/// Every address of this computer's private IPv4 networks (each /24 around its own address).
+fn lan_candidates() -> Vec<Ipv4Addr> {
+    let mut out = Vec::new();
+    for iface in if_addrs::get_if_addrs().unwrap_or_default() {
+        if iface.is_loopback() {
+            continue;
+        }
+        if let IpAddr::V4(ip) = iface.ip() {
+            if !ip.is_private() {
+                continue;
+            }
+            let [a, b, c, _] = ip.octets();
+            for d in 1..=254u8 {
+                let candidate = Ipv4Addr::new(a, b, c, d);
+                if !out.contains(&candidate) {
+                    out.push(candidate);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The store servers answering on `port` in this computer's networks (a few seconds).
+fn find_servers_on_lan(port: u16) -> Vec<FoundServer> {
+    let candidates = lan_candidates();
+    let found = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for chunk in candidates.chunks(8) {
+            let found = &found;
+            scope.spawn(move || {
+                for ip in chunk {
+                    if let Some(store) = probe(&SocketAddr::from((*ip, port)), Duration::from_millis(400)) {
+                        found.lock().unwrap().push(FoundServer { url: format!("http://{ip}:{port}"), store });
+                    }
+                }
+            });
+        }
+    });
+    let mut servers = found.into_inner().unwrap();
+    servers.sort_by(|a, b| a.url.cmp(&b.url));
+    servers
 }
 
 fn start(app: &AppHandle) {
@@ -311,17 +441,25 @@ fn choose_mode(
     port: Option<u16>,
     seed_demo: Option<bool>,
 ) -> Result<(), String> {
-    let config = match mode.as_str() {
-        "server" => DesktopConfig { mode: Some(mode), port: Some(port.unwrap_or(DEFAULT_PORT)), seed_demo, server_url: None },
-        "client" => DesktopConfig {
-            mode: Some(mode),
-            server_url: Some(normalize_server(server_url.as_deref().unwrap_or(""))?),
-            port: None,
-            seed_demo: None,
-        },
+    let mut config = load_config(&app);
+    match mode.as_str() {
+        "server" => {
+            config.port = Some(port.unwrap_or(DEFAULT_PORT));
+            config.seed_demo = seed_demo;
+        }
+        "client" => {
+            let server = normalize_server(server_url.as_deref().unwrap_or(""))?;
+            let url = Url::parse(&server).map_err(|e| e.to_string())?;
+            let addr = url.socket_addrs(|| Some(DEFAULT_PORT)).ok().and_then(|a| a.into_iter().next());
+            config.server_store = addr.and_then(|a| probe(&a, Duration::from_secs(3)));
+            config.server_url = Some(server);
+        }
         _ => return Err("حالت نامعتبر است".into()),
-    };
+    }
+    config.mode = Some(mode);
     save_config(&app, &config)?;
+    // A register or the store server is ready as soon as the computer is turned on.
+    let _ = app.autolaunch().enable();
     std::thread::spawn(move || start(&app));
     Ok(())
 }
@@ -342,6 +480,109 @@ fn reset_mode(app: AppHandle) -> Result<(), String> {
         show_setup(&app, None);
     });
     Ok(())
+}
+
+/// Looks for store servers on this computer's networks, for the setup page.
+#[tauri::command]
+async fn find_servers(port: Option<u16>) -> Vec<FoundServer> {
+    let port = port.unwrap_or(DEFAULT_PORT);
+    tauri::async_runtime::spawn_blocking(move || find_servers_on_lan(port)).await.unwrap_or_default()
+}
+
+fn require_server(app: &AppHandle) -> Result<DesktopConfig, String> {
+    let config = load_config(app);
+    if config.mode.as_deref() != Some("server") {
+        return Err("این کار فقط روی رایانه سرور فروشگاه انجام می‌شود".into());
+    }
+    Ok(config)
+}
+
+/// Replaces the store's data with a backup file the user picks. The current data is kept aside (next
+/// to the data folder), never deleted. Returns false when the user cancels.
+#[tauri::command]
+async fn restore_backup(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Also on a fresh install (a new or reinstalled server computer): the computer becomes the server.
+        let mut config = load_config(&app);
+        if config.mode.as_deref() == Some("client") {
+            return Err("این کار فقط روی رایانه سرور فروشگاه انجام می‌شود".into());
+        }
+        let backups = app.path().app_data_dir().map_err(|e| e.to_string())?.join("backups");
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("انتخاب فایل پشتیبان")
+            .add_filter("پشتیبان سوپرمارکت", &["gz"])
+            .set_directory(backups)
+            .blocking_pick_file()
+        else {
+            return Ok(false);
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        let sure = app
+            .dialog()
+            .message(format!(
+                "داده‌های فعلی فروشگاه کنار گذاشته و داده‌های این پشتیبان جایگزین آن می‌شود:\n\n{}\n\nصندوق‌ها تا پایان کار (حدود یک دقیقه) به سرور دسترسی ندارند.",
+                path.display()
+            ))
+            .title("بازگردانی از پشتیبان")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("بازگردانی".into(), "انصراف".into()))
+            .blocking_show();
+        if !sure {
+            return Ok(false);
+        }
+        stop_server(&app);
+        if config.mode.is_none() {
+            config.mode = Some("server".into());
+            config.port.get_or_insert(DEFAULT_PORT);
+            config.seed_demo = Some(false);
+        }
+        let output = server_command(&app, &config, "cli.ts").arg("restore").arg(&path).arg("--force").output();
+        let failure = match output {
+            Ok(o) if o.status.success() => None,
+            Ok(o) => Some(String::from_utf8_lossy(&o.stderr).lines().rev().take(6).collect::<Vec<_>>().join("\n")),
+            Err(e) => Some(e.to_string()),
+        };
+        if let Some(reason) = &failure {
+            app.dialog()
+                .message(format!("بازگردانی انجام نشد؛ داده‌های قبلی دست نخورده است.\n\n{reason}"))
+                .kind(MessageDialogKind::Error)
+                .blocking_show();
+        }
+        if failure.is_none() {
+            save_config(&app, &config)?;
+            let _ = app.autolaunch().enable();
+        }
+        let handle = app.clone();
+        std::thread::spawn(move || start(&handle));
+        Ok(failure.is_none())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Picks (or, with `clear`, removes) the second folder for backup copies; the server restarts to use
+/// it. Returns the folder now in use.
+#[tauri::command]
+async fn choose_backup_copy_dir(app: AppHandle, clear: Option<bool>) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut config = require_server(&app)?;
+        if clear.unwrap_or(false) {
+            config.backup_copy_dir = None;
+        } else {
+            let Some(dir) = app.dialog().file().set_title("پوشه دوم پشتیبان").blocking_pick_folder() else {
+                return Ok(config.backup_copy_dir);
+            };
+            config.backup_copy_dir = Some(dir.into_path().map_err(|e| e.to_string())?.display().to_string());
+        }
+        save_config(&app, &config)?;
+        let handle = app.clone();
+        std::thread::spawn(move || start(&handle));
+        Ok(config.backup_copy_dir)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Opens a print view of the store server in its own window; the page calls `print_ready` when its
@@ -470,8 +711,19 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![desktop_info, choose_mode, retry, reset_mode, print_url, print_ready])
+        .invoke_handler(tauri::generate_handler![
+            desktop_info,
+            choose_mode,
+            retry,
+            reset_mode,
+            find_servers,
+            restore_backup,
+            choose_backup_copy_dir,
+            print_url,
+            print_ready
+        ])
         .setup(|app| {
             build_main_window(app.handle())?;
             let handle = app.handle().clone();
@@ -516,5 +768,35 @@ mod tests {
         assert!(is_setup_page(&Url::parse("tauri://localhost/index.html").unwrap()));
         assert!(is_setup_page(&Url::parse("http://tauri.localhost/index.html?error=x").unwrap()));
         assert!(!is_setup_page(&Url::parse("http://evil.example/").unwrap()));
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+
+    #[test]
+    fn health_of_our_server_gives_the_store_name() {
+        let ok = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"ok\":true,\"app\":\"supermarket\",\"store\":\"فروشگاه من\",\"db\":\"pglite\"}";
+        assert_eq!(parse_health(ok).as_deref(), Some("فروشگاه من"));
+        let old = "HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"db\":\"pglite\"}";
+        assert_eq!(parse_health(old).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn other_devices_are_not_servers() {
+        assert_eq!(parse_health("HTTP/1.1 404 Not Found\r\n\r\n{}"), None);
+        assert_eq!(parse_health("HTTP/1.1 200 OK\r\n\r\n<html>router</html>"), None);
+        assert_eq!(parse_health("HTTP/1.1 200 OK\r\n\r\n{\"ok\":true}"), None);
+    }
+
+    /// Against a real server: `SUPERMARKET_TEST_PORT=3196 cargo test -- --ignored` with one running.
+    #[test]
+    #[ignore]
+    fn finds_a_running_server_on_the_network() {
+        let port: u16 = std::env::var("SUPERMARKET_TEST_PORT").unwrap().parse().unwrap();
+        let found = find_servers_on_lan(port);
+        assert!(!found.is_empty(), "no server found on port {port}");
+        println!("{found:?}");
     }
 }

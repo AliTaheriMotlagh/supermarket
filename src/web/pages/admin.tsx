@@ -1,8 +1,8 @@
 // Administration: store settings (tax, rounding, scale labels, receipt), checkout registers, users and
 // roles with grouped permissions, the audit log, backup download, and the not-found page.
 
-import { Compass, DatabaseBackup, Pencil, Plus, Save } from 'lucide-react';
-import { useState } from 'react';
+import { Compass, DatabaseBackup, FolderInput, Pencil, Plus, RotateCcw, Save } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { AuditEntry, Role, User } from '#contracts/auth.ts';
 import type { Page } from '#contracts/common.ts';
@@ -37,6 +37,7 @@ import {
 import { EntityDialog, EntityPage } from '../components/crud.tsx';
 import { FormSection, Toolbar } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
+import { desktop, isDesktop } from '../lib/desktop.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -197,6 +198,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
           </div>
         </FormSection>
         <ServerAddresses />
+        <DesktopBackups />
         <MoadianSettings
           v={v.moadian}
           set={(patch) => set('moadian', patch)}
@@ -928,6 +930,66 @@ function ServerAddresses() {
           </li>
         ))}
       </ul>
+    </FormSection>
+  );
+}
+
+type DesktopInfo = { config: { mode?: string | null; backupCopyDir?: string | null } };
+
+/**
+ * In the desktop app on the store server: a second folder for the daily backups (another drive or a
+ * flash disk, so a failed disk or a reinstalled Windows does not take them too) and restoring one.
+ */
+function DesktopBackups() {
+  const [info, setInfo] = useState<DesktopInfo | null>(null);
+  const { toast } = useFeedback();
+  useEffect(() => {
+    if (isDesktop())
+      desktop<DesktopInfo>('desktop_info')
+        .then(setInfo)
+        .catch(() => setInfo(null));
+  }, []);
+  if (info?.config.mode !== 'server') return null;
+  const dir = info.config.backupCopyDir ?? null;
+  const run = (cmd: string, args?: Record<string, unknown>) =>
+    desktop(cmd, args).catch((e: unknown) => toast(String(e), 'error'));
+  return (
+    <FormSection title="پشتیبان روی این رایانه">
+      <p className="mb-3 text-sm text-ink-2">
+        هر روز خودکار از داده‌ها پشتیبان گرفته می‌شود. یک پوشه دوم روی درایو دیگر یا فلش انتخاب کنید تا هر روز
+        یک نسخه هم آنجا ذخیره شود؛ اگر دیسک یا ویندوز این رایانه خراب شود، داده‌ها با «بازگردانی از پشتیبان»
+        روی رایانه جدید برمی‌گردند.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          dir={dir ? 'ltr' : undefined}
+          className="rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-sm text-ink-2"
+        >
+          {dir ?? 'پوشه دوم انتخاب نشده است'}
+        </span>
+        <Button
+          variant="secondary"
+          icon={<FolderInput className="size-4" />}
+          onClick={() => run('choose_backup_copy_dir')}
+        >
+          {dir ? 'تغییر پوشه دوم' : 'انتخاب پوشه دوم'}
+        </Button>
+        {dir && (
+          <Button variant="ghost" onClick={() => run('choose_backup_copy_dir', { clear: true })}>
+            حذف پوشه دوم
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          icon={<RotateCcw className="size-4" />}
+          onClick={() => run('restore_backup')}
+        >
+          بازگردانی از پشتیبان
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-ink-3">
+        تغییر پوشه و بازگردانی، سرور را دوباره راه‌اندازی می‌کند و صندوق‌ها چند ثانیه منتظر می‌مانند.
+      </p>
     </FormSection>
   );
 }

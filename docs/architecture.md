@@ -41,6 +41,7 @@ The checkout screen (`src/web/pos`) keeps the whole catalog in memory and in Ind
 
 - **سامانه مؤدیان** (`#moadian`): a queue of electronic invoices (`tax_invoices`), filled from sales and returns and drained every minute by the server: build, sign (JWS RS256), encrypt (JWE RSA-OAEP-256 + A256GCM), send, then ask for the outcome. The invoice and tax id follow INTA's documents and are tested against their official examples ([ADR 0008](adr/0008-tax-invoices-from-a-queue.md)).
 - **Card readers** (`#cardreader`): the register asks the server to charge; the server calls the register's reader through a driver, a simulator or a bridge service per PSP ([ADR 0009](adr/0009-card-readers-through-a-bridge.md)).
+- **Speed** comes from the database and the bytes on the wire, not the language: the server stays in TypeScript ([ADR 0010](adr/0010-stay-on-node-measure-before-rewriting.md)); `npm run bench` holds the budgets.
 
 ## The web app
 

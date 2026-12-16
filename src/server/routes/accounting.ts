@@ -1,3 +1,4 @@
+import { FiscalYearInput } from '#contracts/accounting.ts';
 // Chart of accounts, detail accounts, vouchers, fiscal years and financial statements.
 
 import { Hono } from 'hono';
@@ -54,8 +55,8 @@ export function accountingRoutes({ accounting }: System) {
     })
     .get('/fiscal-years', read, async (c) => c.json(await accounting.listFiscalYears()))
     .post('/fiscal-years', perm('accounting.close'), async (c) => {
-      const { jalaliYear } = (await body(c)) as { jalaliYear: number };
-      return c.json(await accounting.ensureFiscalYear(Number(jalaliYear)), 201);
+      const { jalaliYear } = FiscalYearInput.parse(await body(c));
+      return c.json(await accounting.ensureFiscalYear(jalaliYear), 201);
     })
     .post('/fiscal-years/:id/close', perm('accounting.close'), async (c) =>
       c.json(await accounting.closeFiscalYear(actor(c), idParam(c))),

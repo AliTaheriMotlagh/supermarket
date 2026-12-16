@@ -30,3 +30,5 @@ The font is Vazirmatn; numbers in columns use the `num` class (tabular figures).
 - Amounts reach components as integer Rial and quantities as thousandths; components convert for display and input.
 - Inputs report exactly the value they display.
 - Every chart sits in a `ChartCard` with a table view; time runs right to left; one hero figure per view.
+- Phones: `DataTable` rows become label/value cards below 640px (`.table-stack` in theme.css); give a column `mobile: 'hide'` to leave it out there, and use string headers so the card can name the value.
+- Touch screens (`pointer: coarse`) get 44px buttons and fields with 16px text (no zoom on focus); add `pointer-coarse:` sizes to any new hit target smaller than that.

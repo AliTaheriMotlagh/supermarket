@@ -333,3 +333,34 @@ describe('web app hosting', () => {
     expect(await plain.text()).toBe(js);
   });
 });
+
+describe('every write route refuses bad input in Persian', () => {
+  test('an empty or malformed body gets a 4xx with a Persian message, never a 500', async () => {
+    const admin = await login('admin', 'admin1234');
+    const writes = app.routes.filter(
+      (r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method) && r.path.startsWith('/api/'),
+    );
+    const seen = new Set<string>();
+    const failures: string[] = [];
+    for (const r of writes) {
+      const path = r.path.replace(/:[a-zA-Z]+/g, '999999').replace(/\*$/, '');
+      if (
+        seen.has(`${r.method} ${path}`) ||
+        path.includes('/auth/logout') ||
+        path.includes('/system/restore')
+      )
+        continue;
+      seen.add(`${r.method} ${path}`);
+      for (const body of [{}, { lines: 'x', amount: -5, date: '2026-13-45', name: '' }]) {
+        const res = await call(r.method, path, { cookie: admin, body });
+        const message: string = res.json?.error?.message ?? '';
+        if (res.status >= 500 || (res.status >= 400 && !/[؀-ۿ]/.test(message)))
+          failures.push(
+            `${r.method} ${path} ${JSON.stringify(body)} → ${res.status} ${message || res.text.slice(0, 80)}`,
+          );
+      }
+    }
+    expect(seen.size).toBeGreaterThan(40);
+    expect(failures).toEqual([]);
+  });
+});

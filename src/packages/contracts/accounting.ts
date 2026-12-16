@@ -90,7 +90,13 @@ export const LedgerQuery = DateRangeQuery.extend({
 });
 export const StatementQueryFY = DateRangeQuery.extend({ fiscalYearId: queryId });
 
-export const FiscalYearInput = z.object({ jalaliYear: z.number().int().min(1390).max(1500) });
+export const FiscalYearInput = z.object({
+  jalaliYear: z
+    .number({ error: 'سال مالی را وارد کنید' })
+    .int('سال مالی را وارد کنید')
+    .min(1390, 'سال مالی از ۱۳۹۰ به بعد است')
+    .max(1500, 'سال مالی تا ۱۵۰۰ است'),
+});
 
 export type FiscalYear = {
   id: number;

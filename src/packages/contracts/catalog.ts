@@ -192,3 +192,46 @@ export type PriceChange = {
   newValue: number;
   userName: string | null;
 };
+
+/**
+ * One product row of a file from another program or a supplier's price list (ورود از فایل). Text names
+ * (group, brand, unit) are matched to the store's, and created when missing. An existing product is
+ * found by barcode, then by code, and only the fields the file carries change.
+ */
+export const ProductImportRow = z.object({
+  /** The row's number in the file, for messages. */
+  row: z.number().int().positive(),
+  name: z.string().trim().max(200).optional(),
+  code: z.string().trim().max(30).optional(),
+  barcode: z.string().trim().max(40).optional(),
+  category: z.string().trim().max(100).optional(),
+  brand: z.string().trim().max(100).optional(),
+  unit: z.string().trim().max(40).optional(),
+  salePrice: rial.optional(),
+  wholesalePrice: rial.optional(),
+  consumerPrice: rial.optional(),
+  /** Purchase price: the cost of the opening stock. */
+  purchasePrice: rial.optional(),
+  /** Opening stock, thousandths of the product's unit. */
+  qty: z.number().int().min(0).max(MAX_QTY_MILLI, 'مقدار بیش از حد مجاز است').optional(),
+  taxId: z.string().trim().max(20).optional(),
+  vatExempt: z.boolean().optional(),
+});
+export type ProductImportRow = z.infer<typeof ProductImportRow>;
+
+export const ProductImportInput = z.object({
+  /** Each row is checked on its own, so one bad row does not hold back the rest. */
+  rows: z.array(z.unknown()).min(1, 'فایل ردیفی ندارد').max(2000, 'حداکثر ۲۰۰۰ ردیف در هر بار'),
+  /** Only check: report what would happen and write nothing. */
+  dryRun: z.boolean().default(false),
+  /** Record the rows' quantities as opening stock of this warehouse. */
+  warehouseId: optionalId,
+});
+
+export type ProductImportResult = {
+  created: number;
+  updated: number;
+  errors: { row: number; message: string }[];
+  /** Opening stock lines (new and updated products with a quantity). */
+  stock: { productId: number; qty: number; unitCost: number }[];
+};

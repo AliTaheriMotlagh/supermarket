@@ -2,11 +2,12 @@
 
 import { Hono } from 'hono';
 import { barcodeSvg } from '#barcode/svg.ts';
-import { AppError } from '#platform/errors.ts';
+import { ProductImportInput } from '#contracts/catalog.ts';
+import { AppError, ensure } from '#platform/errors.ts';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
 
-export function catalogRoutes({ catalog }: System) {
+export function catalogRoutes({ catalog, inventory }: System) {
   const ok = { ok: true };
   return (
     new Hono<Env>()
@@ -48,6 +49,25 @@ export function catalogRoutes({ catalog }: System) {
       .put('/products/:id', perm('catalog.write'), async (c) => {
         await catalog.update(actor(c), idParam(c), await body(c));
         return c.json(ok);
+      })
+      // From a file: products, and with a warehouse their quantities as one opening-stock document.
+      .post('/products/import', perm('catalog.write'), async (c) => {
+        const who = actor(c);
+        const input = ProductImportInput.parse(await body(c));
+        if (input.warehouseId)
+          ensure(who.permissions.has('inventory.write'), 'ثبت موجودی اول دوره نیاز به دسترسی انبار دارد');
+        const result = await catalog.importProducts(who, input);
+        let stockDocId: number | null = null;
+        if (input.warehouseId && !input.dryRun && result.stock.length)
+          stockDocId = (
+            await inventory.createDoc(who, {
+              kind: 'opening',
+              warehouseId: input.warehouseId,
+              note: 'موجودی اول دوره از فایل',
+              lines: result.stock,
+            })
+          ).id;
+        return c.json({ ...result, stockDocId });
       })
       .post('/products/bulk-price', perm('catalog.price'), async (c) =>
         c.json(await catalog.bulkPrice(actor(c), await body(c))),

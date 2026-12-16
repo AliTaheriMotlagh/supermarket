@@ -1,6 +1,7 @@
 // Back-office frame: the menu (right, RTL), the top bar and the page.
 
 import {
+  ALargeSmall,
   ChevronDown,
   CircleHelp,
   Download,
@@ -79,7 +80,10 @@ export function AppShell() {
               </div>
             }
           >
-            <Outlet />
+            {/* Each page slides in softly; the key restarts the motion on every move to another page. */}
+            <div key={location.pathname} className="animate-page-in">
+              <Outlet />
+            </div>
           </Suspense>
         </main>
       </div>
@@ -161,6 +165,14 @@ function AccountMenu() {
       document.removeEventListener('keydown', esc);
     };
   }, [open]);
+  const [large, setLarge] = useState(() => document.documentElement.dataset.size === 'large');
+  const toggleSize = () => {
+    const next = !large;
+    if (next) document.documentElement.dataset.size = 'large';
+    else delete document.documentElement.dataset.size;
+    localStorage.setItem('text-size', next ? 'large' : 'normal');
+    setLarge(next);
+  };
   const run = (fn: () => void) => () => {
     setOpen(false);
     fn();
@@ -220,7 +232,7 @@ function AccountMenu() {
       {open && (
         <div
           role="menu"
-          className="absolute top-full left-0 z-50 mt-1 w-64 rounded-xl border border-line bg-surface p-1.5 shadow-pop"
+          className="absolute top-full left-0 z-50 mt-1 w-64 animate-pop-in rounded-xl border border-line bg-surface p-1.5 shadow-pop"
         >
           <div className="px-3 pt-1.5 pb-2 sm:hidden">
             <div className="text-sm font-medium">{me.fullName}</div>
@@ -235,6 +247,10 @@ function AccountMenu() {
           <button type="button" role="menuitem" className={item} onClick={run(() => setDialog('password'))}>
             <KeyRound />
             تغییر رمز عبور
+          </button>
+          <button type="button" role="menuitem" className={item} onClick={run(toggleSize)}>
+            <ALargeSmall />
+            {large ? 'متن معمولی' : 'متن درشت'}
           </button>
           <button type="button" role="menuitem" className={item} onClick={run(toggleTheme)}>
             {dark ? <Sun /> : <Moon />}

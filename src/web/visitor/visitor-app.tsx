@@ -82,7 +82,7 @@ export function VisitorApp() {
           <LogOut className="size-5" />
         </IconButton>
       </header>
-      <main className="grow p-3 pb-24">
+      <main key={tab} className="grow animate-page-in p-3 pb-24">
         {tab === 'customers' && (
           <Customers
             onOrder={(c) => {

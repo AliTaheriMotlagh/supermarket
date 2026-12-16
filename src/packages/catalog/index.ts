@@ -17,6 +17,9 @@ import {
   type PosItem,
   type PriceChange,
   type Product,
+  ProductImportInput,
+  type ProductImportResult,
+  ProductImportRow,
   ProductInput,
   ProductQuery,
   type ProductRow,
@@ -39,7 +42,7 @@ import { percentOf, roundTo } from '#iran/money.ts';
 import { normalizeFa, searchKey, toEnDigits, toFaDigits } from '#iran/text.ts';
 import type { Actor } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
-import { ensure, notFound } from '#platform/errors.ts';
+import { ensure, notFound, toErrorResponse } from '#platform/errors.ts';
 import type { SettingsModule } from '#settings/index.ts';
 import { nextCategoryCode, nextProductCode } from './lib/codes.ts';
 import { loadPosItems } from './lib/pos.ts';
@@ -249,6 +252,176 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
     return c;
   }
 
+  async function createIn(tx: Db, actor: Actor, p: ProductInput): Promise<{ id: number; code: string }> {
+    const codes = await validate(tx, p);
+    const code = p.code ? toEnDigits(p.code) : await nextProductCode(tx, await categoryOf(tx, p.categoryId));
+    const [row] = await tx
+      .insert(products)
+      .values({ ...(await fields(tx, p)), code })
+      .returning({ id: products.id });
+    await saveChildren(tx, row!.id, p, codes);
+    await audit(tx, actor, 'create', 'product', row!.id, { code, name: p.name });
+    return { id: row!.id, code };
+  }
+
+  async function updateIn(tx: Db, actor: Actor, id: number, p: ProductInput): Promise<void> {
+    const [before] = await tx.select().from(products).where(eq(products.id, id)).for('update');
+    if (!before) throw notFound('کالا');
+    const codes = await validate(tx, p, id);
+    await tx
+      .update(products)
+      .set({
+        ...(await fields(tx, p)),
+        ...(p.code ? { code: toEnDigits(p.code) } : {}),
+        // Units and barcodes live in other tables: always announce the change to POS terminals.
+        version: sql`nextval('catalog_version_seq')`,
+      })
+      .where(eq(products.id, id));
+    await saveChildren(tx, id, p, codes);
+    const changes = (['salePrice', 'wholesalePrice', 'consumerPrice'] as const)
+      .filter((f) => before[f] !== p[f])
+      .map((f) => ({ productId: id, field: f, oldValue: before[f], newValue: p[f], userId: actor.userId }));
+    if (changes.length) await tx.insert(priceChanges).values(changes);
+    await audit(tx, actor, 'update', 'product', id, { name: p.name, salePrice: p.salePrice });
+  }
+
+  // ── Import from a file ─────────────────────────────────────────────────────────────
+
+  type ImportNames = {
+    units: Map<string, number>;
+    brands: Map<string, number>;
+    categories: Map<string, number>;
+    defaultUnit: number;
+  };
+  /** Names match whatever their letters (ي/ی, ك/ک), digits, spacing and case. */
+  const nameKey = (name: string) => searchKey(name).replace(/\s+/g, ' ').trim();
+  /** Units measured in fractions get decimal quantities when the import creates them. */
+  const DECIMAL_UNITS = new Set(['کیلوگرم', 'کیلو', 'لیتر', 'متر', 'kg', 'l'].map(nameKey));
+
+  async function importNames(tx: Db): Promise<ImportNames> {
+    const [u, b, c] = await Promise.all([
+      tx.select({ id: units.id, name: units.name }).from(units).orderBy(asc(units.id)),
+      tx.select({ id: brands.id, name: brands.name }).from(brands),
+      tx.select({ id: categories.id, name: categories.name }).from(categories).orderBy(asc(categories.code)),
+    ]);
+    const map = (list: { id: number; name: string }[]) => {
+      const m = new Map<string, number>();
+      for (const x of list) if (!m.has(nameKey(x.name))) m.set(nameKey(x.name), x.id);
+      return m;
+    };
+    const units_ = map(u);
+    return {
+      units: units_,
+      brands: map(b),
+      categories: map(c),
+      defaultUnit: units_.get(nameKey('عدد')) ?? u[0]?.id ?? 0,
+    };
+  }
+
+  /** The id of a named unit, brand or group; created when the store has none by that name. */
+  async function named(
+    tx: Db,
+    actor: Actor,
+    kind: 'unit' | 'brand' | 'category',
+    name: string,
+    names: ImportNames,
+  ) {
+    const key = nameKey(name);
+    const map = kind === 'unit' ? names.units : kind === 'brand' ? names.brands : names.categories;
+    const known = map.get(key);
+    if (known) return known;
+    const clean = normalizeFa(name);
+    const id =
+      kind === 'unit'
+        ? (
+            await tx
+              .insert(units)
+              .values({ name: clean, isDecimal: DECIMAL_UNITS.has(key) })
+              .returning({ id: units.id })
+          )[0]!.id
+        : kind === 'brand'
+          ? (await tx.insert(brands).values({ name: clean }).returning({ id: brands.id }))[0]!.id
+          : (
+              await tx
+                .insert(categories)
+                .values({ name: clean, code: await nextCategoryCode(tx, null) })
+                .returning({ id: categories.id })
+            )[0]!.id;
+    await audit(tx, actor, 'create', kind, id, { name: clean });
+    map.set(key, id);
+    return id;
+  }
+
+  async function findForImport(tx: Db, r: ProductImportRow): Promise<number | null> {
+    if (r.barcode) {
+      const [b] = await tx
+        .select({ id: barcodes.productId })
+        .from(barcodes)
+        .where(eq(barcodes.code, normalizeBarcode(r.barcode)));
+      if (b) return b.id;
+    }
+    if (r.code) {
+      const [p] = await tx
+        .select({ id: products.id })
+        .from(products)
+        .where(eq(products.code, toEnDigits(r.code)));
+      if (p) return p.id;
+    }
+    return null;
+  }
+
+  async function importCreate(
+    tx: Db,
+    actor: Actor,
+    r: ProductImportRow,
+    names: ImportNames,
+  ): Promise<number> {
+    ensure(r.name, 'نام کالا خالی است');
+    const p = ProductInput.parse({
+      code: r.code,
+      name: r.name,
+      categoryId: r.category ? await named(tx, actor, 'category', r.category, names) : null,
+      brandId: r.brand ? await named(tx, actor, 'brand', r.brand, names) : null,
+      unitId: r.unit ? await named(tx, actor, 'unit', r.unit, names) : names.defaultUnit,
+      salePrice: r.salePrice ?? 0,
+      wholesalePrice: r.wholesalePrice ?? 0,
+      consumerPrice: r.consumerPrice ?? 0,
+      taxId: r.taxId,
+      vatExempt: r.vatExempt ?? false,
+      barcodes: r.barcode ? [{ code: r.barcode }] : [],
+    });
+    return (await createIn(tx, actor, p)).id;
+  }
+
+  /** Only what the file carries changes; a unit never changes here (stock is counted in it). */
+  async function importUpdate(tx: Db, actor: Actor, id: number, r: ProductImportRow, names: ImportNames) {
+    const cur = await product(id, tx);
+    const has = cur.barcodes.some((b) => b.code === normalizeBarcode(r.barcode ?? ''));
+    const p = ProductInput.parse({
+      code: cur.code,
+      name: r.name || cur.name,
+      categoryId: r.category ? await named(tx, actor, 'category', r.category, names) : cur.categoryId,
+      brandId: r.brand ? await named(tx, actor, 'brand', r.brand, names) : cur.brandId,
+      unitId: cur.unitId,
+      vatExempt: r.vatExempt ?? cur.vatExempt,
+      salePrice: r.salePrice ?? cur.salePrice,
+      wholesalePrice: r.wholesalePrice ?? cur.wholesalePrice,
+      consumerPrice: r.consumerPrice ?? cur.consumerPrice,
+      minStock: cur.minStock,
+      isWeighable: cur.isWeighable,
+      scaleCode: cur.scaleCode,
+      taxId: r.taxId || cur.taxId,
+      isActive: cur.isActive,
+      units: cur.units.map((u) => ({ unitId: u.unitId, factor: u.factor, salePrice: u.salePrice })),
+      barcodes: [
+        ...cur.barcodes.map((b) => ({ code: b.code, unitId: b.unitId })),
+        ...(r.barcode && !has ? [{ code: r.barcode, unitId: null }] : []),
+      ],
+    });
+    await updateIn(tx, actor, id, p);
+    return id;
+  }
+
   const module = {
     // ── Units, brands, categories ──────────────────────────────────────────────────────
 
@@ -417,17 +590,7 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
       const p = ProductInput.parse(input);
       return db.transaction(async (tx) => {
         await lockCatalog(tx);
-        const codes = await validate(tx, p);
-        const code = p.code
-          ? toEnDigits(p.code)
-          : await nextProductCode(tx, await categoryOf(tx, p.categoryId));
-        const [row] = await tx
-          .insert(products)
-          .values({ ...(await fields(tx, p)), code })
-          .returning({ id: products.id });
-        await saveChildren(tx, row!.id, p, codes);
-        await audit(tx, actor, 'create', 'product', row!.id, { code, name: p.name });
-        return { id: row!.id, code };
+        return createIn(tx, actor, p);
       });
     },
 
@@ -435,31 +598,70 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
       const p = ProductInput.parse(input);
       await db.transaction(async (tx) => {
         await lockCatalog(tx);
-        const [before] = await tx.select().from(products).where(eq(products.id, id)).for('update');
-        if (!before) throw notFound('کالا');
-        const codes = await validate(tx, p, id);
-        await tx
-          .update(products)
-          .set({
-            ...(await fields(tx, p)),
-            ...(p.code ? { code: toEnDigits(p.code) } : {}),
-            // Units and barcodes live in other tables: always announce the change to POS terminals.
-            version: sql`nextval('catalog_version_seq')`,
-          })
-          .where(eq(products.id, id));
-        await saveChildren(tx, id, p, codes);
-        const changes = (['salePrice', 'wholesalePrice', 'consumerPrice'] as const)
-          .filter((f) => before[f] !== p[f])
-          .map((f) => ({
-            productId: id,
-            field: f,
-            oldValue: before[f],
-            newValue: p[f],
-            userId: actor.userId,
-          }));
-        if (changes.length) await tx.insert(priceChanges).values(changes);
-        await audit(tx, actor, 'update', 'product', id, { name: p.name, salePrice: p.salePrice });
+        await updateIn(tx, actor, id, p);
       });
+    },
+
+    /**
+     * Products from a file (another program's export, a supplier's price list): creates the new ones
+     * and updates the ones found by barcode or code, row by row, each under the same rules as the
+     * product form. A bad row is reported and skipped; the others go in. `dryRun` writes nothing.
+     */
+    async importProducts(
+      actor: Actor,
+      input: z.input<typeof ProductImportInput>,
+    ): Promise<ProductImportResult> {
+      const { rows: raw, dryRun } = ProductImportInput.parse(input);
+      const result: ProductImportResult = { created: 0, updated: 0, errors: [], stock: [] };
+      const run = async (tx: Db) => {
+        await lockCatalog(tx);
+        const names = await importNames(tx);
+        for (const [i, item] of raw.entries()) {
+          const parsed = ProductImportRow.safeParse(item);
+          const rowNo = parsed.success ? parsed.data.row : i + 1;
+          if (!parsed.success) {
+            result.errors.push({
+              row: rowNo,
+              message: parsed.error.issues[0]?.message ?? 'ردیف نامعتبر است',
+            });
+            continue;
+          }
+          const r = parsed.data;
+          try {
+            // A savepoint per row: a failed row leaves nothing behind and the rest go on.
+            await tx.transaction(async (sp) => {
+              const found = await findForImport(sp, r);
+              const id = found
+                ? await importUpdate(sp, actor, found, r, names)
+                : await importCreate(sp, actor, r, names);
+              if (found) result.updated++;
+              else result.created++;
+              if (r.qty)
+                result.stock.push({
+                  productId: id,
+                  qty: r.qty,
+                  unitCost: r.purchasePrice ?? r.wholesalePrice ?? 0,
+                });
+            });
+          } catch (e) {
+            result.errors.push({ row: rowNo, message: toErrorResponse(e).body.error.message });
+          }
+        }
+      };
+      if (!dryRun) {
+        await db.transaction(run);
+        return result;
+      }
+      const ROLLBACK = new Error('dry run');
+      await db
+        .transaction(async (tx) => {
+          await run(tx);
+          throw ROLLBACK;
+        })
+        .catch((e) => {
+          if (e !== ROLLBACK) throw e;
+        });
+      return result;
     },
 
     async priceHistory(id: number): Promise<PriceChange[]> {

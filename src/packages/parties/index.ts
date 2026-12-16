@@ -92,10 +92,7 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
      * `orUnassigned`: with `visitorId`, also the parties no visitor has yet (a visitor's search), the
      * visitor's own listed first.
      */
-    async list(
-      query: z.input<typeof PartyQuery> = {},
-      { orUnassigned = false } = {},
-    ): Promise<Page<Party>> {
+    async list(query: z.input<typeof PartyQuery> = {}, { orUnassigned = false } = {}): Promise<Page<Party>> {
       const q = PartyQuery.parse(query);
       const where = and(
         q.role === 'customer' ? eq(parties.isCustomer, true) : undefined,

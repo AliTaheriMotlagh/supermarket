@@ -99,7 +99,9 @@ describe('sessions', () => {
   });
 
   test('"stay signed in" keeps the session 30 days and renews it; otherwise it ends with the browser', async () => {
-    const remembered = await call('POST', '/api/auth/login', { body: { username: 'admin', password: 'admin1234' } });
+    const remembered = await call('POST', '/api/auth/login', {
+      body: { username: 'admin', password: 'admin1234' },
+    });
     expect(remembered.headers.get('set-cookie')).toMatch(/Max-Age=2592000/);
     const once = await call('POST', '/api/auth/login', {
       body: { username: 'admin', password: 'admin1234', remember: false },
@@ -320,6 +322,47 @@ describe('checkout through the API', () => {
     });
     expect(closed.status).toBe(200);
     expect(closed.json).toMatchObject({ expectedCash: 2_080_000, variance: 0 });
+  });
+});
+
+describe('import from a file', () => {
+  test('products go in with their quantities as one opening-stock document', async () => {
+    const admin = await login('admin', 'admin1234');
+    const warehouseId = (await call('GET', '/api/warehouses', { cookie: admin })).json[0].id;
+    const rows = [
+      {
+        row: 2,
+        name: 'عدس ۹۰۰ گرمی',
+        code: 'IMP-1',
+        salePrice: 1_200_000,
+        qty: 24_000,
+        purchasePrice: 1_000_000,
+      },
+      { row: 3, name: 'لوبیا ۹۰۰ گرمی', code: 'IMP-2', salePrice: 1_300_000 },
+    ];
+    const check = await call('POST', '/api/products/import', {
+      cookie: admin,
+      body: { rows, warehouseId, dryRun: true },
+    });
+    expect(check.json).toMatchObject({ created: 2, updated: 0, errors: [], stockDocId: null });
+    const res = await call('POST', '/api/products/import', { cookie: admin, body: { rows, warehouseId } });
+    expect(res.status).toBe(200);
+    expect(res.json.stockDocId).toEqual(expect.any(Number));
+    const stock = await call('GET', '/api/stock', { cookie: admin, headers: {} });
+    const lentil = (stock.json.rows as { name: string; qty: number }[]).find(
+      (r) => r.name === 'عدس ۹۰۰ گرمی',
+    );
+    expect(lentil?.qty).toBe(24_000);
+  });
+
+  test('a cashier may not import', async () => {
+    const admin = await login('admin', 'admin1234');
+    const cashier = await createUser(admin, 'importer', 'cashier');
+    const res = await call('POST', '/api/products/import', {
+      cookie: cashier,
+      body: { rows: [{ row: 1, name: 'x' }] },
+    });
+    expect(res.status).toBe(403);
   });
 });
 

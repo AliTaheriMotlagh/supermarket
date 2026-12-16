@@ -343,3 +343,64 @@ describe('POS catalog', () => {
     expect(item.vatRateBp).toBe(0);
   });
 });
+
+describe('import from a file', () => {
+  it('creates new products with their group, brand and unit, updates known ones, and skips bad rows', async () => {
+    const tea = ean('626010009001');
+    const { id: known } = await s.catalog.create(s.admin, {
+      name: 'چای کیسه‌ای ۲۵ عددی',
+      unitId: unit['عدد']!,
+      salePrice: 900_000,
+      barcodes: [{ code: tea }],
+    });
+    const rows = [
+      // Arabic letters and a new group, brand and unit.
+      {
+        row: 2,
+        name: 'روغن سرخ كردني ۱.۵ ليتري',
+        barcode: ean('626010009002'),
+        category: 'روغن',
+        brand: 'لادن',
+        unit: 'بطری',
+        salePrice: 1_850_000,
+      },
+      // Found by barcode: only the price the file carries changes.
+      { row: 3, barcode: tea, salePrice: 950_000 },
+      // Selling above the consumer price is refused, like in the form.
+      { row: 4, name: 'کالای گران', salePrice: 500_000, consumerPrice: 400_000 },
+      { row: 5, salePrice: 100 },
+      {
+        row: 6,
+        name: 'برنج ۱۰ کیلویی',
+        category: 'روغن',
+        salePrice: 30_000_000,
+        qty: 12_000,
+        purchasePrice: 25_000_000,
+      },
+    ];
+
+    const check = await s.catalog.importProducts(s.admin, { rows, dryRun: true });
+    expect([check.created, check.updated, check.errors.map((e) => e.row)]).toEqual([2, 1, [4, 5]]);
+    expect(check.errors[0]!.message).toMatch(/قیمت مصرف‌کننده/);
+    expect(check.errors[1]!.message).toBe('نام کالا خالی است');
+    // A check writes nothing.
+    expect((await s.catalog.list({ q: 'لادن' })).total).toBe(0);
+
+    const done = await s.catalog.importProducts(s.admin, { rows });
+    expect([done.created, done.updated, done.errors.length]).toEqual([2, 1, 2]);
+    const oil = (await s.catalog.list({ q: 'روغن لادن' })).rows[0]!;
+    expect([oil.name, oil.categoryName, oil.brandName, oil.unitName]).toEqual([
+      'روغن سرخ کردنی ۱.۵ لیتری',
+      'روغن',
+      'لادن',
+      'بطری',
+    ]);
+    expect((await s.catalog.get(known)).salePrice).toBe(950_000);
+    expect((await s.catalog.get(known)).name).toBe('چای کیسه‌ای ۲۵ عددی');
+    expect(done.stock).toEqual([{ productId: expect.any(Number), qty: 12_000, unitCost: 25_000_000 }]);
+
+    // Importing the same file again updates instead of duplicating.
+    const again = await s.catalog.importProducts(s.admin, { rows: rows.slice(0, 2) });
+    expect([again.created, again.updated]).toEqual([0, 2]);
+  });
+});

@@ -142,7 +142,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
             key={t.id}
             role={t.tone === 'error' ? 'alert' : 'status'}
             className={cx(
-              'pointer-events-auto flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-pop',
+              'pointer-events-auto flex animate-rise-in items-start gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-pop',
               t.tone === 'error'
                 ? 'border-bad/40 bg-bad-soft text-bad-ink'
                 : t.tone === 'info'

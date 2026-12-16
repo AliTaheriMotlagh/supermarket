@@ -51,6 +51,10 @@ const router = createBrowserRouter([
       { path: 'orders', lazy: page(visitors, 'OrdersPage') },
       { path: 'commissions', lazy: page(visitors, 'CommissionsPage') },
       { path: 'products', lazy: page(catalog, 'ProductsPage') },
+      {
+        path: 'products/import',
+        lazy: page(() => import('./pages/import-products.tsx'), 'ImportProductsPage'),
+      },
       { path: 'products/:id', lazy: page(catalog, 'ProductPage') },
       { path: 'categories', lazy: page(catalog, 'CategoriesPage') },
       { path: 'catalog-setup', lazy: page(catalog, 'CatalogSetupPage') },

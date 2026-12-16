@@ -61,7 +61,7 @@ beforeAll(async () => {
 afterAll(() => s.close());
 
 describe('customers', () => {
-  it('lists the visitor\'s own customers; a search also finds customers no visitor has yet', async () => {
+  it("lists the visitor's own customers; a search also finds customers no visitor has yet", async () => {
     await s.parties.create(s.admin, { name: 'بقالی تازه‌وارد', isCustomer: true });
     const names = async (q?: string) => (await s.visitors.myCustomers(visitor, q)).rows.map((c) => c.name);
     expect(await names()).toEqual(['بقالی سر کوچه']);

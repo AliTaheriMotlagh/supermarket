@@ -175,6 +175,65 @@
   }
 }
 
+/* Motion: short and quiet, like a native app; nothing moves for people who ask the OS for less motion.
+   Fill mode `backwards` only, so a finished animation leaves no transform behind (a transform would
+   become the containing block of fixed drop-downs inside the page). */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@layer utilities {
+  .animate-page-in {
+    animation: page-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .animate-pop-in {
+    animation: pop-in 0.14s ease-out backwards;
+  }
+  .animate-rise-in {
+    animation: rise-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+}
+dialog[open] {
+  animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+dialog[open]::backdrop {
+  animation: fade-in 0.18s ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  dialog::backdrop {
+    /* biome-ignore lint/complexity/noImportantStyles: the user's OS setting wins over every animation */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the user's OS setting wins over every animation */
+    transition-duration: 0.01ms !important;
+  }
+}
+/* «متن درشت» (account menu): everything is sized in rem, so the whole app grows together. */
+:root[data-size="large"] {
+  font-size: 112.5%;
+}
+
 @layer components {
   /* Numbers that line up in columns; big standalone figures keep proportional digits. */
   .num {

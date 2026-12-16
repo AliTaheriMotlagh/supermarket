@@ -1,7 +1,7 @@
 // Products (list, form with units, barcodes and price history), categories and coding, brands and
 // units, bulk repricing, and label printing.
 
-import { FolderTree, Plus, Printer, Save, Tag, Trash2 } from 'lucide-react';
+import { FolderTree, Plus, Printer, Save, Tag, Trash2, Upload } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { Brand, Category, PriceChange, Product, ProductRow, Unit } from '#contracts/catalog.ts';
@@ -135,9 +135,18 @@ export function ProductsPage() {
         subtitle="جستجو با نام، کد کالا یا اسکن بارکد"
         actions={
           can('catalog.write') && (
-            <Button icon={<Plus className="size-4.5" />} onClick={() => nav('/products/new')}>
-              کالای جدید
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                icon={<Upload className="size-4.5" />}
+                onClick={() => nav('/products/import')}
+              >
+                ورود از اکسل
+              </Button>
+              <Button icon={<Plus className="size-4.5" />} onClick={() => nav('/products/new')}>
+                کالای جدید
+              </Button>
+            </>
           )
         }
       />

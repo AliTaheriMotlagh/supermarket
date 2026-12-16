@@ -205,7 +205,7 @@ export function Select({
         <div
           ref={panel}
           style={place}
-          className="z-[60] flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop"
+          className="z-[60] flex animate-pop-in flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop"
         >
           {searchable && (
             <div className="relative border-b border-line p-1.5">

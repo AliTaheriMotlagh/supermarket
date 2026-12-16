@@ -307,7 +307,7 @@ export function Picker({
         <div
           id={listId}
           role="listbox"
-          className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-pop"
+          className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 animate-pop-in overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-pop"
         >
           {busy && options.length === 0 && (
             <div className="px-3 py-2 text-sm text-ink-3">

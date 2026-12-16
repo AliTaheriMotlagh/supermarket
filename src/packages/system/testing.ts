@@ -2,8 +2,9 @@
  * A complete system over a fresh in-memory database, bootstrapped and with an admin actor ready.
  * Use it in tests of any module: `const s = await createTestSystem(); … await s.close();`
  */
-import { createTestDatabase } from '#db/testing.ts';
+
 import type { Db } from '#db/client.ts';
+import { createTestDatabase } from '#db/testing.ts';
 import type { Actor } from '#platform/actor.ts';
 import { createSystem, type System, type SystemOptions } from './index.ts';
 

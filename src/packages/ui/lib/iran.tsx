@@ -307,7 +307,7 @@ export function DateInput({
         <CalendarDays className="size-4.5" />
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-50 mt-1">
+        <div className="absolute top-full right-0 z-50 mt-1 animate-pop-in">
           <Calendar
             value={value}
             onPick={(iso) => {

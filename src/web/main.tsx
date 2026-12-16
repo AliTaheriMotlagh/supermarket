@@ -11,6 +11,7 @@ installScannerFix();
 
 const theme = localStorage.getItem('theme');
 if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+if (localStorage.getItem('text-size') === 'large') document.documentElement.dataset.size = 'large';
 
 const queryClient = new QueryClient({
   defaultOptions: {

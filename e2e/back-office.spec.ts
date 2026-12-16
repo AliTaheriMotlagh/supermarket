@@ -11,6 +11,7 @@ const PAGES = [
   '/commissions',
   '/products',
   '/products/new',
+  '/products/import',
   '/categories',
   '/catalog-setup',
   '/bulk-price',
@@ -135,14 +136,16 @@ test('labels for a whole category print one per page on a label roll, typed coun
   });
   await login(page, 'manager');
   await page.goto('/labels');
-  await page.getByLabel('افزودن همه کالاهای یک گروه').selectOption({ index: 2 });
+  await page.getByLabel('افزودن همه کالاهای یک گروه').click();
+  await page.getByRole('option').nth(2).click();
   await page.getByRole('button', { name: 'افزودن', exact: true }).first().click();
   const counts = page.getByLabel(/^تعداد برچسب/);
   await expect(counts.first()).toBeVisible();
   const products = await counts.count();
   await counts.first().fill('۳');
   await page.getByRole('tab', { name: 'برچسب بارکد' }).click();
-  await page.getByLabel('کاغذ یا رول برچسب').selectOption('40x30');
+  await page.getByLabel('کاغذ یا رول برچسب').click();
+  await page.getByRole('option', { name: /۴۰.*۳۰|40.*30/ }).click();
   const popup = page.waitForEvent('popup');
   await page.getByRole('button', { name: `چاپ ${(products + 2).toLocaleString('fa-IR')} برچسب` }).click();
   const print = await popup;
@@ -151,3 +154,81 @@ test('labels for a whole category print one per page on a label roll, typed coun
   await expect(labels.locator('svg')).toHaveCount(products + 2);
   expect(errors).toEqual([]);
 });
+
+test('signing out returns to the sign-in page, and a remembered sign-in survives closing the browser', async ({
+  page,
+  context,
+}) => {
+  await login(page, 'manager');
+  // A new window of the same browser profile opens straight into the app.
+  const again = await context.newPage();
+  await again.goto('/');
+  await expect(again.getByRole('button', { name: /حساب کاربری/ })).toBeVisible();
+  await again.close();
+  await page.getByRole('button', { name: /حساب کاربری/ }).click();
+  await page.getByRole('menuitem', { name: 'خروج' }).click();
+  await expect(page.getByLabel('نام کاربری')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('نام کاربری')).toBeVisible();
+});
+
+test('products come in from a Windows-1256 price list of another program, checked first', async ({
+  page,
+}) => {
+  const errors = watchErrors(page);
+  await login(page, 'manager');
+  await page.goto('/products');
+  await page.getByRole('button', { name: 'ورود از اکسل' }).click();
+  // A price list as an old Windows program saves it: Windows-1256, Arabic ي and ك, «;» between cells.
+  const csv =
+    'نام كالا;قيمت فروش;باركد\r\nزعفران نيم مثقالي آزمايشي;250,000;\r\nكشمش آزمايشي 500 گرمي;98000;\r\n';
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'price-list.csv',
+    mimeType: 'text/csv',
+    buffer: windows1256(csv),
+  });
+  await expect(page.getByText('Windows-1256', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('نام کالا', { exact: true })).toHaveText('نام کالا');
+  await expect(page.getByRole('cell', { name: 'زعفران نیم مثقالی آزمایشی' })).toBeVisible();
+  await page.getByRole('button', { name: 'بررسی بدون ثبت' }).click();
+  await expect(page.getByText('نتیجه بررسی (هنوز چیزی ثبت نشده): ۲ کالای تازه')).toBeVisible();
+  await page.getByRole('button', { name: 'ورود ۲ ردیف' }).click();
+  await expect(page.getByText('ورود انجام شد: ۲ کالای تازه')).toBeVisible();
+  await page.goto('/products');
+  await page.getByPlaceholder('نام، کد یا بارکد…').fill('کشمش آزمایشی');
+  await expect(page.getByRole('cell', { name: /کشمش آزمایشی (500|۵۰۰) گرمی/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+/** Windows-1256 bytes of the Persian/Arabic letters these tests use. */
+function windows1256(text: string): Buffer {
+  const map: Record<string, number> = {
+    ن: 0xe4,
+    ا: 0xc7,
+    م: 0xe3,
+    ك: 0xdf,
+    ل: 0xe1,
+    ق: 0xde,
+    ي: 0xed,
+    ت: 0xca,
+    ف: 0xdd,
+    ر: 0xd1,
+    و: 0xe6,
+    ش: 0xd4,
+    ب: 0xc8,
+    د: 0xcf,
+    ز: 0xd2,
+    ع: 0xda,
+    ث: 0xcb,
+    آ: 0xc2,
+    گ: 0x90,
+    ه: 0xe5,
+  };
+  return Buffer.from(
+    [...text].map((ch) => {
+      const b = map[ch] ?? ch.charCodeAt(0);
+      if (b > 0xff) throw new Error(`no Windows-1256 byte for ${ch}`);
+      return b;
+    }),
+  );
+}

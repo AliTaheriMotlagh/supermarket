@@ -35,8 +35,8 @@ import {
   units,
   users,
 } from '#db/schema.ts';
-import { roundTo } from '#iran/money.ts';
-import { normalizeFa, searchKey, toEnDigits } from '#iran/text.ts';
+import { percentOf, roundTo } from '#iran/money.ts';
+import { normalizeFa, searchKey, toEnDigits, toFaDigits } from '#iran/text.ts';
 import type { Actor } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
 import { ensure, notFound } from '#platform/errors.ts';
@@ -164,7 +164,10 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
     ensure(new Set(codes.map((b) => b.code)).size === codes.length, 'بارکد تکراری در فهرست بارکدها');
     if (p.scaleCode != null) {
       const s = await settings.get(tx);
-      ensure(p.scaleCode < 10 ** s.scale.itemDigits, `کد ترازو حداکثر ${s.scale.itemDigits} رقم است`);
+      ensure(
+        p.scaleCode < 10 ** s.scale.itemDigits,
+        `کد ترازو حداکثر ${toFaDigits(String(s.scale.itemDigits))} رقم است`,
+      );
     }
     if (codes.length) {
       const [taken] = await tx
@@ -474,14 +477,22 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
     },
 
     /** Raises or lowers prices of a selection by a percentage or an amount, rounded, logged. */
-    async bulkPrice(actor: Actor, input: z.input<typeof BulkPriceInput>): Promise<{ changed: number }> {
+    /**
+     * Raises or lowers the prices of many products. A sale price never goes above the product's consumer
+     * price (it stops there, and the result counts those), and the change is refused if it would leave
+     * any price at zero or below.
+     */
+    async bulkPrice(
+      actor: Actor,
+      input: z.input<typeof BulkPriceInput>,
+    ): Promise<{ changed: number; cappedAtConsumerPrice: number }> {
       const b = BulkPriceInput.parse(input);
       const category = b.categoryId ? await categoryOf(db, b.categoryId) : null;
       const column = b.field === 'salePrice' ? products.salePrice : products.wholesalePrice;
       const changed = await db.transaction(async (tx) => {
         await lockCatalog(tx);
         const selected = await tx
-          .select({ id: products.id, price: column })
+          .select({ id: products.id, name: products.name, price: column, consumer: products.consumerPrice })
           .from(products)
           .where(
             and(
@@ -490,13 +501,22 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
               b.brandId ? eq(products.brandId, b.brandId) : undefined,
             ),
           );
-        const updates = selected
-          .map((p) => {
-            const raw =
-              b.mode === 'percent' ? p.price + Math.round((p.price * b.value) / 10_000) : p.price + b.value;
-            return { id: p.id, old: p.price, price: Math.max(0, roundTo(raw, b.roundTo || 1, 'nearest')) };
-          })
-          .filter((p) => p.price !== p.old);
+        let capped = 0;
+        const computed = selected.map((p) => {
+          const raw = b.mode === 'percent' ? p.price + percentOf(p.price, b.value) : p.price + b.value;
+          let price = roundTo(raw, b.roundTo || 1, 'nearest');
+          if (b.field === 'salePrice' && p.consumer > 0 && price > p.consumer) {
+            price = p.consumer;
+            if (p.price !== p.consumer) capped++;
+          }
+          return { id: p.id, name: p.name, old: p.price, price };
+        });
+        const zero = computed.filter((p) => p.price <= 0 && p.old > 0);
+        ensure(
+          !zero.length,
+          `این تغییر ${b.field === 'salePrice' ? 'قیمت فروش' : 'قیمت عمده'} ${toFaDigits(String(zero.length))} کالا را صفر یا منفی می‌کند؛ مثلاً «${zero[0]?.name}»`,
+        );
+        const updates = computed.filter((p) => p.price !== p.old);
         for (let i = 0; i < updates.length; i += 2_000) {
           const chunk = updates.slice(i, i + 2_000);
           const values = sql.join(
@@ -517,10 +537,10 @@ export function createCatalog({ db, settings }: { db: Db; settings: SettingsModu
             })),
           );
         }
-        await audit(tx, actor, 'bulk_price', 'product', null, { ...b, changed: updates.length });
-        return updates.length;
+        await audit(tx, actor, 'bulk_price', 'product', null, { ...b, changed: updates.length, capped });
+        return { changed: updates.length, cappedAtConsumerPrice: capped };
       });
-      return { changed };
+      return changed;
     },
 
     /**

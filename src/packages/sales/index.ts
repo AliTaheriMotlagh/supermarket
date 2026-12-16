@@ -32,7 +32,8 @@ import { registers, saleLines, salePayments, sales, shifts } from '#db/schema.ts
 import type { InventoryModule } from '#inventory/index.ts';
 import { todayIso } from '#iran/jalali.ts';
 import { formatMoney, mulDiv, roundTo } from '#iran/money.ts';
-import { normalizeFa } from '#iran/text.ts';
+import { formatQty } from '#iran/quantity.ts';
+import { normalizeFa, toFaDigits } from '#iran/text.ts';
 import type { PartiesModule } from '#parties/index.ts';
 import { type Actor, requirePermission } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
@@ -217,7 +218,7 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
       ensure(l, 'ردیف مرجوعی متعلق به این فاکتور نیست');
       ensure(
         r.qty <= l.qty - l.returnedQty,
-        `حداکثر مقدار قابل مرجوع برای ردیف ${l.lineNo} برابر ${(l.qty - l.returnedQty) / 1000} است`,
+        `حداکثر مقدار قابل مرجوع برای ردیف ${toFaDigits(String(l.lineNo))} برابر ${formatQty(l.qty - l.returnedQty)} است`,
       );
       const share = returnShare(l, r.qty);
       return {

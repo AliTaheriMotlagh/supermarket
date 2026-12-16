@@ -226,6 +226,70 @@ describe('prices', () => {
   });
 });
 
+describe('price rules', () => {
+  it('refuses a sale price above the printed consumer price, for the product and its packs', async () => {
+    const base = { name: 'کنسرو لوبیا', unitId: unit['عدد']!, consumerPrice: 450_000 };
+    expect(await failure(s.catalog.create(s.admin, { ...base, salePrice: 460_000 }))).toBe(
+      'قیمت فروش (۴۶,۰۰۰ تومان) از قیمت مصرف‌کننده (۴۵,۰۰۰ تومان) بیشتر است',
+    );
+    expect(
+      await failure(
+        s.catalog.create(s.admin, {
+          ...base,
+          salePrice: 450_000,
+          units: [{ unitId: unit['کارتن']!, factor: 12_000, salePrice: 5_500_000 }],
+        }),
+      ),
+    ).toBe('قیمت فروش واحد فرعی ۱ (۵۵۰,۰۰۰ تومان) از قیمت مصرف‌کننده آن (۵۴۰,۰۰۰ تومان) بیشتر است');
+    await expect(s.catalog.create(s.admin, { ...base, salePrice: 450_000 })).resolves.toBeTruthy();
+  });
+
+  it('checks the 13 digits of the product tax id', async () => {
+    expect(
+      await failure(
+        s.catalog.create(s.admin, { name: 'کالا ۱', unitId: unit['عدد']!, salePrice: 1, taxId: '123' }),
+      ),
+    ).toBe('شناسه کالا در سامانه مؤدیان ۱۳ رقم است');
+    const ok = await s.catalog.create(s.admin, {
+      name: 'کالا ۲',
+      unitId: unit['عدد']!,
+      salePrice: 1,
+      taxId: '۲۷۱۰۰۰۰۱۳۸۶۲۴',
+    });
+    expect((await s.catalog.get(ok.id)).taxId).toBe('2710000138624');
+  });
+
+  it('a bulk change never makes a price zero and stops at the consumer price', async () => {
+    const { id: cheap } = await s.catalog.create(s.admin, {
+      name: 'آدامس',
+      unitId: unit['عدد']!,
+      salePrice: 50_000,
+      consumerPrice: 52_000,
+      brandId: (await s.catalog.createBrand(s.admin, { name: 'برند آزمون' })).id,
+    });
+    const brandId = (await s.catalog.get(cheap)).brandId!;
+    expect(
+      await failure(
+        s.catalog.bulkPrice(s.admin, { brandId, field: 'salePrice', mode: 'percent', value: -10_000 }),
+      ),
+    ).toMatch(/درصد کاهش/);
+    expect(
+      await failure(
+        s.catalog.bulkPrice(s.admin, { brandId, field: 'salePrice', mode: 'amount', value: -50_000 }),
+      ),
+    ).toBe('این تغییر قیمت فروش ۱ کالا را صفر یا منفی می‌کند؛ مثلاً «آدامس»');
+    const r = await s.catalog.bulkPrice(s.admin, {
+      brandId,
+      field: 'salePrice',
+      mode: 'percent',
+      value: 2_000,
+      roundTo: 10,
+    });
+    expect(r).toEqual({ changed: 1, cappedAtConsumerPrice: 1 });
+    expect((await s.catalog.get(cheap)).salePrice).toBe(52_000);
+  });
+});
+
 describe('POS catalog', () => {
   it('sends everything once, then only what changed', async () => {
     const full = await s.catalog.posCatalog(0);

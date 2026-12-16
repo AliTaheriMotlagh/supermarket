@@ -4,7 +4,7 @@ import { and, eq, gte, lte } from 'drizzle-orm';
 import type { AccountType, DetailKind, FiscalYear } from '#contracts/accounting.ts';
 import { type Db, nextNumber } from '#db/client.ts';
 import { accounts, detailAccounts, fiscalYears } from '#db/schema.ts';
-import { isoToJalali, jalaliYearBounds } from '#iran/jalali.ts';
+import { formatJalali, isoToJalali, jalaliYearBounds } from '#iran/jalali.ts';
 import { notFound, rule } from '#platform/errors.ts';
 import type { SettingsModule } from '#settings/index.ts';
 import { ACCOUNT_ROLES, type AccountRole } from './chart.ts';
@@ -146,7 +146,10 @@ export function createBooks(db: Db, settings: SettingsModule) {
           .values({ title: String(jy), startDate: start, endDate: end })
           .onConflictDoNothing();
         [fy] = await find();
-        if (!fy) throw rule(`سال مالی برای تاریخ ${date} تعریف نشده است`);
+        if (!fy)
+          throw rule(
+            `سال مالی برای تاریخ ${formatJalali(date)} تعریف نشده است؛ آن را در «سال‌های مالی» تعریف کنید`,
+          );
       }
       return { id: fy.id, title: fy.title, startDate: fy.startDate, endDate: fy.endDate, status: fy.status };
     },

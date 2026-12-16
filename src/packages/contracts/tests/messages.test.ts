@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { ProductInput } from '#contracts/catalog.ts';
-import { id, ListQuery, requiredText } from '#contracts/common.ts';
+import { id, isoDate, ListQuery, requiredText } from '#contracts/common.ts';
 
 const messages = (schema: z.ZodType, input: unknown) =>
   Object.fromEntries((schema.safeParse(input).error?.issues ?? []).map((i) => [i.path.join('.'), i.message]));
@@ -38,5 +38,18 @@ describe('Persian validation messages', () => {
     const ascii = /[A-Za-z]/;
     for (const m of Object.values(messages(ProductInput, { name: 1, salePrice: -1, unitId: 1.5 })))
       expect(m).not.toMatch(ascii);
+  });
+});
+
+test('dates must be real calendar days', () => {
+  expect(isoDate.safeParse('2026-12-16').success).toBe(true);
+  expect(isoDate.safeParse('2024-02-29').success).toBe(true);
+  for (const bad of ['2026-13-01', '2026-02-30', '2025-02-29', '0001-01-01', '2026-1-1'])
+    expect(isoDate.safeParse(bad).error?.issues[0]?.message, bad).toBe('تاریخ نامعتبر است');
+});
+
+test('required text has a length limit, said in Persian digits', () => {
+  expect(messages(z.object({ t: requiredText('عنوان', 5) }), { t: 'abcdef' })).toEqual({
+    t: 'عنوان حداکثر ۵ نویسه است',
   });
 });

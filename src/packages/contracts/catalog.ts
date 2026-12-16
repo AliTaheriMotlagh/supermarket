@@ -1,5 +1,17 @@
 import { z } from 'zod';
-import { id, ListQuery, optionalId, qtyMilli, queryId, requiredText, rial } from './common.ts';
+import { formatMoney, lineAmount } from '#iran/money.ts';
+import { toEnDigits, toFaDigits } from '#iran/text.ts';
+import {
+  id,
+  ListQuery,
+  MAX_QTY_MILLI,
+  MAX_RIAL,
+  optionalId,
+  qtyMilli,
+  queryId,
+  requiredText,
+  rial,
+} from './common.ts';
 
 export const UnitInput = z.object({
   name: requiredText('نام واحد'),
@@ -19,34 +31,70 @@ export const CategoryInput = z.object({
   isActive: z.boolean().default(true),
 });
 
-export const ProductInput = z.object({
-  /** Leave empty to get the next code in the product's category (کدینگ خودکار). */
-  code: z.string().trim().max(30).optional(),
-  name: requiredText('نام کالا'),
-  categoryId: optionalId,
-  brandId: optionalId,
-  unitId: id,
-  vatExempt: z.boolean().default(false),
-  salePrice: rial,
-  wholesalePrice: rial.default(0),
-  consumerPrice: rial.default(0),
-  minStock: z.number().int().min(0).default(0),
-  isWeighable: z.boolean().default(false),
-  /** PLU code programmed into the scales; scale barcodes carry it. */
-  scaleCode: z.number().int().positive().nullable().optional(),
-  /** شناسه کالا in the tax authority's system (سامانه مودیان). */
-  taxId: z.string().trim().max(20).nullable().optional(),
-  isActive: z.boolean().default(true),
-  /** Alternative units, e.g. a carton of 12: { unitId: carton, factor: 12000 }. */
-  units: z
-    .array(z.object({ unitId: id, factor: qtyMilli, salePrice: rial.nullable().optional() }))
-    .default([]),
-  barcodes: z
-    .array(z.object({ code: z.string().trim().min(1, 'بارکد خالی است'), unitId: optionalId }))
-    .default([]),
-  /** Issue an internal EAN-13 when the product has no manufacturer barcode. */
-  generateBarcode: z.boolean().default(false),
-});
+export const ProductInput = z
+  .object({
+    /** Leave empty to get the next code in the product's category (کدینگ خودکار). */
+    code: z.string().trim().max(30).optional(),
+    name: requiredText('نام کالا'),
+    categoryId: optionalId,
+    brandId: optionalId,
+    unitId: id,
+    vatExempt: z.boolean().default(false),
+    salePrice: rial,
+    wholesalePrice: rial.default(0),
+    consumerPrice: rial.default(0),
+    minStock: z
+      .number()
+      .int()
+      .min(0, 'حداقل موجودی نمی‌تواند منفی باشد')
+      .max(MAX_QTY_MILLI, 'حداقل موجودی بیش از حد مجاز است')
+      .default(0),
+    isWeighable: z.boolean().default(false),
+    /** PLU code programmed into the scales; scale barcodes carry it. */
+    scaleCode: z
+      .number()
+      .int()
+      .positive('کد ترازو باید بیشتر از صفر باشد')
+      .max(999_999, 'کد ترازو حداکثر ۶ رقم است')
+      .nullable()
+      .optional(),
+    /** شناسه کالا in the tax authority's system (سامانه مودیان): 13 digits. */
+    taxId: z
+      .string()
+      .transform((v) => toEnDigits(v).trim())
+      .pipe(z.string().regex(/^(\d{13})?$/, 'شناسه کالا در سامانه مؤدیان ۱۳ رقم است'))
+      .nullish()
+      .transform((v) => v || null),
+    isActive: z.boolean().default(true),
+    /** Alternative units, e.g. a carton of 12: { unitId: carton, factor: 12000 }. */
+    units: z
+      .array(z.object({ unitId: id, factor: qtyMilli, salePrice: rial.nullable().optional() }))
+      .default([]),
+    barcodes: z
+      .array(z.object({ code: z.string().trim().min(1, 'بارکد خالی است'), unitId: optionalId }))
+      .default([]),
+    /** Issue an internal EAN-13 when the product has no manufacturer barcode. */
+    generateBarcode: z.boolean().default(false),
+  })
+  .superRefine((p, ctx) => {
+    // Selling above the printed consumer price is overcharging (گران‌فروشی).
+    if (p.consumerPrice <= 0) return;
+    if (p.salePrice > p.consumerPrice)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['salePrice'],
+        message: `قیمت فروش (${formatMoney(p.salePrice)}) از قیمت مصرف‌کننده (${formatMoney(p.consumerPrice)}) بیشتر است`,
+      });
+    for (const [i, u] of p.units.entries()) {
+      const cap = lineAmount(p.consumerPrice, u.factor);
+      if (u.salePrice != null && u.salePrice > cap)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['units', i, 'salePrice'],
+          message: `قیمت فروش واحد فرعی ${toFaDigits(String(i + 1))} (${formatMoney(u.salePrice)}) از قیمت مصرف‌کننده آن (${formatMoney(cap)}) بیشتر است`,
+        });
+    }
+  });
 export type ProductInput = z.infer<typeof ProductInput>;
 
 export const ProductQuery = ListQuery.extend({
@@ -63,10 +111,18 @@ export const BulkPriceInput = z
     field: z.enum(['salePrice', 'wholesalePrice']),
     mode: z.enum(['percent', 'amount']),
     /** Percent in basis points (500 = +5%) or Rial added (negative lowers prices). */
-    value: z.number().int(),
+    value: z.number().int().min(-MAX_RIAL).max(MAX_RIAL),
     roundTo: rial.default(1_000),
   })
-  .refine((v) => v.productIds?.length || v.categoryId || v.brandId, 'کالا، گروه یا برند را انتخاب کنید');
+  .refine((v) => v.productIds?.length || v.categoryId || v.brandId, 'کالا، گروه یا برند را انتخاب کنید')
+  .refine((v) => v.mode !== 'percent' || v.value > -10_000, {
+    message: 'درصد کاهش باید کمتر از ۱۰۰٪ باشد',
+    path: ['value'],
+  })
+  .refine((v) => v.mode !== 'percent' || v.value <= 100_000, {
+    message: 'درصد افزایش حداکثر ۱۰۰۰٪ است',
+    path: ['value'],
+  });
 
 export type Unit = { id: number; name: string; isDecimal: boolean; taxCode: string | null };
 export type Brand = { id: number; name: string };

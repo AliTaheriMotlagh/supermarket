@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { DETAIL_KINDS } from '#contracts/accounting.ts';
 import { type Db, nextNumber } from '#db/client.ts';
 import { voucherLines, vouchers } from '#db/schema.ts';
+import { formatMoney } from '#iran/money.ts';
 import type { Actor } from '#platform/actor.ts';
 import { ensure, rule } from '#platform/errors.ts';
 import type { AccountRef, Books, DetailRef } from './books.ts';
@@ -81,7 +82,7 @@ export async function prepareLines(
   const resolved = await resolveEntries(books, tx, entries);
   const lines = net ? netLines(resolved) : resolved;
   const diff = lines.reduce((a, l) => a + l.amount, 0);
-  if (diff !== 0) throw rule(`سند تراز نیست (اختلاف ${diff.toLocaleString('en')} ریال)`);
+  if (diff !== 0) throw rule(`سند تراز نیست (اختلاف ${formatMoney(Math.abs(diff))})`);
   return lines;
 }
 

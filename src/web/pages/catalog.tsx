@@ -551,7 +551,11 @@ function ProductEditor({ product }: { product: Product | null }) {
                         />
                       )}
                     </Field>
-                    <Field label="قیمت فروش این واحد" hint="خالی: ضریب × قیمت واحد اصلی">
+                    <Field
+                      label="قیمت فروش این واحد"
+                      hint="خالی: ضریب × قیمت واحد اصلی"
+                      error={e[`units.${i}.salePrice`]}
+                    >
                       {(id) => (
                         <MoneyInput
                           id={id}
@@ -931,7 +935,7 @@ export function BulkPricePage() {
   });
   const run = useAction(
     () =>
-      api.post<{ changed: number }>('/products/bulk-price', {
+      api.post<{ changed: number; cappedAtConsumerPrice: number }>('/products/bulk-price', {
         categoryId: v.categoryId,
         brandId: v.brandId,
         field: v.field,
@@ -939,7 +943,10 @@ export function BulkPricePage() {
         value: (v.decrease ? -1 : 1) * (v.mode === 'percent' ? (v.percent ?? 0) : (v.amount ?? 0)),
         roundTo: v.roundTo,
       }),
-    { success: (r) => `قیمت ${fa(r.changed)} کالا به‌روز شد` },
+    {
+      success: (r) =>
+        `قیمت ${fa(r.changed)} کالا به‌روز شد${r.cappedAtConsumerPrice ? `؛ ${fa(r.cappedAtConsumerPrice)} کالا در قیمت مصرف‌کننده متوقف شد` : ''}`,
+    },
   );
   const scope = [
     categories.find((c) => c.value === v.categoryId)?.label.replace(/^[— ]+/, ''),
@@ -947,6 +954,14 @@ export function BulkPricePage() {
   ]
     .filter(Boolean)
     .join(' / ');
+  const change = v.mode === 'percent' ? v.percent : v.amount;
+  const changeError =
+    v.mode === 'percent' && v.decrease && (v.percent ?? 0) >= 10_000
+      ? 'درصد کاهش باید کمتر از ۱۰۰٪ باشد'
+      : v.mode === 'percent' && (v.percent ?? 0) > 100_000
+        ? 'درصد افزایش حداکثر ۱۰۰۰٪ است'
+        : null;
+  const changeText = v.mode === 'percent' ? `${fa((v.percent ?? 0) / 100)}٪` : formatMoney(v.amount ?? 0);
   return (
     <>
       <PageHeader
@@ -1011,7 +1026,11 @@ export function BulkPricePage() {
               </Select>
             )}
           </Field>
-          <Field label={v.mode === 'percent' ? 'درصد تغییر' : 'مبلغ تغییر'}>
+          <Field
+            label={v.mode === 'percent' ? 'درصد تغییر' : 'مبلغ تغییر'}
+            required
+            error={changeError ?? undefined}
+          >
             {(id) =>
               v.mode === 'percent' ? (
                 <PercentInput id={id} value={v.percent} onChange={(x) => setV({ ...v, percent: x })} />
@@ -1045,12 +1064,12 @@ export function BulkPricePage() {
           <Button
             icon={<Tag className="size-4.5" />}
             loading={run.isPending}
-            disabled={!v.categoryId && !v.brandId}
+            disabled={(!v.categoryId && !v.brandId) || !change || !!changeError}
             onClick={async () => {
               if (
                 await confirm({
                   title: 'تغییر قیمت گروهی',
-                  message: `قیمت همه کالاهای «${scope}» تغییر می‌کند و در سابقه قیمت ثبت می‌شود. ادامه می‌دهید؟`,
+                  message: `${v.field === 'salePrice' ? 'قیمت فروش' : 'قیمت عمده'} همه کالاهای «${scope}» ${changeText} ${v.decrease ? 'کاهش' : 'افزایش'} می‌یابد، به ${formatMoney(v.roundTo)} گرد می‌شود و در سابقه قیمت ثبت می‌شود.${v.field === 'salePrice' && !v.decrease ? ' قیمت فروش از قیمت مصرف‌کننده بالاتر نمی‌رود.' : ''} ادامه می‌دهید؟`,
                   confirmLabel: 'اعمال تغییر',
                 })
               )

@@ -28,7 +28,7 @@ import { type Db, isoTs, nextNumber, rows, searchWords } from '#db/client.ts';
 import { stockDocLines, stockDocs, stockLevels, warehouses } from '#db/schema.ts';
 import { isoToJalali, jalaliMonthBounds, todayIso } from '#iran/jalali.ts';
 import { lineAmount } from '#iran/money.ts';
-import { normalizeFa, toEnDigits } from '#iran/text.ts';
+import { normalizeFa, toEnDigits, toFaDigits } from '#iran/text.ts';
 import type { Actor } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
 import { ensure, notFound } from '#platform/errors.ts';
@@ -357,7 +357,7 @@ export function createInventory({
               eq(stockDocs.warehouseId, t.warehouseId),
             ),
           );
-        ensure(!open, `انبارگردانی شماره ${open?.number} برای این انبار باز است`);
+        ensure(!open, `انبارگردانی شماره ${toFaDigits(String(open?.number ?? ''))} برای این انبار باز است`);
         const doc = await header(tx, 'stocktake', { ...t, date: t.date ?? todayIso() }, actor, 'draft');
         await audit(tx, actor, 'create', 'stocktake', doc.id);
         return doc;

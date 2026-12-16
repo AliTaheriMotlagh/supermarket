@@ -62,7 +62,7 @@ export const VoucherLineInput = z
 export const VoucherInput = z
   .object({
     date: isoDate,
-    description: requiredText('شرح سند'),
+    description: requiredText('شرح سند', 500),
     lines: z.array(VoucherLineInput).min(2, 'سند حداقل دو ردیف دارد'),
   })
   .refine(

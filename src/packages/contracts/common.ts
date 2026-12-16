@@ -60,12 +60,21 @@ export const qtyMilli = z
   .int()
   .positive('مقدار باید بیشتر از صفر باشد')
   .max(MAX_QTY_MILLI, 'مقدار بیش از حد مجاز است (حداکثر یک میلیون)');
-export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاریخ نامعتبر است');
-export const requiredText = (label: string) =>
+/** A real calendar day between 1900 and 2100, as YYYY-MM-DD («2026-13-45» is refused). */
+export const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'تاریخ نامعتبر است')
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00Z`);
+    const y = d.getUTCFullYear();
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v) && y >= 1900 && y <= 2100;
+  }, 'تاریخ نامعتبر است');
+export const requiredText = (label: string, max = 200) =>
   z
     .string({ error: `${label} الزامی است` })
     .trim()
-    .min(1, `${label} الزامی است`);
+    .min(1, `${label} الزامی است`)
+    .max(max, `${label} حداکثر ${toFaDigits(String(max))} نویسه است`);
 export const optionalText = z.string().trim().max(1000).optional().nullable();
 
 const queryInt = z.coerce.number().int();

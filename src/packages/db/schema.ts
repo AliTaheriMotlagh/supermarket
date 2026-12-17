@@ -564,6 +564,68 @@ export const treasuryItems = pgTable(
   (t) => [index().on(t.docId), check('treasury_items_amount', sql`${t.amount} > 0`)],
 );
 
+/**
+ * An expense paid on a schedule (rent, salaries, a subscription): due on `nextDate`, then recorded
+ * as an ordinary payment and moved on by `everyMonths` Jalali months.
+ */
+export const recurringExpenses = pgTable(
+  'recurring_expenses',
+  {
+    id: pk(),
+    name: text().notNull(),
+    accountId: ref()
+      .notNull()
+      .references(() => accounts.id),
+    amount: amount(),
+    method: text({ enum: ['cash', 'bank'] }).notNull(),
+    cashBoxId: ref().references(() => cashBoxes.id),
+    bankAccountId: ref().references(() => bankAccounts.id),
+    everyMonths: smallint().notNull().default(1),
+    nextDate: day(),
+    isActive: boolean().notNull().default(true),
+    lastDocId: ref().references(() => treasuryDocs.id),
+    note: text(),
+    createdBy: ref().references(() => users.id),
+    createdAt: now(),
+  },
+  (t) => [
+    index().on(t.nextDate),
+    check('recurring_expenses_amount', sql`${t.amount} > 0`),
+    check('recurring_expenses_every', sql`${t.everyMonths} between 1 and 12`),
+  ],
+);
+
+/** A bank statement agreed with the books (مغایرت‌گیری): on `statementDate` the bank showed `statementBalance`. */
+export const bankReconciliations = pgTable(
+  'bank_reconciliations',
+  {
+    id: pk(),
+    bankAccountId: ref()
+      .notNull()
+      .references(() => bankAccounts.id),
+    statementDate: day(),
+    statementBalance: bigint({ mode: 'number' }).notNull(),
+    note: text(),
+    createdBy: ref().references(() => users.id),
+    createdAt: now(),
+  },
+  (t) => [index().on(t.bankAccountId, t.statementDate)],
+);
+
+/** A book line (a posted voucher line on a bank's account) that a statement showed; each only once. */
+export const bankClearedLines = pgTable(
+  'bank_cleared_lines',
+  {
+    voucherLineId: ref()
+      .primaryKey()
+      .references(() => voucherLines.id),
+    reconciliationId: ref()
+      .notNull()
+      .references(() => bankReconciliations.id, { onDelete: 'cascade' }),
+  },
+  (t) => [index().on(t.reconciliationId)],
+);
+
 // ─── Sales ─────────────────────────────────────────────────────────────────────────────────
 
 /** A checkout lane (صندوق فروش): where it sells from and where its cash and card money goes. */
@@ -766,6 +828,56 @@ export const purchaseLines = pgTable(
     total: amount(),
   },
   (t) => [index().on(t.purchaseId), index().on(t.productId), check('purchase_lines_qty', sql`${t.qty} > 0`)],
+);
+
+/** A quote (پیش‌فاکتور): wholesale prices offered to a customer, until it becomes an invoice. */
+export const quotes = pgTable(
+  'quotes',
+  {
+    id: pk(),
+    number: integer().notNull().unique(),
+    date: day(),
+    validUntil: date({ mode: 'string' }),
+    customerId: ref()
+      .notNull()
+      .references(() => parties.id),
+    status: text({ enum: ['open', 'invoiced', 'cancelled'] })
+      .notNull()
+      .default('open'),
+    invoiceDiscount: amount(),
+    /** Figures as offered (before tax after discounts, tax, total); an invoice from it is priced again. */
+    base: amount(),
+    vat: amount(),
+    total: amount(),
+    saleId: ref().references(() => sales.id),
+    note: text(),
+    createdBy: ref()
+      .notNull()
+      .references(() => users.id),
+    createdAt: now(),
+  },
+  (t) => [index().on(t.customerId), index().on(t.status), index().on(t.date)],
+);
+
+export const quoteLines = pgTable(
+  'quote_lines',
+  {
+    id: pk(),
+    quoteId: ref()
+      .notNull()
+      .references(() => quotes.id, { onDelete: 'cascade' }),
+    lineNo: smallint().notNull(),
+    productId: ref()
+      .notNull()
+      .references(() => products.id),
+    unitId: ref().references(() => units.id),
+    qty: bigint({ mode: 'number' }).notNull(),
+    unitPrice: amount(),
+    discount: amount(),
+    vat: amount(),
+    total: amount(),
+  },
+  (t) => [index().on(t.quoteId), check('quote_lines_qty', sql`${t.qty} > 0`)],
 );
 
 // ─── Visitors (field sales) ────────────────────────────────────────────────────────────────

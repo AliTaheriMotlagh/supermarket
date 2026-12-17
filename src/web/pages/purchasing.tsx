@@ -302,7 +302,6 @@ function PurchaseForm() {
                   value={supplierOption}
                   onPick={setSupplier}
                   invalid={!!errors.supplierId}
-                  autoFocus={!returnOf}
                 />
               )}
             </Field>

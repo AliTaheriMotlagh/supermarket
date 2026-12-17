@@ -10,11 +10,11 @@ import type { Voucher } from '#contracts/accounting.ts';
 import type { SaleTaxInfo } from '#contracts/moadian.ts';
 import type { Party } from '#contracts/parties.ts';
 import type { Purchase } from '#contracts/purchasing.ts';
-import { PAYMENT_METHODS, type SaleDetail, type ShiftSummary } from '#contracts/sales.ts';
+import { PAYMENT_METHODS, type Quote, type SaleDetail, type ShiftSummary } from '#contracts/sales.ts';
 import type { Settings } from '#contracts/settings.ts';
 import type { TreasuryDoc } from '#contracts/treasury.ts';
 import { formatJalali, formatJalaliDateTime } from '#iran/jalali.ts';
-import { formatMoney } from '#iran/money.ts';
+import { formatMoney, lineAmount } from '#iran/money.ts';
 import { formatQty } from '#iran/quantity.ts';
 import { amountToWords } from '#iran/words.ts';
 import { Barcode, Button, cx, fa } from '#ui/index.ts';
@@ -286,6 +286,101 @@ function InvoiceA4({
   );
 }
 
+/** A quote for the customer (پیش‌فاکتور): the invoice's layout, its validity, and no tax id. */
+export function QuotePrint() {
+  const { id } = useParams();
+  const q = useApi<Quote>(`/quotes/${id}`).data;
+  const settings = useSettings();
+  const { can } = useSession();
+  const customer = useApi<Party>(q && can('parties.read') ? `/parties/${q.customerId}` : null).data;
+  const ready = !!q && !!settings && (!can('parties.read') || !!customer);
+  return (
+    <PrintShell ready={ready} page="a4">
+      {q && settings && <QuoteA4 q={q} settings={settings} customer={customer ?? null} />}
+    </PrintShell>
+  );
+}
+
+function QuoteA4({ q, settings, customer }: { q: Quote; settings: Settings; customer: Party | null }) {
+  const s = settings.store;
+  const lines = q.lines.map((l) => {
+    const gross = lineAmount(l.unitPrice, l.qty);
+    // The line's own discount plus its share of the quote's discount, so every row adds up.
+    return { ...l, gross, discount: gross - (l.total - l.vat) };
+  });
+  const sum = (k: 'gross' | 'discount' | 'vat' | 'total') => lines.reduce((a, l) => a + l[k], 0);
+  return (
+    <A4 title="پیش‌فاکتور" number={q.number} date={q.date} storeName={s.name}>
+      <PartyBox
+        title="فروشنده"
+        rows={[
+          ['نام', s.legalName || s.name],
+          ['کد اقتصادی', s.economicCode],
+          ['شناسه ملی', s.nationalId],
+          ['تلفن', s.phone],
+          ['نشانی', s.address],
+        ]}
+      />
+      <PartyBox
+        title="خریدار"
+        rows={[
+          ['نام', customer?.name ?? q.customerName],
+          ['کد / شناسه ملی', customer?.nationalId ?? ''],
+          ['کد اقتصادی', customer?.economicCode ?? ''],
+          ['تلفن', customer?.mobile ?? customer?.phone ?? ''],
+          ['نشانی', customer?.address ?? ''],
+        ]}
+      />
+      <DocTable
+        head={[
+          'ردیف',
+          'کد کالا',
+          'شرح کالا',
+          'مقدار',
+          'واحد',
+          'مبلغ واحد',
+          'مبلغ کل',
+          'تخفیف',
+          'مالیات و عوارض',
+          'مبلغ کل پس از تخفیف و مالیات',
+        ]}
+        rows={lines.map((l, i) => [
+          fa(i + 1),
+          fa(l.productCode),
+          l.productName,
+          fa(formatQty(l.qty)),
+          l.unitName,
+          money(l.unitPrice),
+          money(l.gross),
+          money(l.discount),
+          money(l.vat),
+          money(l.total),
+        ])}
+        foot={[
+          '',
+          '',
+          'جمع',
+          '',
+          '',
+          '',
+          money(sum('gross')),
+          money(sum('discount')),
+          money(sum('vat')),
+          money(q.total),
+        ]}
+      />
+      <Totals total={q.total} note={q.note} />
+      <p>
+        {q.validUntil
+          ? `این پیش‌فاکتور تا ${formatJalali(q.validUntil)} معتبر است.`
+          : 'قیمت‌های این پیش‌فاکتور تا اطلاع بعدی معتبر است.'}{' '}
+        پیش‌فاکتور سند فروش نیست و پس از پذیرش خریدار، فاکتور فروش صادر می‌شود.
+      </p>
+      <Signatures labels={['مهر و امضای فروشنده', 'تأیید خریدار']} />
+    </A4>
+  );
+}
+
 function A4({
   title,
   number,
@@ -499,7 +594,7 @@ export function VoucherPrint() {
           date={v.date}
           storeName={settings.store.name}
         >
-          <p>شرح سند: {v.description}</p>
+          <p>شرح سند: {fa(v.description)}</p>
           <DocTable
             head={['ردیف', 'کد حساب', 'نام حساب', 'تفصیلی', 'شرح', 'بدهکار', 'بستانکار']}
             rows={v.lines.map((l) => [
@@ -507,7 +602,7 @@ export function VoucherPrint() {
               fa(l.accountCode),
               l.accountName,
               l.detailName ?? '',
-              l.description,
+              fa(l.description),
               l.debit ? money(l.debit) : '',
               l.credit ? money(l.credit) : '',
             ])}
@@ -553,7 +648,7 @@ export function TreasuryPrint() {
             {receipt ? 'بدین‌وسیله مبلغ ' : 'مبلغ '}
             <b className="num">{money(d.amount)}</b> تومان (به حروف: {amountToWords(d.amount)})
             {receipt ? ` از ${who} دریافت شد` : ` به ${who} پرداخت شد`}
-            {d.description ? `، بابت ${d.description}` : ''}.
+            {d.description ? `، بابت ${fa(d.description)}` : ''}.
           </p>
           <DocTable
             head={['ردیف', 'روش', 'صندوق / بانک / چک', 'پیگیری یا شناسه صیادی', 'مبلغ (تومان)']}

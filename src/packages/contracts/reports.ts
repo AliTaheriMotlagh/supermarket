@@ -35,6 +35,8 @@ export type Dashboard = {
     dueDate: string;
   }[];
   pendingOrders: number;
+  /** Recurring expenses whose day has come and are not yet paid. */
+  expensesDue: number;
 };
 
 export type ProductSalesRow = {

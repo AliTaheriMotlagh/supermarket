@@ -52,6 +52,7 @@ import { useSession } from '../lib/session.tsx';
 import { TreasuryForm } from './treasury-form.tsx';
 
 export function FundsPage() {
+  const nav = useNavigate();
   const { can } = useSession();
   const [tab, setTab] = useState<'cash' | 'bank'>('cash');
   const cash = useApi<CashBox[]>('/cash-boxes');
@@ -162,6 +163,13 @@ export function FundsPage() {
                 cell: (r) => (
                   <span className="flex justify-end gap-1">
                     {bookButton('bank', r)}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => nav(`/bank-reconciliation?bank=${r.id}`)}
+                    >
+                      مغایرت‌گیری
+                    </Button>
                     {editButton('bank', r)}
                   </span>
                 ),
@@ -260,7 +268,7 @@ function FundBook({
               </Link>
             ),
           },
-          { key: 's', header: 'شرح', cell: (r) => r.description },
+          { key: 's', header: 'شرح', cell: (r) => fa(r.description) },
           {
             key: 'dr',
             header: 'ورود',
@@ -451,7 +459,7 @@ export function TreasuryPage() {
               ),
             },
             { key: 'p', header: 'طرف حساب', cell: (r) => r.partyName ?? r.accountName ?? '—' },
-            { key: 's', header: 'شرح', cell: (r) => <span className="text-ink-2">{r.description}</span> },
+            { key: 's', header: 'شرح', cell: (r) => <span className="text-ink-2">{fa(r.description)}</span> },
             { key: 'a', header: 'مبلغ', align: 'end', cell: (r) => <Amount rial={r.amount} /> },
           ]}
         />
@@ -534,7 +542,7 @@ function TreasuryDocView({ id }: { id: number }) {
                   '—'
                 ),
               },
-              { label: 'شرح', value: d.description || null },
+              { label: 'شرح', value: d.description ? fa(d.description) : null },
             ]}
           />
         </Card>

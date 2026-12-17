@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
 
-export function salesRoutes({ sales, catalog, settings, cardReader }: System) {
+export function salesRoutes({ sales, quotes, catalog, settings, cardReader }: System) {
   return (
     new Hono<Env>()
       .get('/registers', async (c) => c.json(await sales.listRegisters()))
@@ -51,6 +51,20 @@ export function salesRoutes({ sales, catalog, settings, cardReader }: System) {
       )
       .get('/shifts', perm('pos.shifts'), async (c) => c.json(await sales.listShifts(params(c))))
       .get('/shifts/:id', perm('pos.sell'), async (c) => c.json(await sales.shiftSummary(idParam(c))))
+      .get('/quotes', perm('sales.read'), async (c) => c.json(await quotes.list(params(c))))
+      .get('/quotes/:id', perm('sales.read'), async (c) => c.json(await quotes.get(idParam(c))))
+      .post('/quotes', perm('sales.write'), async (c) =>
+        c.json(await quotes.create(actor(c), await body(c)), 201),
+      )
+      .put('/quotes/:id', perm('sales.write'), async (c) =>
+        c.json(await quotes.update(actor(c), idParam(c), await body(c))),
+      )
+      .post('/quotes/:id/invoice', perm('sales.write'), async (c) =>
+        c.json(await quotes.invoice(actor(c), idParam(c), await body(c))),
+      )
+      .post('/quotes/:id/cancel', perm('sales.write'), async (c) =>
+        c.json(await quotes.cancel(actor(c), idParam(c))),
+      )
       .get('/sales', perm('sales.read'), async (c) => c.json(await sales.listSales(params(c))))
       // Cashiers reprint and take returns against receipts, so reading one needs only pos.sell.
       .get('/sales/:id', perm('pos.sell'), async (c) => c.json(await sales.getSale(idParam(c))))

@@ -47,6 +47,16 @@ export const ACTIONS: Command[] = [
     create: true,
   },
   {
+    id: 'quote',
+    label: 'پیش‌فاکتور جدید',
+    group: QUICK,
+    to: '/quotes/new',
+    perm: 'sales.write',
+    feature: 'wholesale',
+    keywords: ['پیش فاکتور', 'پیش‌فاکتور', 'استعلام قیمت', 'قیمت پیشنهادی', 'quote', 'estimate'],
+    create: true,
+  },
+  {
     id: 'receipt',
     label: 'دریافت وجه',
     group: QUICK,
@@ -190,7 +200,8 @@ export function fromEnglishLayout(text: string): string | null {
 /**
  * The commands that match `query`, best first: a label that starts with it, then one whose words
  * start with its words, then one that merely contains them; keywords count a little less than the
- * label, the section name least.
+ * label (one typed in full counts as much: «هزینه» is «ثبت هزینه» before «هزینه‌های تکراری»), the
+ * section name least. Ties keep the list's order, new documents first.
  */
 export function rankCommands<T extends Pick<Command, 'label' | 'group' | 'keywords'>>(
   list: readonly T[],
@@ -208,7 +219,8 @@ export function rankCommands<T extends Pick<Command, 'label' | 'group' | 'keywor
       fields.forEach((f, i) => {
         const weight = i === 0 ? 3 : i === fields.length - 1 ? 1 : 2;
         const words = f.split(' ');
-        if (f.startsWith(v)) best = Math.max(best, 10 * weight);
+        if (f === v && i < fields.length - 1) best = Math.max(best, 30);
+        else if (f.startsWith(v)) best = Math.max(best, 10 * weight);
         else if (tokens.every((t) => words.some((w) => w.startsWith(t)))) best = Math.max(best, 6 * weight);
         else if (tokens.every((t) => f.includes(t))) best = Math.max(best, 3 * weight);
       });

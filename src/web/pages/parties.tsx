@@ -497,7 +497,7 @@ function Statement({ party }: { party: Party }) {
               </Link>
             ),
           },
-          { key: 's', header: 'شرح', cell: (r) => <span className="text-ink-2">{r.description}</span> },
+          { key: 's', header: 'شرح', cell: (r) => <span className="text-ink-2">{fa(r.description)}</span> },
           {
             key: 'a',
             header: 'حساب',

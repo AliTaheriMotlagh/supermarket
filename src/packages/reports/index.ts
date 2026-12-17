@@ -150,10 +150,11 @@ export function createReports({ db, accounting }: { db: Db; accounting: Accounti
               where p.is_active and p.min_stock > 0 and coalesce(l.qty, 0) < p.min_stock
               order by coalesce(l.qty, 0)::float / p.min_stock limit 10`,
         ),
-        rows<{ shifts: number; orders: number }>(
+        rows<{ shifts: number; orders: number; expenses: number }>(
           db,
           sql`select (select count(*)::int from shifts where status = 'open') as shifts,
-                (select count(*)::int from sales_orders where status = 'submitted') as orders`,
+                (select count(*)::int from sales_orders where status = 'submitted') as orders,
+                (select count(*)::int from recurring_expenses where is_active and next_date <= ${date}) as expenses`,
         ),
         rows<Dashboard['chequesDue'][number]>(
           db,
@@ -180,6 +181,7 @@ export function createReports({ db, accounting }: { db: Db; accounting: Accounti
         cash,
         chequesDue,
         pendingOrders: counts[0]!.orders,
+        expensesDue: counts[0]!.expenses,
       };
     },
 

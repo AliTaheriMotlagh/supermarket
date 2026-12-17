@@ -573,7 +573,7 @@ export function JournalPage() {
             {
               key: 's',
               header: 'شرح',
-              cell: (r) => <span className="text-ink-2">{r.lineDescription || r.description}</span>,
+              cell: (r) => <span className="text-ink-2">{fa(r.lineDescription || r.description)}</span>,
             },
             {
               key: 'b',

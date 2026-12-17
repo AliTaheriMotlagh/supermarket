@@ -74,11 +74,15 @@ export function LinesEditor({
   onChange,
   config,
   errors = {},
+  autoFocus,
 }: {
   lines: DocLine[];
   onChange: (lines: DocLine[]) => void;
   config: LinesConfig;
   errors?: Record<string, string>;
+  /** Focus «add a product» when the page opens; by default when there are no lines yet. A form that
+   * starts at its customer passes false, so one field has the focus and keeps what is typed. */
+  autoFocus?: boolean;
 }) {
   const units = useApi<Unit[]>('/units', undefined, { staleTime: 5 * 60_000 }).data ?? [];
   const decimal = (unitId: number) => units.find((u) => u.id === unitId)?.isDecimal ?? false;
@@ -202,7 +206,7 @@ export function LinesEditor({
                 value={null}
                 price={config.pickerPrice}
                 onPick={(p) => p && add(p.id)}
-                autoFocus={lines.length === 0}
+                autoFocus={autoFocus ?? lines.length === 0}
                 placeholder="افزودن کالا: نام، کد یا اسکن بارکد…"
               />
             </td>

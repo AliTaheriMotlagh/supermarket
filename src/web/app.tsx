@@ -23,6 +23,9 @@ const page = (load: () => Promise<Module>, name: string) => {
 };
 
 const sales = () => import('./pages/sales.tsx');
+const quotes = () => import('./pages/quotes.tsx');
+const recurring = () => import('./pages/recurring.tsx');
+const reconcile = () => import('./pages/reconcile.tsx');
 const visitors = () => import('./pages/visitors.tsx');
 const catalog = () => import('./pages/catalog.tsx');
 const inventory = () => import('./pages/inventory.tsx');
@@ -58,6 +61,7 @@ const router = createBrowserRouter([
       },
       { path: '/visitor', lazy: page(() => import('./visitor/visitor-app.tsx'), 'VisitorApp') },
       { path: '/print/sale/:id', lazy: page(print, 'SalePrint') },
+      { path: '/print/quote/:id', lazy: page(print, 'QuotePrint') },
       { path: '/print/purchase/:id', lazy: page(print, 'PurchasePrint') },
       { path: '/print/labels', lazy: page(print, 'LabelsPrint') },
       { path: '/print/voucher/:id', lazy: page(print, 'VoucherPrint') },
@@ -73,6 +77,10 @@ const router = createBrowserRouter([
           { path: 'sales', lazy: page(sales, 'SalesPage') },
           { path: 'sales/invoice', lazy: page(sales, 'InvoicePage') },
           { path: 'sales/:id', lazy: page(sales, 'SalePage') },
+          { path: 'quotes', lazy: page(quotes, 'QuotesPage') },
+          { path: 'quotes/new', lazy: page(quotes, 'QuoteFormPage') },
+          { path: 'quotes/:id', lazy: page(quotes, 'QuotePage') },
+          { path: 'quotes/:id/edit', lazy: page(quotes, 'QuoteFormPage') },
           { path: 'shifts', lazy: page(sales, 'ShiftsPage') },
           { path: 'orders', lazy: page(visitors, 'OrdersPage') },
           { path: 'commissions', lazy: page(visitors, 'CommissionsPage') },
@@ -104,6 +112,8 @@ const router = createBrowserRouter([
           { path: 'treasury', lazy: page(treasury, 'TreasuryPage') },
           { path: 'treasury/:id', lazy: page(treasury, 'TreasuryDocPage') },
           { path: 'cheques', lazy: page(treasury, 'ChequesPage') },
+          { path: 'recurring-expenses', lazy: page(recurring, 'RecurringExpensesPage') },
+          { path: 'bank-reconciliation', lazy: page(reconcile, 'BankReconciliationPage') },
           { path: 'vouchers', lazy: page(accounting, 'VouchersPage') },
           { path: 'vouchers/:id', lazy: page(accounting, 'VoucherPage') },
           { path: 'accounts', lazy: page(accounting, 'AccountsPage') },

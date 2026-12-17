@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import {
   addDays,
+  addJalaliMonths,
   formatJalali,
   formatJalaliDateTime,
   isLeapJalaliYear,
@@ -112,6 +113,35 @@ describe('Jalali months', () => {
     expect(monthsBetween('2026-03-21', '2026-06-21')).toEqual(['1405-01', '1405-02', '1405-03']);
     expect(monthsBetween('2026-12-17', '2026-12-17')).toEqual(['1405-09']);
     expect(monthsBetween('2026-12-18', '2026-12-17')).toEqual([]);
+  });
+
+  test('a month later is the same day of the Jalali month, or the last day of a shorter month', () => {
+    // 1 Azar 1405 → 1 Dey 1405; 1 Esfand 1405 → 1 Farvardin 1406 (across the year).
+    expect(addJalaliMonths(jalaliToIso(1405, 9, 1), 1)).toBe(jalaliToIso(1405, 10, 1));
+    expect(addJalaliMonths(jalaliToIso(1405, 12, 1), 1)).toBe(jalaliToIso(1406, 1, 1));
+    // 31 Shahrivar → 30 Mehr; 30 Bahman → 29 Esfand in a common year, 30 in a leap one.
+    expect(addJalaliMonths(jalaliToIso(1405, 6, 31), 1)).toBe(jalaliToIso(1405, 7, 30));
+    const leap = [1403, 1404, 1405, 1406, 1407, 1408].find(isLeapJalaliYear)!;
+    const common = [1403, 1404, 1405, 1406, 1407, 1408].find((y) => !isLeapJalaliYear(y))!;
+    expect(addJalaliMonths(jalaliToIso(leap, 11, 30), 1)).toBe(jalaliToIso(leap, 12, 30));
+    expect(addJalaliMonths(jalaliToIso(common, 11, 30), 1)).toBe(jalaliToIso(common, 12, 29));
+    // Yearly and back.
+    expect(addJalaliMonths(jalaliToIso(1405, 3, 15), 12)).toBe(jalaliToIso(1406, 3, 15));
+    expect(addJalaliMonths(jalaliToIso(1405, 1, 10), -1)).toBe(jalaliToIso(1404, 12, 10));
+  });
+
+  test('a month later always lands in the next Jalali month, never further', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 4000 }), fc.integer({ min: 1, max: 12 }), (start, months) => {
+        const from = addDays('2020-01-01', start);
+        const to = addJalaliMonths(from, months);
+        const a = isoToJalali(from);
+        const b = isoToJalali(to);
+        expect(b.jy * 12 + b.jm - (a.jy * 12 + a.jm)).toBe(months);
+        expect(b.jd).toBe(Math.min(a.jd, jalaliMonthLength(b.jy, b.jm)));
+      }),
+      { numRuns: 200 },
+    );
   });
 
   test('agrees with walking day by day over any range', () => {

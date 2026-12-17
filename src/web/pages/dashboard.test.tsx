@@ -45,6 +45,7 @@ vi.mock('../lib/api.ts', async (orig) => ({
             cash: 40_000_000,
             chequesDue: [],
             pendingOrders: 0,
+            expensesDue: 0,
           };
         case '/reports/daily':
           return [

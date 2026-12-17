@@ -8,6 +8,7 @@ import {
   Clock3,
   Landmark,
   PackageOpen,
+  Repeat,
   TableProperties,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
@@ -664,6 +665,13 @@ function Tasks({ widget, controls }: Props) {
               {fa(d.chequesDue.length)}
             </Row>
           )}
+          <Row
+            to="/recurring-expenses"
+            icon={<Repeat className="size-4 text-ink-3" aria-hidden />}
+            label="هزینه‌های تکراری سررسیده"
+          >
+            {fa(d.expensesDue)}
+          </Row>
         </ul>
       )}
     </Frame>

@@ -12,12 +12,21 @@ import type { Page } from '#contracts/common.ts';
 import {
   type BankAccount,
   BankAccountInput,
+  type BankBookLine,
+  type BankReconciliation,
+  type BankReconciliationState,
   type CashBox,
   CashBoxInput,
   type Cheque,
   ChequeActionInput,
   ChequeQuery,
   OpeningBalancesInput,
+  ReconcileInput,
+  ReconcileQuery,
+  ReconciliationListQuery,
+  RecordRecurringInput,
+  type RecurringExpense,
+  RecurringExpenseInput,
   TransferInput,
   type TreasuryDoc,
   TreasuryDocInput,
@@ -25,15 +34,20 @@ import {
 } from '#contracts/treasury.ts';
 import { containing, type Db, nextNumber, numberOrWords, rows } from '#db/client.ts';
 import {
+  accounts,
   bankAccounts,
+  bankClearedLines,
+  bankReconciliations,
   cashBoxes,
   chequeEvents,
   cheques,
   parties,
+  recurringExpenses,
   treasuryDocs,
   treasuryItems,
 } from '#db/schema.ts';
-import { formatJalali, todayIso } from '#iran/jalali.ts';
+import { addJalaliMonths, formatJalali, monthKey, monthLabel, todayIso } from '#iran/jalali.ts';
+import { formatMoney } from '#iran/money.ts';
 import { normalizeFa, toEnDigits } from '#iran/text.ts';
 import { bankOfIban } from '#iran/validators.ts';
 import type { Actor } from '#platform/actor.ts';
@@ -118,6 +132,208 @@ export function createTreasury({ db, accounting }: { db: Db; accounting: Account
       list.map((x) => x.detailId!),
       [role],
     );
+
+  /** A receipt or payment inside the caller's transaction (recurring expenses record theirs here). */
+  async function docIn(tx: Db, actor: Actor, d: TreasuryDocInput) {
+    const date = d.date ?? todayIso();
+    const sign = d.kind === 'receipt' ? 1 : -1;
+    const party = d.partyId ? await partyOf(tx, d.partyId) : null;
+    const amount = d.items.reduce(
+      (a, i) => a + ('amount' in i ? i.amount : i.method === 'cheque' ? i.cheque.amount : 0),
+      0,
+    );
+    const endorsed = new Map<number, Awaited<ReturnType<typeof chequeRow>>>();
+    for (const i of d.items)
+      if (i.method === 'endorse') {
+        ensure(d.kind === 'payment', 'خرج چک فقط در پرداخت ممکن است');
+        ensure(party, 'برای خرج چک طرف حساب را انتخاب کنید');
+        const c = await chequeRow(tx, i.chequeId);
+        ensure(c.direction === 'received' && c.status === 'in_hand', `چک ${c.serialNo} نزد صندوق نیست`);
+        endorsed.set(i.chequeId, c);
+      }
+    const total = amount + [...endorsed.values()].reduce((a, c) => a + c.amount, 0);
+    const doc = await newDoc(tx, actor, d.kind, { ...d, date, amount: total });
+
+    const entries: Entry[] = [];
+    for (const item of d.items) {
+      if (item.method === 'cash') {
+        await activeFund(tx, 'cash', item.cashBoxId);
+        entries.push({
+          account: 'cash',
+          detail: { kind: 'cash_box', refId: item.cashBoxId },
+          amount: sign * item.amount,
+          description: d.kind === 'receipt' ? 'دریافت نقد' : 'پرداخت نقد',
+        });
+        await tx.insert(treasuryItems).values({
+          docId: doc.id,
+          method: 'cash',
+          direction: sign > 0 ? 'in' : 'out',
+          cashBoxId: item.cashBoxId,
+          amount: item.amount,
+        });
+      } else if (item.method === 'bank') {
+        await activeFund(tx, 'bank', item.bankAccountId);
+        entries.push({
+          account: 'bank',
+          detail: { kind: 'bank', refId: item.bankAccountId },
+          amount: sign * item.amount,
+          description: item.reference ? `پیگیری ${item.reference}` : '',
+        });
+        await tx.insert(treasuryItems).values({
+          docId: doc.id,
+          method: 'bank',
+          direction: sign > 0 ? 'in' : 'out',
+          bankAccountId: item.bankAccountId,
+          amount: item.amount,
+          reference: item.reference ?? null,
+        });
+      } else if (item.method === 'cheque') {
+        ensure(party, 'چک فقط با طرف حساب ثبت می‌شود');
+        if (d.kind === 'payment') {
+          ensure(item.bankAccountId, 'حساب بانکی چک پرداختی را انتخاب کنید');
+          await activeFund(tx, 'bank', item.bankAccountId);
+        }
+        const ch = item.cheque;
+        const [c] = await tx
+          .insert(cheques)
+          .values({
+            direction: d.kind === 'receipt' ? 'received' : 'issued',
+            sayadId: ch.sayadId ?? null,
+            serialNo: toEnDigits(ch.serialNo),
+            bankName: normalizeFa(ch.bankName),
+            dueDate: ch.dueDate,
+            amount: ch.amount,
+            partyId: party.id,
+            bankAccountId: d.kind === 'payment' ? item.bankAccountId! : null,
+            status: d.kind === 'receipt' ? 'in_hand' : 'issued',
+            drawer: ch.drawer ?? null,
+            note: ch.note ?? null,
+          })
+          .returning({ id: cheques.id });
+        await tx.insert(chequeEvents).values({
+          chequeId: c!.id,
+          date,
+          toStatus: d.kind === 'receipt' ? 'in_hand' : 'issued',
+          userId: actor.userId,
+        });
+        entries.push({
+          account: d.kind === 'receipt' ? 'notesReceivable' : 'notesPayable',
+          detail: { kind: 'party', refId: party.id },
+          amount: sign * ch.amount,
+          description: chequeLabel(ch),
+        });
+        await tx.insert(treasuryItems).values({
+          docId: doc.id,
+          method: 'cheque',
+          direction: sign > 0 ? 'in' : 'out',
+          chequeId: c!.id,
+          amount: ch.amount,
+        });
+      } else {
+        const c = endorsed.get(item.chequeId)!;
+        await tx
+          .update(cheques)
+          .set({ status: 'endorsed', endorsedToId: party!.id })
+          .where(eq(cheques.id, c.id));
+        await tx.insert(chequeEvents).values({
+          chequeId: c.id,
+          date,
+          fromStatus: 'in_hand',
+          toStatus: 'endorsed',
+          userId: actor.userId,
+          note: `خرج به ${party!.name}`,
+        });
+        entries.push({
+          account: 'notesReceivable',
+          detail: { kind: 'party', refId: c.partyId },
+          amount: -c.amount,
+          description: `خرج ${chequeLabel(c)}`,
+        });
+        await tx.insert(treasuryItems).values({
+          docId: doc.id,
+          method: 'endorse',
+          direction: 'out',
+          chequeId: c.id,
+          amount: c.amount,
+        });
+      }
+    }
+    entries.push(
+      party
+        ? {
+            account: partyRole(party, d.kind),
+            detail: { kind: 'party', refId: party.id },
+            amount: -sign * total,
+          }
+        : { account: d.accountId!, amount: -sign * total },
+    );
+    const title = d.kind === 'receipt' ? 'دریافت' : 'پرداخت';
+    const v = await accounting.post(tx, actor, {
+      date,
+      description: `${title} شماره ${doc.number}${party ? ` ${d.kind === 'receipt' ? 'از' : 'به'} ${party.name}` : ''}${d.description ? ` - ${d.description}` : ''}`,
+      source: d.kind,
+      sourceId: doc.id,
+      entries,
+    });
+    await tx
+      .update(treasuryDocs)
+      .set({ voucherId: v?.id ?? null })
+      .where(eq(treasuryDocs.id, doc.id));
+    await audit(tx, actor, 'create', d.kind, doc.id, { number: doc.number, amount: total });
+    return doc;
+  }
+
+  /** The expense's account takes a payment without a detail account; its fund is active. */
+  async function checkRecurring(tx: Db, r: RecurringExpenseInput) {
+    const [a] = await tx
+      .select({
+        name: accounts.name,
+        level: accounts.level,
+        isActive: accounts.isActive,
+        detailRequired: accounts.detailRequired,
+      })
+      .from(accounts)
+      .where(eq(accounts.id, r.accountId));
+    if (!a) throw notFound('حساب هزینه');
+    ensure(a.level === 3 && a.isActive, `حساب «${a.name}» حساب معین فعال نیست`);
+    ensure(!a.detailRequired, `حساب «${a.name}» بدون حساب تفصیلی سند نمی‌خورد؛ حساب هزینه دیگری انتخاب کنید`);
+    await activeFund(tx, r.method, r.method === 'cash' ? r.cashBoxId! : r.bankAccountId!);
+  }
+
+  const recurringValues = (r: RecurringExpenseInput) => ({
+    name: normalizeFa(r.name),
+    accountId: r.accountId,
+    amount: r.amount,
+    method: r.method,
+    cashBoxId: r.method === 'cash' ? r.cashBoxId! : null,
+    bankAccountId: r.method === 'bank' ? r.bankAccountId! : null,
+    everyMonths: r.everyMonths,
+    nextDate: r.nextDate,
+    isActive: r.isActive,
+    note: r.note || null,
+  });
+
+  async function recurringRow(tx: Db, id: number) {
+    const [r] = await tx.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)).for('update');
+    if (!r) throw notFound('هزینه تکراری');
+    ensure(r.isActive, `هزینه «${r.name}» غیرفعال است`);
+    return r;
+  }
+
+  /** Posted lines (`l`, of voucher `v`) on a bank account's ledger: account «بانک», the bank's detail. */
+  const onBank = (accountId: number, detailId: number) =>
+    sql`v.status = 'posted' and l.account_id = ${accountId} and l.detail_id = ${detailId}`;
+  const LINES = sql`voucher_lines l join vouchers v on v.id = l.voucher_id`;
+
+  async function bankOf(exec: Db, id: number, lock = false) {
+    const q = exec
+      .select({ id: bankAccounts.id, name: bankAccounts.name, detailId: bankAccounts.detailId })
+      .from(bankAccounts)
+      .where(eq(bankAccounts.id, id));
+    const [b] = lock ? await q.for('update') : await q;
+    if (!b?.detailId) throw notFound('حساب بانکی');
+    return { ...b, detailId: b.detailId };
+  }
 
   const module = {
     // ── Funds ────────────────────────────────────────────────────────────────────────
@@ -278,154 +494,7 @@ export function createTreasury({ db, accounting }: { db: Db; accounting: Account
       input: z.input<typeof TreasuryDocInput>,
     ): Promise<{ id: number; number: number }> {
       const d = TreasuryDocInput.parse(input);
-      const date = d.date ?? todayIso();
-      const sign = d.kind === 'receipt' ? 1 : -1;
-      return db.transaction(async (tx) => {
-        const party = d.partyId ? await partyOf(tx, d.partyId) : null;
-        const amount = d.items.reduce(
-          (a, i) => a + ('amount' in i ? i.amount : i.method === 'cheque' ? i.cheque.amount : 0),
-          0,
-        );
-        const endorsed = new Map<number, Awaited<ReturnType<typeof chequeRow>>>();
-        for (const i of d.items)
-          if (i.method === 'endorse') {
-            ensure(d.kind === 'payment', 'خرج چک فقط در پرداخت ممکن است');
-            ensure(party, 'برای خرج چک طرف حساب را انتخاب کنید');
-            const c = await chequeRow(tx, i.chequeId);
-            ensure(c.direction === 'received' && c.status === 'in_hand', `چک ${c.serialNo} نزد صندوق نیست`);
-            endorsed.set(i.chequeId, c);
-          }
-        const total = amount + [...endorsed.values()].reduce((a, c) => a + c.amount, 0);
-        const doc = await newDoc(tx, actor, d.kind, { ...d, date, amount: total });
-
-        const entries: Entry[] = [];
-        for (const item of d.items) {
-          if (item.method === 'cash') {
-            await activeFund(tx, 'cash', item.cashBoxId);
-            entries.push({
-              account: 'cash',
-              detail: { kind: 'cash_box', refId: item.cashBoxId },
-              amount: sign * item.amount,
-              description: d.kind === 'receipt' ? 'دریافت نقد' : 'پرداخت نقد',
-            });
-            await tx.insert(treasuryItems).values({
-              docId: doc.id,
-              method: 'cash',
-              direction: sign > 0 ? 'in' : 'out',
-              cashBoxId: item.cashBoxId,
-              amount: item.amount,
-            });
-          } else if (item.method === 'bank') {
-            await activeFund(tx, 'bank', item.bankAccountId);
-            entries.push({
-              account: 'bank',
-              detail: { kind: 'bank', refId: item.bankAccountId },
-              amount: sign * item.amount,
-              description: item.reference ? `پیگیری ${item.reference}` : '',
-            });
-            await tx.insert(treasuryItems).values({
-              docId: doc.id,
-              method: 'bank',
-              direction: sign > 0 ? 'in' : 'out',
-              bankAccountId: item.bankAccountId,
-              amount: item.amount,
-              reference: item.reference ?? null,
-            });
-          } else if (item.method === 'cheque') {
-            ensure(party, 'چک فقط با طرف حساب ثبت می‌شود');
-            if (d.kind === 'payment') {
-              ensure(item.bankAccountId, 'حساب بانکی چک پرداختی را انتخاب کنید');
-              await activeFund(tx, 'bank', item.bankAccountId);
-            }
-            const ch = item.cheque;
-            const [c] = await tx
-              .insert(cheques)
-              .values({
-                direction: d.kind === 'receipt' ? 'received' : 'issued',
-                sayadId: ch.sayadId ?? null,
-                serialNo: toEnDigits(ch.serialNo),
-                bankName: normalizeFa(ch.bankName),
-                dueDate: ch.dueDate,
-                amount: ch.amount,
-                partyId: party.id,
-                bankAccountId: d.kind === 'payment' ? item.bankAccountId! : null,
-                status: d.kind === 'receipt' ? 'in_hand' : 'issued',
-                drawer: ch.drawer ?? null,
-                note: ch.note ?? null,
-              })
-              .returning({ id: cheques.id });
-            await tx.insert(chequeEvents).values({
-              chequeId: c!.id,
-              date,
-              toStatus: d.kind === 'receipt' ? 'in_hand' : 'issued',
-              userId: actor.userId,
-            });
-            entries.push({
-              account: d.kind === 'receipt' ? 'notesReceivable' : 'notesPayable',
-              detail: { kind: 'party', refId: party.id },
-              amount: sign * ch.amount,
-              description: chequeLabel(ch),
-            });
-            await tx.insert(treasuryItems).values({
-              docId: doc.id,
-              method: 'cheque',
-              direction: sign > 0 ? 'in' : 'out',
-              chequeId: c!.id,
-              amount: ch.amount,
-            });
-          } else {
-            const c = endorsed.get(item.chequeId)!;
-            await tx
-              .update(cheques)
-              .set({ status: 'endorsed', endorsedToId: party!.id })
-              .where(eq(cheques.id, c.id));
-            await tx.insert(chequeEvents).values({
-              chequeId: c.id,
-              date,
-              fromStatus: 'in_hand',
-              toStatus: 'endorsed',
-              userId: actor.userId,
-              note: `خرج به ${party!.name}`,
-            });
-            entries.push({
-              account: 'notesReceivable',
-              detail: { kind: 'party', refId: c.partyId },
-              amount: -c.amount,
-              description: `خرج ${chequeLabel(c)}`,
-            });
-            await tx.insert(treasuryItems).values({
-              docId: doc.id,
-              method: 'endorse',
-              direction: 'out',
-              chequeId: c.id,
-              amount: c.amount,
-            });
-          }
-        }
-        entries.push(
-          party
-            ? {
-                account: partyRole(party, d.kind),
-                detail: { kind: 'party', refId: party.id },
-                amount: -sign * total,
-              }
-            : { account: d.accountId!, amount: -sign * total },
-        );
-        const title = d.kind === 'receipt' ? 'دریافت' : 'پرداخت';
-        const v = await accounting.post(tx, actor, {
-          date,
-          description: `${title} شماره ${doc.number}${party ? ` ${d.kind === 'receipt' ? 'از' : 'به'} ${party.name}` : ''}${d.description ? ` - ${d.description}` : ''}`,
-          source: d.kind,
-          sourceId: doc.id,
-          entries,
-        });
-        await tx
-          .update(treasuryDocs)
-          .set({ voucherId: v?.id ?? null })
-          .where(eq(treasuryDocs.id, doc.id));
-        await audit(tx, actor, 'create', d.kind, doc.id, { number: doc.number, amount: total });
-        return doc;
-      });
+      return db.transaction((tx) => docIn(tx, actor, d));
     },
 
     /** Moves money between our cash boxes and bank accounts (e.g. depositing the day's cash). */
@@ -620,6 +689,274 @@ export function createTreasury({ db, accounting }: { db: Db; accounting: Account
         });
         await audit(tx, actor, a.action, 'cheque', id);
         return { status: to };
+      });
+    },
+
+    // ── Recurring expenses ──────────────────────────────────────────────────────────
+
+    /** Every recurring expense, the active ones by their next due day. */
+    async listRecurring(today = todayIso()): Promise<RecurringExpense[]> {
+      return rows<RecurringExpense>(
+        db,
+        sql`select r.id, r.name, r.account_id as "accountId", a.name as "accountName", r.amount, r.method,
+              r.cash_box_id as "cashBoxId", r.bank_account_id as "bankAccountId",
+              coalesce(c.name, b.name) as "fundName", r.every_months as "everyMonths", r.next_date as "nextDate",
+              r.is_active as "isActive", r.last_doc_id as "lastDocId", d.number as "lastDocNumber", r.note,
+              (r.is_active and r.next_date <= ${today}) as due
+            from recurring_expenses r join accounts a on a.id = r.account_id
+            left join cash_boxes c on c.id = r.cash_box_id left join bank_accounts b on b.id = r.bank_account_id
+            left join treasury_docs d on d.id = r.last_doc_id
+            order by r.is_active desc, r.next_date, r.id`,
+      );
+    },
+
+    async createRecurring(
+      actor: Actor,
+      input: z.input<typeof RecurringExpenseInput>,
+    ): Promise<{ id: number }> {
+      const r = RecurringExpenseInput.parse(input);
+      return db.transaction(async (tx) => {
+        await checkRecurring(tx, r);
+        const [row] = await tx
+          .insert(recurringExpenses)
+          .values({ ...recurringValues(r), createdBy: actor.userId })
+          .returning({ id: recurringExpenses.id });
+        await audit(tx, actor, 'create', 'recurring_expense', row!.id, r);
+        return row!;
+      });
+    },
+
+    async updateRecurring(
+      actor: Actor,
+      id: number,
+      input: z.input<typeof RecurringExpenseInput>,
+    ): Promise<void> {
+      const r = RecurringExpenseInput.parse(input);
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ id: recurringExpenses.id })
+          .from(recurringExpenses)
+          .where(eq(recurringExpenses.id, id))
+          .for('update');
+        if (!row) throw notFound('هزینه تکراری');
+        await checkRecurring(tx, r);
+        await tx.update(recurringExpenses).set(recurringValues(r)).where(eq(recurringExpenses.id, id));
+        await audit(tx, actor, 'update', 'recurring_expense', id, r);
+      });
+    },
+
+    /** The template only; payments already made stay. */
+    async deleteRecurring(actor: Actor, id: number): Promise<void> {
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .delete(recurringExpenses)
+          .where(eq(recurringExpenses.id, id))
+          .returning({ name: recurringExpenses.name });
+        if (!row) throw notFound('هزینه تکراری');
+        await audit(tx, actor, 'delete', 'recurring_expense', id, row);
+      });
+    },
+
+    /**
+     * Pays the period that is due: a payment from its fund to its account (this period's amount when
+     * a bill varies), then the due day moves on by its period, kept on the same day of the month.
+     */
+    async recordRecurring(
+      actor: Actor,
+      id: number,
+      input: z.input<typeof RecordRecurringInput> = {},
+    ): Promise<{ docId: number; number: number; nextDate: string }> {
+      const { date, amount } = RecordRecurringInput.parse(input);
+      return db.transaction(async (tx) => {
+        const r = await recurringRow(tx, id);
+        const paid = amount ?? r.amount;
+        const doc = await docIn(
+          tx,
+          actor,
+          TreasuryDocInput.parse({
+            kind: 'payment',
+            date: date ?? todayIso(),
+            accountId: r.accountId,
+            description: `${r.name} - ${monthLabel(monthKey(r.nextDate))}`,
+            items: [
+              r.method === 'cash'
+                ? { method: 'cash', cashBoxId: r.cashBoxId, amount: paid }
+                : { method: 'bank', bankAccountId: r.bankAccountId, amount: paid },
+            ],
+          }),
+        );
+        const nextDate = addJalaliMonths(r.nextDate, r.everyMonths);
+        await tx
+          .update(recurringExpenses)
+          .set({ nextDate, lastDocId: doc.id })
+          .where(eq(recurringExpenses.id, id));
+        await audit(tx, actor, 'record', 'recurring_expense', id, {
+          docId: doc.id,
+          amount: paid,
+          period: r.nextDate,
+        });
+        return { docId: doc.id, number: doc.number, nextDate };
+      });
+    },
+
+    /** This period is not paid here (waived, or paid some other way): only the due day moves on. */
+    async skipRecurring(actor: Actor, id: number): Promise<{ nextDate: string }> {
+      return db.transaction(async (tx) => {
+        const r = await recurringRow(tx, id);
+        const nextDate = addJalaliMonths(r.nextDate, r.everyMonths);
+        await tx.update(recurringExpenses).set({ nextDate }).where(eq(recurringExpenses.id, id));
+        await audit(tx, actor, 'skip', 'recurring_expense', id, { period: r.nextDate });
+        return { nextDate };
+      });
+    },
+
+    // ── Bank reconciliation ─────────────────────────────────────────────────────────
+
+    /** Where a bank account stands against its statements: book balance, agreed balance, open lines. */
+    async reconciliationState(query: z.input<typeof ReconcileQuery>): Promise<BankReconciliationState> {
+      const q = ReconcileQuery.parse(query);
+      const date = q.date ?? todayIso();
+      const bank = await bankOf(db, q.bankAccountId);
+      const accountId = await accounting.accountId('bank');
+      const [sums] = await rows<{ book: number; cleared: number }>(
+        db,
+        sql`select coalesce(sum(l.debit - l.credit) filter (where v.date <= ${date}), 0)::bigint as book,
+              coalesce(sum(l.debit - l.credit) filter (where c.voucher_line_id is not null), 0)::bigint as cleared
+            from ${LINES} left join bank_cleared_lines c on c.voucher_line_id = l.id
+            where ${onBank(accountId, bank.detailId)}`,
+      );
+      const open = await rows<BankBookLine>(
+        db,
+        sql`select l.id, v.date, v.id as "voucherId", v.number as "voucherNumber",
+              coalesce(nullif(l.description, ''), v.description) as description, l.debit - l.credit as amount
+            from ${LINES} where ${onBank(accountId, bank.detailId)} and v.date <= ${date}
+              and not exists (select 1 from bank_cleared_lines c where c.voucher_line_id = l.id)
+            order by v.date, v.number, l.id limit 5000`,
+      );
+      const [last] = await rows<NonNullable<BankReconciliationState['last']>>(
+        db,
+        sql`select id, statement_date as "statementDate", statement_balance as "statementBalance"
+            from bank_reconciliations where bank_account_id = ${bank.id}
+            order by statement_date desc, id desc limit 1`,
+      );
+      return {
+        bankAccountId: bank.id,
+        bankAccountName: bank.name,
+        date,
+        bookBalance: sums?.book ?? 0,
+        clearedBalance: sums?.cleared ?? 0,
+        open,
+        last: last ?? null,
+      };
+    },
+
+    /**
+     * Saves a statement: what earlier statements showed plus the lines ticked now must come to the
+     * statement's balance, to the Rial. Each book line is shown by one statement only.
+     */
+    async reconcile(actor: Actor, input: z.input<typeof ReconcileInput>): Promise<{ id: number }> {
+      const r = ReconcileInput.parse(input);
+      const accountId = await accounting.accountId('bank');
+      return db.transaction(async (tx) => {
+        const bank = await bankOf(tx, r.bankAccountId, true);
+        const [last] = await rows<{ statementDate: string }>(
+          tx,
+          sql`select statement_date as "statementDate" from bank_reconciliations
+              where bank_account_id = ${bank.id} order by statement_date desc limit 1`,
+        );
+        ensure(
+          !last || r.statementDate >= last.statementDate,
+          `تاریخ صورت‌حساب پیش از آخرین مغایرت‌گیری این حساب (${last ? formatJalali(last.statementDate) : ''}) است`,
+        );
+        const ids = [...new Set(r.lineIds)];
+        const lines = ids.length
+          ? await rows<{ id: number; amount: number; date: string; cleared: boolean }>(
+              tx,
+              sql`select l.id, l.debit - l.credit as amount, v.date,
+                    exists (select 1 from bank_cleared_lines c where c.voucher_line_id = l.id) as cleared
+                  from ${LINES} where ${onBank(accountId, bank.detailId)} and l.id in ${ids}`,
+            )
+          : [];
+        ensure(lines.length === ids.length, 'ردیفی انتخاب شده که در دفتر این حساب بانکی نیست');
+        ensure(
+          lines.every((l) => !l.cleared),
+          'ردیفی انتخاب شده که در مغایرت‌گیری دیگری آمده است؛ صفحه را تازه کنید',
+        );
+        ensure(
+          lines.every((l) => l.date <= r.statementDate),
+          'ردیفی انتخاب شده که تاریخش پس از تاریخ صورت‌حساب است',
+        );
+        const [before] = await rows<{ cleared: number }>(
+          tx,
+          sql`select coalesce(sum(l.debit - l.credit), 0)::bigint as cleared
+              from ${LINES} join bank_cleared_lines c on c.voucher_line_id = l.id
+              where ${onBank(accountId, bank.detailId)}`,
+        );
+        const agreed = (before?.cleared ?? 0) + lines.reduce((a, l) => a + l.amount, 0);
+        const diff = r.statementBalance - agreed;
+        if (diff !== 0)
+          throw rule(
+            `مانده صورت‌حساب با ردیف‌های علامت‌خورده نمی‌خواند؛ اختلاف ${formatMoney(Math.abs(diff))} است`,
+          );
+        const [row] = await tx
+          .insert(bankReconciliations)
+          .values({
+            bankAccountId: bank.id,
+            statementDate: r.statementDate,
+            statementBalance: r.statementBalance,
+            note: r.note || null,
+            createdBy: actor.userId,
+          })
+          .returning({ id: bankReconciliations.id });
+        if (ids.length)
+          await tx
+            .insert(bankClearedLines)
+            .values(ids.map((voucherLineId) => ({ voucherLineId, reconciliationId: row!.id })));
+        await audit(tx, actor, 'reconcile', 'bank_account', bank.id, {
+          reconciliationId: row!.id,
+          statementDate: r.statementDate,
+          statementBalance: r.statementBalance,
+          lines: ids.length,
+        });
+        return row!;
+      });
+    },
+
+    /** Earlier statements of a bank account (or all), newest first. */
+    async listReconciliations(
+      query: z.input<typeof ReconciliationListQuery> = {},
+    ): Promise<BankReconciliation[]> {
+      const { bankAccountId } = ReconciliationListQuery.parse(query);
+      return rows<BankReconciliation>(
+        db,
+        sql`select r.id, r.bank_account_id as "bankAccountId", b.name as "bankAccountName",
+              r.statement_date as "statementDate", r.statement_balance as "statementBalance",
+              (select count(*)::int from bank_cleared_lines c where c.reconciliation_id = r.id) as "lineCount",
+              r.note, u.full_name as "createdByName", r.created_at as "createdAt"
+            from bank_reconciliations r join bank_accounts b on b.id = r.bank_account_id
+            left join users u on u.id = r.created_by
+            ${bankAccountId ? sql`where r.bank_account_id = ${bankAccountId}` : sql``}
+            order by r.statement_date desc, r.id desc limit 200`,
+      );
+    },
+
+    /** Takes back the latest statement of its account (entered wrong); its lines are open again. */
+    async undoReconciliation(actor: Actor, id: number): Promise<void> {
+      await db.transaction(async (tx) => {
+        const [r] = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.id, id));
+        if (!r) throw notFound('مغایرت‌گیری');
+        await bankOf(tx, r.bankAccountId, true);
+        const [latest] = await rows<{ id: number }>(
+          tx,
+          sql`select id from bank_reconciliations where bank_account_id = ${r.bankAccountId}
+              order by statement_date desc, id desc limit 1`,
+        );
+        ensure(latest?.id === id, 'فقط آخرین مغایرت‌گیری هر حساب برگشت‌پذیر است');
+        await tx.delete(bankReconciliations).where(eq(bankReconciliations.id, id));
+        await audit(tx, actor, 'undo_reconcile', 'bank_account', r.bankAccountId, {
+          reconciliationId: id,
+          statementDate: r.statementDate,
+        });
       });
     },
   };

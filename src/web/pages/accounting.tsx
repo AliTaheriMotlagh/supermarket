@@ -190,7 +190,11 @@ export function VouchersPage() {
               cell: (r) => <span className="num font-medium">{fa(r.number)}</span>,
             },
             { key: 'd', header: 'تاریخ', cell: (r) => <JDate iso={r.date} /> },
-            { key: 's', header: 'شرح', cell: (r) => <span className="line-clamp-1">{r.description}</span> },
+            {
+              key: 's',
+              header: 'شرح',
+              cell: (r) => <span className="line-clamp-1">{fa(r.description)}</span>,
+            },
             {
               key: 'src',
               header: 'منبع',
@@ -286,7 +290,7 @@ function VoucherView({ v }: { v: Voucher }) {
               ),
             },
             { label: 'ثبت‌کننده', value: v.createdByName ?? 'سیستم' },
-            { label: 'شرح', value: v.description },
+            { label: 'شرح', value: fa(v.description) },
           ]}
         />
       </Card>
@@ -325,7 +329,7 @@ function VoucherLinesTable({ v, debit, credit }: { v: Voucher; debit: number; cr
               '—'
             ),
         },
-        { key: 's', header: 'شرح', cell: (l) => <span className="text-ink-2">{l.description}</span> },
+        { key: 's', header: 'شرح', cell: (l) => <span className="text-ink-2">{fa(l.description)}</span> },
         {
           key: 'd',
           header: 'بدهکار',
@@ -1255,7 +1259,7 @@ export function LedgerPage() {
                   ),
                 },
                 { key: 't', header: 'تفصیلی', cell: (r) => r.detailName ?? '' },
-                { key: 's', header: 'شرح', cell: (r) => r.description },
+                { key: 's', header: 'شرح', cell: (r) => fa(r.description) },
                 {
                   key: 'dr',
                   header: 'بدهکار',

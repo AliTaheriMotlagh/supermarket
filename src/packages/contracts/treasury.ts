@@ -6,6 +6,7 @@ import {
   id,
   isoDate,
   ListQuery,
+  MAX_RIAL,
   optionalId,
   positiveRial,
   queryId,
@@ -185,4 +186,126 @@ export type TreasuryDoc = {
   description: string;
   voucherId: number | null;
   items: { method: string; title: string; amount: number; reference: string | null }[];
+};
+
+// ── Recurring expenses (هزینه‌های تکراری) ────────────────────────────────────────────────
+
+/** How often a recurring expense falls due, in Jalali months. */
+export const EVERY_MONTHS = { 1: 'ماهانه', 2: 'هر دو ماه', 3: 'سه‌ماهه', 6: 'شش‌ماهه', 12: 'سالانه' } as const;
+
+/** Rent, bills, salaries…: paid from one fund to one expense account on a schedule. */
+export const RecurringExpenseInput = z
+  .object({
+    name: requiredText('عنوان هزینه', 100),
+    /** The expense account (معین) the payment is posted to. */
+    accountId: id,
+    amount: positiveRial,
+    method: z.enum(['cash', 'bank']),
+    cashBoxId: optionalId,
+    bankAccountId: optionalId,
+    everyMonths: z
+      .number()
+      .int()
+      .min(1, 'دوره تکرار نامعتبر است')
+      .max(12, 'دوره تکرار نامعتبر است')
+      .default(1),
+    /** The next day it falls due. */
+    nextDate: isoDate,
+    isActive: z.boolean().default(true),
+    note: z.string().trim().max(300).optional().nullable(),
+  })
+  .refine((r) => (r.method === 'cash' ? Boolean(r.cashBoxId) : Boolean(r.bankAccountId)), {
+    message: 'صندوق یا حساب بانکی پرداخت را انتخاب کنید',
+    path: ['fund'],
+  });
+export type RecurringExpenseInput = z.infer<typeof RecurringExpenseInput>;
+
+/** Paying this period: the date the money left and, for a bill that varies, this period's amount. */
+export const RecordRecurringInput = z.object({ date: isoDate.optional(), amount: positiveRial.optional() });
+
+export type RecurringExpense = {
+  id: number;
+  name: string;
+  accountId: number;
+  accountName: string;
+  amount: number;
+  method: 'cash' | 'bank';
+  cashBoxId: number | null;
+  bankAccountId: number | null;
+  /** The cash box or bank account it is paid from. */
+  fundName: string;
+  everyMonths: number;
+  nextDate: string;
+  isActive: boolean;
+  /** Its last payment (a treasury document). */
+  lastDocId: number | null;
+  lastDocNumber: number | null;
+  note: string | null;
+  /** Active and its day has come. */
+  due: boolean;
+};
+
+// ── Bank reconciliation (مغایرت‌گیری بانکی) ────────────────────────────────────────────────
+
+/** A bank account's book lines a statement has not yet shown, up to the statement's day. */
+export const ReconcileQuery = z.object({
+  bankAccountId: z.coerce
+    .number({ error: 'حساب بانکی را انتخاب کنید' })
+    .int()
+    .positive('حساب بانکی را انتخاب کنید'),
+  date: isoDate.optional(),
+});
+
+/** Earlier statements, of one bank account or of all. */
+export const ReconciliationListQuery = z.object({ bankAccountId: queryId });
+
+/** The statement's closing balance and the book lines it shows; saved only when they agree. */
+export const ReconcileInput = z.object({
+  bankAccountId: id,
+  statementDate: isoDate,
+  /** The statement's closing balance (negative when overdrawn). */
+  statementBalance: z
+    .number({ error: 'مانده صورت‌حساب را وارد کنید' })
+    .int()
+    .min(-MAX_RIAL, 'مبلغ بیش از حد مجاز است')
+    .max(MAX_RIAL, 'مبلغ بیش از حد مجاز است'),
+  /** Voucher lines on the bank's account that appear on this statement. */
+  lineIds: z.array(id).max(5000),
+  note: z.string().trim().max(300).optional().nullable(),
+});
+
+export type BankBookLine = {
+  /** The voucher line. */
+  id: number;
+  date: string;
+  voucherId: number;
+  voucherNumber: number;
+  description: string;
+  /** Money into the account (debit) or out of it (credit). */
+  amount: number;
+};
+
+export type BankReconciliationState = {
+  bankAccountId: number;
+  bankAccountName: string;
+  date: string;
+  /** Book balance of the account up to `date`. */
+  bookBalance: number;
+  /** What earlier statements already showed: the balance they agree on. */
+  clearedBalance: number;
+  /** Book lines up to `date` no statement has shown yet, oldest first. */
+  open: BankBookLine[];
+  last: { id: number; statementDate: string; statementBalance: number } | null;
+};
+
+export type BankReconciliation = {
+  id: number;
+  bankAccountId: number;
+  bankAccountName: string;
+  statementDate: string;
+  statementBalance: number;
+  lineCount: number;
+  note: string | null;
+  createdByName: string | null;
+  createdAt: string;
 };

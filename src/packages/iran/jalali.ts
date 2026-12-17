@@ -135,6 +135,18 @@ export function addDays(iso: IsoDate, days: number): IsoDate {
   return jdnToIso(isoToJdn(iso) + days);
 }
 
+/**
+ * The same day of the Jalali month `months` later (or earlier), for monthly rent and bills: a day the
+ * shorter month lacks becomes its last day (31 Shahrivar + 1 month = 30 Mehr).
+ */
+export function addJalaliMonths(iso: IsoDate, months: number): IsoDate {
+  const j = isoToJalali(iso);
+  const index = j.jy * 12 + (j.jm - 1) + months;
+  const jy = Math.floor(index / 12);
+  const jm = (index % 12) + 1;
+  return jalaliToIso(jy, jm, Math.min(j.jd, jalaliMonthLength(jy, jm)));
+}
+
 /** Days from `a` to `b` (positive when b is later). */
 export function daysBetween(a: IsoDate, b: IsoDate): number {
   return isoToJdn(b) - isoToJdn(a);

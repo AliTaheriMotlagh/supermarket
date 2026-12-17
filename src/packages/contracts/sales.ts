@@ -241,3 +241,71 @@ export type ShiftSummary = {
   variance: number | null;
   voucherId: number | null;
 };
+
+// ─── Quotes (پیش‌فاکتور) ─────────────────────────────────────────────────────────────────────
+
+export const QUOTE_STATUS = { open: 'باز', invoiced: 'فاکتور شده', cancelled: 'لغو شده' } as const;
+export type QuoteStatus = keyof typeof QUOTE_STATUS;
+
+/** Wholesale prices offered to a customer: priced like an invoice (VAT added), nothing posted. */
+export const QuoteInput = z
+  .object({
+    date: isoDate.optional(),
+    /** The prices hold until this day; none = until changed. */
+    validUntil: isoDate.optional().nullable(),
+    customerId: id,
+    lines: z.array(saleLine).min(1, 'حداقل یک ردیف لازم است').max(500),
+    invoiceDiscount: rial.optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .refine((q) => !q.validUntil || !q.date || q.validUntil >= q.date, {
+    message: 'تاریخ اعتبار پیش از تاریخ پیش‌فاکتور است',
+    path: ['validUntil'],
+  });
+export type QuoteInput = z.infer<typeof QuoteInput>;
+
+/** Accepting a quote: the invoice is issued from this warehouse at the quoted prices. */
+export const QuoteInvoiceInput = z.object({ warehouseId: id, date: isoDate.optional() });
+
+export const QuoteQuery = ListQuery.extend({
+  status: z.enum(['open', 'invoiced', 'cancelled']).optional(),
+  customerId: queryId,
+  ...DateRangeQuery.shape,
+});
+
+export type QuoteLine = {
+  productId: number;
+  productName: string;
+  productCode: string;
+  unitId: number | null;
+  unitName: string;
+  qty: number;
+  unitPrice: number;
+  discount: number;
+  vat: number;
+  total: number;
+};
+
+export type Quote = {
+  id: number;
+  number: number;
+  date: string;
+  validUntil: string | null;
+  customerId: number;
+  customerName: string;
+  status: QuoteStatus;
+  invoiceDiscount: number;
+  /** Before tax, after discounts. */
+  base: number;
+  vat: number;
+  total: number;
+  saleId: number | null;
+  saleNumber: number | null;
+  note: string | null;
+  lines: QuoteLine[];
+};
+
+export type QuoteRow = Pick<
+  Quote,
+  'id' | 'number' | 'date' | 'validUntil' | 'customerId' | 'customerName' | 'status' | 'total' | 'saleId'
+> & { itemCount: number; saleNumber: number | null };

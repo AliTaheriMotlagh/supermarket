@@ -33,6 +33,7 @@ export const NAV: NavSection[] = [
     items: [
       { to: '/sales', label: 'رسیدها و فاکتورها', perm: 'sales.read' },
       { to: '/sales/invoice', label: 'فاکتور فروش عمده', perm: 'sales.write', feature: 'wholesale' },
+      { to: '/quotes', label: 'پیش‌فاکتورها', perm: 'sales.read', feature: 'wholesale' },
       { to: '/shifts', label: 'شیفت‌های صندوق', perm: 'pos.shifts' },
     ],
   },
@@ -86,6 +87,8 @@ export const NAV: NavSection[] = [
       { to: '/funds', label: 'صندوق‌ها و بانک‌ها', perm: 'treasury.read' },
       { to: '/treasury', label: 'دریافت و پرداخت', perm: 'treasury.read' },
       { to: '/cheques', label: 'چک‌ها', perm: 'treasury.read', feature: 'cheques' },
+      { to: '/recurring-expenses', label: 'هزینه‌های تکراری', perm: 'treasury.read' },
+      { to: '/bank-reconciliation', label: 'مغایرت‌گیری بانکی', perm: 'treasury.read' },
     ],
   },
   {

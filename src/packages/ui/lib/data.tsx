@@ -285,6 +285,9 @@ export function Picker({
   /** Enter was pressed before the options for the query arrived: pick the first when they do. */
   const enterWaiting = useRef(false);
   const pickRef = useRef<(o: PickerOption | null) => void>(() => {});
+  /** Closing after a blur waits for a click on an option; coming back or typing cancels it. */
+  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(blurTimer.current), []);
 
   useEffect(() => {
     if (!editing) return;
@@ -356,11 +359,17 @@ export function Picker({
         value={editing ? q : (selected?.label ?? '')}
         // The list opens on typing, a click or ↓ — not on focus, so a field focused when its page
         // opens does not cover the form. Focus selects the shown name: typing replaces it.
-        onFocus={(e) => e.currentTarget.select()}
+        onFocus={(e) => {
+          clearTimeout(blurTimer.current);
+          e.currentTarget.select();
+        }}
         onClick={() => setEditing(true)}
-        onBlur={() => setTimeout(() => setEditing(false), 150)}
+        onBlur={() => {
+          blurTimer.current = setTimeout(() => setEditing(false), 150);
+        }}
         data-scan
         onChange={(e) => {
+          clearTimeout(blurTimer.current);
           enterWaiting.current = false;
           setEditing(true);
           setQ(e.target.value);

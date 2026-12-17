@@ -1,5 +1,5 @@
 // Behaviour of the design-system components a user types into or reads amounts from.
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import {
   Dialog,
   MoneyInput,
   PercentInput,
+  Picker,
   QtyInput,
   Select,
 } from '../index.ts';
@@ -251,5 +252,51 @@ describe('Select', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['کیک ۱۲ تایی']);
     await userEvent.keyboard('{Enter}');
     expect(onChange).toHaveBeenCalledWith('8');
+  });
+});
+
+describe('Picker', () => {
+  const search = async (q: string) =>
+    [
+      { id: 1, label: 'آقای محمدی' },
+      { id: 2, label: 'خانم رضایی' },
+    ].filter((o) => o.label.includes(q));
+
+  it('keeps what is typed when the field is left and entered again at once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(
+        <>
+          <label htmlFor="who">مشتری</label>
+          <Picker id="who" selected={null} onPick={() => {}} search={search} />
+          <input aria-label="دیگر" />
+        </>,
+      );
+      const box = screen.getByRole('combobox', { name: 'مشتری' });
+      // Focus comes and goes (another field on the page took it), then the user types at once.
+      box.focus();
+      screen.getByRole('textbox', { name: 'دیگر' }).focus();
+      box.focus();
+      await userEvent.type(box, 'محمدی', { delay: null });
+      await vi.advanceTimersByTimeAsync(400);
+      expect((box as HTMLInputElement).value).toBe('محمدی');
+      expect(await screen.findByRole('option', { name: 'آقای محمدی' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes its list once the field is really left', async () => {
+    render(
+      <>
+        <label htmlFor="who">مشتری</label>
+        <Picker id="who" selected={null} onPick={() => {}} search={search} />
+        <input aria-label="دیگر" />
+      </>,
+    );
+    await userEvent.type(screen.getByRole('combobox', { name: 'مشتری' }), 'خانم');
+    expect(await screen.findByRole('option', { name: 'خانم رضایی' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('textbox', { name: 'دیگر' }));
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
   });
 });

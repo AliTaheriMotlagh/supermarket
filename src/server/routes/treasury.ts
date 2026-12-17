@@ -40,6 +40,37 @@ export function treasuryRoutes({ treasury }: System) {
     .post('/opening-balances', perm('treasury.write'), async (c) =>
       c.json(await treasury.openingBalances(actor(c), await body(c)), 201),
     )
+    .get('/recurring-expenses', perm('treasury.read'), async (c) => c.json(await treasury.listRecurring()))
+    .post('/recurring-expenses', perm('treasury.write'), async (c) =>
+      c.json(await treasury.createRecurring(actor(c), await body(c)), 201),
+    )
+    .put('/recurring-expenses/:id', perm('treasury.write'), async (c) => {
+      await treasury.updateRecurring(actor(c), idParam(c), await body(c));
+      return c.json(ok);
+    })
+    .delete('/recurring-expenses/:id', perm('treasury.write'), async (c) => {
+      await treasury.deleteRecurring(actor(c), idParam(c));
+      return c.json(ok);
+    })
+    .post('/recurring-expenses/:id/record', perm('treasury.write'), async (c) =>
+      c.json(await treasury.recordRecurring(actor(c), idParam(c), await body(c)), 201),
+    )
+    .post('/recurring-expenses/:id/skip', perm('treasury.write'), async (c) =>
+      c.json(await treasury.skipRecurring(actor(c), idParam(c))),
+    )
+    .get('/bank-reconciliation', perm('treasury.read'), async (c) =>
+      c.json(await treasury.reconciliationState(params(c))),
+    )
+    .get('/bank-reconciliations', perm('treasury.read'), async (c) =>
+      c.json(await treasury.listReconciliations(params(c))),
+    )
+    .post('/bank-reconciliations', perm('treasury.write'), async (c) =>
+      c.json(await treasury.reconcile(actor(c), await body(c)), 201),
+    )
+    .delete('/bank-reconciliations/:id', perm('treasury.write'), async (c) => {
+      await treasury.undoReconciliation(actor(c), idParam(c));
+      return c.json(ok);
+    })
     .get('/cheques', perm('treasury.read'), async (c) => c.json(await treasury.listCheques(params(c))))
     .get('/cheques/:id/history', perm('treasury.read'), async (c) =>
       c.json(await treasury.chequeHistory(idParam(c))),

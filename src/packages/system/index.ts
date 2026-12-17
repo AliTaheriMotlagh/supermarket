@@ -27,6 +27,7 @@ import { createParties } from '#parties/index.ts';
 import { createPurchasing } from '#purchasing/index.ts';
 import { createReports } from '#reports/index.ts';
 import { createSales } from '#sales/index.ts';
+import { createQuotes } from '#sales/quotes.ts';
 import { createSettings } from '#settings/index.ts';
 import { createTreasury } from '#treasury/index.ts';
 import { createVisitors } from '#visitors/index.ts';
@@ -48,6 +49,7 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
   const treasury = createTreasury({ db, accounting });
   const sales = createSales({ db, settings, accounting, catalog, inventory, parties });
   const purchasing = createPurchasing({ db, settings, accounting, catalog, inventory, parties });
+  const quotes = createQuotes({ db, settings, catalog, parties, sales });
   const visitors = createVisitors({ db, accounting, catalog, parties, sales });
   const reports = createReports({ db, accounting });
   const moadian = createMoadian({ db, settings, connection: opts.moadian });
@@ -63,6 +65,7 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
     inventory,
     treasury,
     sales,
+    quotes,
     purchasing,
     visitors,
     reports,

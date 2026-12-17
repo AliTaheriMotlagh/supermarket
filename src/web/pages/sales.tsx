@@ -468,7 +468,7 @@ export function InvoicePage() {
             <Field label="تاریخ">{(id) => <DateInput id={id} value={date} onChange={setDate} />}</Field>
           </div>
         </FormSection>
-        <LinesEditor lines={lines} onChange={setLines} config={config} errors={errors} />
+        <LinesEditor lines={lines} onChange={setLines} config={config} errors={errors} autoFocus={false} />
         <div className="flex flex-col-reverse items-start justify-between gap-4 md:flex-row">
           <div className="grid w-full max-w-md grid-cols-1 gap-4">
             <Field label="تخفیف کل فاکتور" error={problem ?? undefined}>

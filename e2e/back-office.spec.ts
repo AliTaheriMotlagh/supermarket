@@ -16,6 +16,8 @@ test('admin sees every back-office page', async ({ page }) => {
 });
 
 test('on a phone every page renders without sideways scrolling, and explains itself', async ({ browser }) => {
+  // About a second a page, more while the other walks run beside it.
+  test.setTimeout(PAGES.length * 3_000);
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     isMobile: true,

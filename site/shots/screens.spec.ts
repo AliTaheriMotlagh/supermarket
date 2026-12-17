@@ -32,6 +32,7 @@ test('back office', async ({ page }) => {
     ['/products', 'products'],
     ['/trial-balance', 'trial-balance'],
     ['/cheques', 'cheques'],
+    ['/club', 'club'],
   ] as const) {
     await page.goto(path);
     await expect(page.locator('main h1').first()).toBeVisible();

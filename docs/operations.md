@@ -125,6 +125,48 @@ POST {url}/pay   {"amount": <Rial>, "reference": "<unique id>", "terminalId": "<
 
 A repeated `reference` must return the first answer without charging again. Set it up per register in **صندوق‌های فروش**: "کارتخوان متصل" = bridge, its address, the terminal number and how long the customer has. Before the PSP's connector is installed, `node scripts/card-bridge-simulator.ts` runs a stand-in bridge on port 8085, and the "شبیه‌ساز" driver approves without any network, for training. Without a connected reader the card amount is keyed in by hand as before, and the cashier can always choose "ثبت دستی" when the reader is out of order.
 
+## Marketplace
+
+The marketplace (بازار اینترنتی, [ADR 0012](adr/0012-the-marketplace-is-a-separate-server-stores-call.md)) is a separate program, run once by whoever operates it, on a host with a public address and HTTPS. Stores never accept connections from it: each store's server calls the marketplace.
+
+```sh
+npm ci
+MARKET_URL=https://bazar.example.ir MARKET_ADMIN_PASSWORD=… npm run market
+```
+
+| Variable                                  | Meaning                                                                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `MARKET_URL`                              | The public address; used in links, the sitemap and payment returns                                                                   |
+| `MARKET_NAME`                             | The name customers see (default «بازارچه»)                                                                                           |
+| `MARKET_ADMIN_PASSWORD`                   | The operator's password for `/admin`; without it there are no operator pages                                                         |
+| `MARKET_PORT`, `MARKET_HOST`              | Where it listens (default 3400 on all interfaces)                                                                                    |
+| `MARKET_DATABASE_URL`                     | PostgreSQL; otherwise the embedded database in `MARKET_DATA_DIR` (default `data/market`)                                             |
+| `KAVENEGAR_API_KEY`, `KAVENEGAR_TEMPLATE` | Customers' login codes by SMS through a Kavenegar «verify lookup» template with `%token%`; without them codes are printed in the log |
+| `MARKET_TRUST_PROXY=true`                 | Behind nginx: visitors' addresses come from `X-Forwarded-For` (login rate limits need them)                                          |
+| `MARKET_DEMO=true`                        | Fills an empty marketplace with demo shops, for training                                                                             |
+
+Behind nginx, proxy the subdomain to the port. Stores wait for orders on a 20-second long-poll, well within nginx's read timeout:
+
+```nginx
+server {
+  server_name bazar.example.ir;
+  location / {
+    proxy_pass http://127.0.0.1:3400;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+```
+
+**Adding a store**: sign in at `/admin`, register the store by name and hand its owner the one-time connect code. The owner opens **فروشگاه اینترنتی → راه‌اندازی فروشگاه اینترنتی** in the store program, enters the marketplace address and the code, and from then on the store keeps its page, products, prices and stock there current by itself. A lost code is replaced from the same page; the old one stops working.
+
+Customers pay each store's own gateway or at the door; the marketplace holds no money. Back up its database like the store's (`pg_dump`, or a copy of `MARKET_DATA_DIR` while it is stopped).
+
+## Customer club SMS
+
+The club's texts (campaigns and «پیامک امتیاز پس از خرید») go through the store's own Kavenegar account, set in **باشگاه مشتریان → قواعد باشگاه → پنل پیامک** (API key and sending line). The key stays on the store server and is never sent to a browser. Advertising texts end with «لغو۱۱», as the regulator requires; mark a member who asked to stop with **پیامک تبلیغاتی نفرستید**. Points expire and birthday gifts are given by a run at server start and every three hours.
+
 ## Backups
 
 The embedded database is backed up every day into `BACKUP_DIR` (`backup-YYYY-MM-DD.tar.gz`, newest `BACKUP_KEEP` kept), checkpointed and consistent while the store runs. Set `BACKUP_COPY_DIR` (another drive, a flash disk or a network share) to keep a copy of each daily backup off the data disk; a failure there is logged and does not stop the main backup.

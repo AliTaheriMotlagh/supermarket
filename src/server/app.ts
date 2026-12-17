@@ -98,10 +98,14 @@ export function createApp(system: System, opts: AppOptions = {}) {
   // Live updates for the other screens, and writes that are safe to resend (live.ts).
   const hub = createLiveHub();
   api.get('/events', eventsRoute(hub));
-  // An order from the marketplace: «online-order» rings the shop's screens, «online» refreshes them.
-  system.online.subscribe((e) =>
-    hub.publish({ topic: e.kind === 'new-order' ? 'online-order' : 'online', by: null }),
-  );
+  // An order from the marketplace: «online-order» rings the shop's screens, «online-cancel» tells
+  // them a customer cancelled one, «online» refreshes them.
+  const ONLINE_TOPIC = {
+    'new-order': 'online-order',
+    cancelled: 'online-cancel',
+    changed: 'online',
+  } as const;
+  system.online.subscribe((e) => hub.publish({ topic: ONLINE_TOPIC[e.kind], by: null }));
   api.use('*', publishWrites(hub));
   api.use('*', idempotency());
   api.use('*', async (c, next) => {

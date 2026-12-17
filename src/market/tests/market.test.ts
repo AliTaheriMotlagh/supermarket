@@ -327,6 +327,25 @@ describe('logging in by SMS code', () => {
     const fa = code.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!);
     expect((await b.post('/login/verify', { phone: '09351234567', code: fa, next: '/' })).status).toBe(303);
   });
+
+  it('allows five tries at a code, even when guesses arrive all at once', async () => {
+    const b = browser();
+    later(2);
+    await b.post('/login/code', { phone: '09121119999', next: '/' });
+    const code = sms.last('09121119999')!;
+    const wrong = (n: number) => String((Number(code) + n) % 100_000).padStart(5, '0');
+    const guesses = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        b
+          .post('/login/verify', { phone: '09121119999', code: wrong(i + 1), next: '/' })
+          .then((r) => r.text()),
+      ),
+    );
+    expect(guesses.filter((t) => t.includes('کد درست نیست'))).toHaveLength(5);
+    // The right code no longer helps: a new code is needed.
+    const right = await b.post('/login/verify', { phone: '09121119999', code, next: '/' });
+    expect(await right.text()).toContain('تعداد تلاش زیاد بوده');
+  });
 });
 
 describe('ordering', () => {

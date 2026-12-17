@@ -56,6 +56,8 @@ export const STORE_SILENT_MS = 2 * 60_000;
 export const UNPAID_MINUTES = 20;
 const SESSION_DAYS = 60;
 const CODE_MINUTES = 3;
+/** Tries at one login code, the right one included. */
+const OTP_TRIES = 5;
 const CART_LINES = 100;
 /** Texts of receipt links one store may send in a day (each costs the marketplace). */
 export const RECEIPT_SMS_PER_DAY = 300;
@@ -1089,15 +1091,16 @@ export function createMarket(deps: MarketDeps) {
       ensure(s, 'نشست شما تمام شده؛ صفحه را دوباره باز کنید');
       const [otp] = await db.select().from(otpCodes).where(eq(otpCodes.phone, phone));
       ensure(otp && otp.expiresAt > now(), 'کد منقضی شده است؛ کد تازه بگیرید');
-      ensure(otp.attempts < 5, 'تعداد تلاش زیاد بوده؛ کد تازه بگیرید');
+      // Each try is counted before the code is compared, in one statement: guesses sent at the same
+      // moment cannot all read the same count and slip past the limit.
+      const [counted] = await db
+        .update(otpCodes)
+        .set({ attempts: sql`${otpCodes.attempts} + 1` })
+        .where(and(eq(otpCodes.phone, phone), lt(otpCodes.attempts, OTP_TRIES)))
+        .returning({ codeHash: otpCodes.codeHash });
+      ensure(counted, 'تعداد تلاش زیاد بوده؛ کد تازه بگیرید');
       const clean = code.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '');
-      if (!sameSecret(otp.codeHash, sha256(`${phone}:${clean}`))) {
-        await db
-          .update(otpCodes)
-          .set({ attempts: otp.attempts + 1 })
-          .where(eq(otpCodes.phone, phone));
-        throw rule('کد درست نیست');
-      }
+      if (!sameSecret(counted.codeHash, sha256(`${phone}:${clean}`))) throw rule('کد درست نیست');
       await db.delete(otpCodes).where(eq(otpCodes.phone, phone));
       let [c] = await db.select().from(customers).where(eq(customers.phone, phone));
       const isNew = !c;

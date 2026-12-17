@@ -494,7 +494,7 @@ function OrderDialog({
             )}
           </div>
         )}
-        {o.status === 'rejected' && o.payment.paid && (
+        {(o.status === 'rejected' || o.status === 'cancelled') && o.payment.paid && (
           <Alert tone="warn" title="بازگرداندن پول مشتری">
             مبلغ <Amount rial={o.total} /> آنلاین پرداخت شده بود
             {o.payment.cardPan ? (

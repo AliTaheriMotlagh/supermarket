@@ -69,15 +69,16 @@ export function createAuth({ db }: { db: Db }) {
       const failure = failures.get(key);
       if (failure && failure.until > Date.now())
         throw new AppError('FORBIDDEN', 'به دلیل تلاش‌های ناموفق، یک دقیقه دیگر دوباره تلاش کنید');
+      // Each try is counted before the (slow) password check: tries sent at the same moment cannot
+      // all pass the lock above. The fifth locks the name; a right password clears the count.
+      const n = (failure?.count ?? 0) + 1;
+      failures.set(
+        key,
+        n >= MAX_FAILURES ? { count: 0, until: Date.now() + LOCK_MS } : { count: n, until: 0 },
+      );
       const [u] = await db.select().from(users).where(sql`lower(${users.username}) = ${key}`);
-      if (!u?.isActive || !(await verifyPassword(password, u.passwordHash))) {
-        const n = (failure?.count ?? 0) + 1;
-        failures.set(key, {
-          count: n >= MAX_FAILURES ? 0 : n,
-          until: n >= MAX_FAILURES ? Date.now() + LOCK_MS : 0,
-        });
+      if (!u?.isActive || !(await verifyPassword(password, u.passwordHash)))
         throw unauthenticated('نام کاربری یا رمز عبور اشتباه است');
-      }
       failures.delete(key);
       const token = newToken();
       await db.transaction(async (tx) => {

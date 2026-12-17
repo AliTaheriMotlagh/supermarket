@@ -336,7 +336,8 @@ describe('an order from the marketplace', () => {
     await s.online.pull(0);
     await b.post(`${url2.split('?')[0]}/cancel`, {});
     await s.online.pull(0);
-    expect(events).toEqual(['new-order', 'changed']);
+    // The shop hears of the cancellation (a paid order would need its money back).
+    expect(events).toEqual(['new-order', 'cancelled']);
     expect((await s.online.orders({ status: 'active' })).rows).toHaveLength(0);
     off();
   });

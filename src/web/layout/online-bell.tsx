@@ -49,7 +49,14 @@ export function OnlineBell() {
   useEffect(() => {
     if (!enabled || !connected) return;
     const heard = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== 'online-order') return;
+      const topic = (e as CustomEvent<string>).detail;
+      if (topic === 'online-cancel') {
+        toast('مشتری یک سفارش اینترنتی را لغو کرد؛ اگر پرداخت شده بود، پولش را برگردانید', 'info', {
+          action: { label: 'دیدن سفارش‌ها', onClick: () => navigate('/online') },
+        });
+        return;
+      }
+      if (topic !== 'online-order') return;
       chime();
       void qc.invalidateQueries({ queryKey: ['/online/status'] });
       toast('سفارش اینترنتی تازه رسید', 'info', {

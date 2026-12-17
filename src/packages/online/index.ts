@@ -75,8 +75,11 @@ const hash = (value: unknown) =>
     .slice(0, 32);
 const BATCH = 200;
 
-/** Told when orders arrive or change, so open screens refresh and the shop hears a new order. */
-export type OnlineEvent = { kind: 'new-order' | 'changed'; count: number };
+/**
+ * Told when orders arrive or change, so open screens refresh and the shop hears a new order, or a
+ * customer cancelling one (a paid one must be refunded).
+ */
+export type OnlineEvent = { kind: 'new-order' | 'cancelled' | 'changed'; count: number };
 
 type Shop = typeof onlineShop.$inferSelect;
 
@@ -229,9 +232,10 @@ export function createOnline({ db, settings, accounting, parties, sales, treasur
     saleNumber: r.saleNumber ?? null,
   });
 
-  async function keep(exec: Db, o: MarketOrder): Promise<boolean> {
-    const existing = await exec
-      .select({ id: onlineOrders.id })
+  /** Stores the marketplace's copy of an order; returns the status it had here before (null: new). */
+  async function keep(exec: Db, o: MarketOrder): Promise<string | null> {
+    const [existing] = await exec
+      .select({ status: onlineOrders.status })
       .from(onlineOrders)
       .where(eq(onlineOrders.id, o.id));
     await exec
@@ -247,7 +251,7 @@ export function createOnline({ db, settings, accounting, parties, sales, treasur
         target: onlineOrders.id,
         set: { status: o.status, order: o, updatedAt: new Date() },
       });
-    return existing.length === 0;
+    return existing?.status ?? null;
   }
 
   /** The customer account delivered orders are invoiced to, made on first need. */
@@ -624,11 +628,18 @@ export function createOnline({ db, settings, accounting, parties, sales, treasur
           { timeoutMs: (waitSeconds + 15) * 1000 },
         );
         const fresh: OnlineOrder[] = [];
+        let cancelled = 0;
         await db.transaction(async (tx) => {
           for (const o of data.orders) {
-            const isNew = await keep(tx, o);
-            if (isNew && o.status === 'new')
+            const before = await keep(tx, o);
+            if (before === null && o.status === 'new')
               fresh.push({ ...o, receivedAt: new Date().toISOString(), saleId: null, saleNumber: null });
+            else if (
+              o.status === 'cancelled' &&
+              before !== null &&
+              isActiveOrder(before as MarketOrder['status'])
+            )
+              cancelled++;
           }
           await tx
             .update(onlineShop)
@@ -636,7 +647,9 @@ export function createOnline({ db, settings, accounting, parties, sales, treasur
             .where(eq(onlineShop.id, 1));
         });
         if (fresh.length) emit({ kind: 'new-order', count: fresh.length });
-        else if (data.orders.length) emit({ kind: 'changed', count: data.orders.length });
+        if (cancelled) emit({ kind: 'cancelled', count: cancelled });
+        if (!fresh.length && !cancelled && data.orders.length)
+          emit({ kind: 'changed', count: data.orders.length });
         return fresh;
       } catch (e) {
         await db

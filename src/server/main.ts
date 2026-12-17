@@ -60,6 +60,11 @@ async function main() {
     system.moadian.sync().catch((e) => log('سامانه مؤدیان sync failed', e));
   }, 60_000);
   taxTimer.unref();
+  // The customer club's expiries and birthday gifts, on start and every few hours (safe to repeat).
+  const clubDaily = () => system.loyalty.daily().catch((e) => log('club daily run failed', e));
+  void clubDaily();
+  const clubTimer = setInterval(clubDaily, 3 * 60 * 60_000);
+  clubTimer.unref();
   // A store on the marketplace hears of its orders at once and keeps its prices and stock there current.
   const onlineSync = startOnlineSync(system.online, log);
 
@@ -112,6 +117,7 @@ async function main() {
     log(`${signal}: shutting down`);
     maintenance.stop();
     clearInterval(taxTimer);
+    clearInterval(clubTimer);
     onlineSync.stop();
     const force = setTimeout(() => process.exit(1), 10_000);
     secure?.close();

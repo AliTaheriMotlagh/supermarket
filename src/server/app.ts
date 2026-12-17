@@ -21,6 +21,7 @@ import { payPages } from './pay-pages.ts';
 import { accountingRoutes } from './routes/accounting.ts';
 import { authRoutes } from './routes/auth.ts';
 import { catalogRoutes } from './routes/catalog.ts';
+import { clubRoutes } from './routes/club.ts';
 import { inventoryRoutes } from './routes/inventory.ts';
 import { moadianRoutes } from './routes/moadian.ts';
 import { onlineRoutes } from './routes/online.ts';
@@ -120,6 +121,7 @@ export function createApp(system: System, opts: AppOptions = {}) {
     reportRoutes(system),
     moadianRoutes(system),
     onlineRoutes(system),
+    clubRoutes(system),
     systemRoutes(system, opts.database),
   ])
     api.route('/', routes);

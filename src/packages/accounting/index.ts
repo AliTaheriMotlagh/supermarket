@@ -397,7 +397,41 @@ export function createAccounting({ db, settings }: { db: Db; settings: SettingsM
     /** Loads the default chart when the store has none (first run). */
     async seedChart(): Promise<void> {
       const [existing] = await db.select({ n: count() }).from(accounts);
-      if (existing?.n) return;
+      if (existing?.n) {
+        // A store made by an older version gets the posting accounts added since (its own codes win).
+        const have = new Map(
+          (await db.select({ id: accounts.id, code: accounts.code }).from(accounts)).map((a) => [
+            a.code,
+            a.id,
+          ]),
+        );
+        const posting = new Set<string>(Object.values(ACCOUNT_ROLES));
+        const missing = DEFAULT_CHART.filter((e) => posting.has(e.code) && !have.has(e.code));
+        if (!missing.length) return;
+        await db.transaction(async (tx) => {
+          for (const e of missing) {
+            const parent = parentCode(e.code);
+            if (parent && !have.has(parent)) continue;
+            const [row] = await tx
+              .insert(accounts)
+              .values({
+                code: e.code,
+                name: e.name,
+                level: levelOf(e.code),
+                parentId: parent ? have.get(parent)! : null,
+                type: e.type,
+                nature: e.nature,
+                detailKind: e.detail ?? null,
+                detailRequired: e.required ?? false,
+                isSystem: true,
+              })
+              .returning({ id: accounts.id });
+            have.set(e.code, row!.id);
+          }
+        });
+        books.invalidate();
+        return;
+      }
       await db.transaction(async (tx) => {
         const ids = new Map<string, number>();
         for (const e of DEFAULT_CHART) {

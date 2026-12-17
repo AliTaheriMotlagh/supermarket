@@ -35,6 +35,7 @@ import { todayIso } from '#iran/jalali.ts';
 import { formatMoney, mulDiv, roundTo } from '#iran/money.ts';
 import { formatQty } from '#iran/quantity.ts';
 import { normalizeFa, toFaDigits } from '#iran/text.ts';
+import type { LoyaltyModule } from '#loyalty/index.ts';
 import type { PartiesModule } from '#parties/index.ts';
 import { type Actor, requirePermission } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
@@ -51,9 +52,19 @@ type Deps = {
   inventory: InventoryModule;
   parties: PartiesModule;
   gateway: GatewayModule;
+  loyalty: LoyaltyModule;
 };
 
-export function createSales({ db, settings, accounting, catalog, inventory, parties, gateway }: Deps) {
+export function createSales({
+  db,
+  settings,
+  accounting,
+  catalog,
+  inventory,
+  parties,
+  gateway,
+  loyalty,
+}: Deps) {
   accounting.addClosingGuard(async (tx) => {
     const [open] = await rows<{ n: number }>(
       tx,
@@ -422,7 +433,7 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
     async posSale(actor: Actor, input: z.input<typeof PosSaleInput>): Promise<SaleDetail> {
       requirePermission(actor, 'pos.sell');
       const p = PosSaleInput.parse(input);
-      return idempotent(p.clientUuid, () =>
+      const detail = await idempotent(p.clientUuid, () =>
         db.transaction(async (tx) => {
           const { shift, register } = await openShiftFor(tx, actor, p.shiftId);
           const s = await settings.get(tx);
@@ -502,6 +513,21 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
                   ).refId
                 : (x.reference ?? null),
             );
+          // Points pay part of the receipt from the club; what was not paid with points earns new ones.
+          const points = paid.filter((x) => x.method === 'points').reduce((a, x) => a + x.amount, 0);
+          if (points)
+            await loyalty.redeemIn(tx, actor, {
+              customerId: p.customerId,
+              amount: points,
+              total: priced.total,
+              saleId: sale.id,
+            });
+          await loyalty.earnIn(tx, actor, {
+            customerId: p.customerId,
+            base: priced.total - points,
+            saleId: sale.id,
+            date,
+          });
           // A fully discounted receipt (total 0 after rounding) has nothing to pay.
           if (paid.length)
             await tx.insert(salePayments).values(
@@ -515,6 +541,9 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
           return sale.id;
         }),
       );
+      // The member hears of their points; a text that fails never touches the sale.
+      if (p.customerId) void loyalty.afterSale(detail.id).catch(() => {});
+      return detail;
     },
 
     /** Takes goods back at the register against an earlier receipt, refunding cash, card or account. */
@@ -563,8 +592,21 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
             },
           );
           await insertLines(tx, ret.id, 'return', register.warehouseId, date, lines);
-          if (total > 0)
-            await tx.insert(salePayments).values({ saleId: ret.id, method: r.refundMethod, amount: total });
+          // Points the receipt was paid with come back as points; its earned points come off.
+          const points = Math.min(
+            total,
+            await loyalty.returnIn(tx, actor, {
+              originalSaleId: original.id,
+              returnSaleId: ret.id,
+              share: original.total ? raw / original.total : 1,
+            }),
+          );
+          const refunds = [
+            { method: 'points' as const, amount: points },
+            { method: r.refundMethod, amount: total - points },
+          ].filter((x) => x.amount > 0);
+          if (refunds.length)
+            await tx.insert(salePayments).values(refunds.map((x) => ({ saleId: ret.id, ...x })));
           await audit(tx, actor, 'create', 'sale_return', ret.id, { original: original.id, total });
           return ret.id;
         }),

@@ -112,7 +112,8 @@ export type ClubMember = {
 export const POINT_KINDS = {
   earn: 'خرید',
   redeem: 'خرج در خرید',
-  return: 'مرجوعی',
+  refund: 'برگشت امتیاز خرج‌شده (مرجوعی)',
+  reverse: 'کسر امتیاز خرید مرجوعی',
   expire: 'انقضا',
   adjust: 'اصلاح دستی',
   welcome: 'هدیه عضویت',

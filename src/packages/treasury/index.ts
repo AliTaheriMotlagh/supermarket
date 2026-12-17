@@ -500,6 +500,11 @@ export function createTreasury({ db, accounting }: { db: Db; accounting: Account
       return db.transaction((tx) => docIn(tx, actor, d));
     },
 
+    /** Same as createDoc, inside the caller's transaction (a delivered online order is paid this way). */
+    async receiveIn(tx: Db, actor: Actor, input: z.input<typeof TreasuryDocInput>) {
+      return docIn(tx, actor, TreasuryDocInput.parse(input));
+    },
+
     /** Moves money between our cash boxes and bank accounts (e.g. depositing the day's cash). */
     async transfer(
       actor: Actor,

@@ -590,8 +590,12 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
         tx,
         inv.lines.map((l) => l.productId),
       );
-      const lines = resolveLines(inv.lines, products, { basis: 'wholesale', vatRateBp: s.tax.vatRateBp });
-      const priced = price(lines, { vatInclusive: false, invoiceDiscount: inv.invoiceDiscount });
+      const retail = inv.retail === true;
+      const lines = resolveLines(inv.lines, products, {
+        basis: retail ? 'retail' : 'wholesale',
+        vatRateBp: s.tax.vatRateBp,
+      });
+      const priced = price(lines, { vatInclusive: retail, invoiceDiscount: inv.invoiceDiscount });
       const customer = await parties.brief(tx, inv.customerId);
       ensure(customer.isCustomer && customer.isActive, 'مشتری انتخاب‌شده معتبر نیست');
       await parties.assertCredit(
@@ -609,7 +613,7 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
           warehouseId: inv.warehouseId,
           customerId: inv.customerId,
           visitorId: inv.visitorId ?? customer.visitorId,
-          vatInclusive: false,
+          vatInclusive: retail,
           note: inv.note ?? null,
         },
         priced,

@@ -17,9 +17,10 @@ export const PAYMENT_METHODS = {
   transfer: 'کارت به کارت',
   credit: 'نسیه',
   online: 'پرداخت با QR',
+  points: 'امتیاز باشگاه',
 } as const;
 export type PaymentMethod = keyof typeof PAYMENT_METHODS;
-const paymentMethod = z.enum(['cash', 'card', 'transfer', 'credit', 'online']);
+const paymentMethod = z.enum(['cash', 'card', 'transfer', 'credit', 'online', 'points']);
 
 export const CARD_READER_DRIVERS = {
   simulator: 'شبیه‌ساز (آموزش و آزمایش)',
@@ -140,6 +141,8 @@ export const InvoiceInput = z.object({
   lines: z.array(saleLine).min(1, 'حداقل یک ردیف لازم است').max(500),
   invoiceDiscount: rial.optional(),
   note: z.string().trim().max(500).optional(),
+  /** Retail prices with VAT included (an online order), instead of wholesale prices before VAT. */
+  retail: z.boolean().optional(),
 });
 export type InvoiceInput = z.infer<typeof InvoiceInput>;
 

@@ -70,6 +70,8 @@ export const PAYMENT_LABEL: Record<string, string> = {
   card: 'کارتخوان',
   transfer: 'کارت به کارت',
   credit: 'نسیه (به حساب مشتری)',
+  online: 'پرداخت با QR',
+  points: 'امتیاز باشگاه',
 };
 
 export function createAnalytics({ db, accounting }: { db: Db; accounting: AccountingModule }) {

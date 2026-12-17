@@ -11,6 +11,7 @@ import { createApp } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { startMaintenance } from './maintenance.ts';
 import { lanAddresses } from './network.ts';
+import { startOnlineSync } from './online-sync.ts';
 import { DatabaseInUseError, openStoreDatabase } from './runtime.ts';
 import { storeCertificate } from './tls.ts';
 
@@ -59,6 +60,8 @@ async function main() {
     system.moadian.sync().catch((e) => log('سامانه مؤدیان sync failed', e));
   }, 60_000);
   taxTimer.unref();
+  // A store on the marketplace hears of its orders at once and keeps its prices and stock there current.
+  const onlineSync = startOnlineSync(system.online, log);
 
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () => {
     log(`ready on http://localhost:${config.port}`);
@@ -109,6 +112,7 @@ async function main() {
     log(`${signal}: shutting down`);
     maintenance.stop();
     clearInterval(taxTimer);
+    onlineSync.stop();
     const force = setTimeout(() => process.exit(1), 10_000);
     secure?.close();
     await new Promise<void>((done) => server.close(() => done()));

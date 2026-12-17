@@ -23,6 +23,8 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import type { MarketOrder } from '#contracts/market.ts';
+import type { OnlineConfig } from '#contracts/online.ts';
 
 const pk = () => bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity();
 const ref = () => bigint({ mode: 'number' });
@@ -779,7 +781,7 @@ export const salePayments = pgTable(
     saleId: ref()
       .notNull()
       .references(() => sales.id, { onDelete: 'cascade' }),
-    method: text({ enum: ['cash', 'card', 'transfer', 'credit', 'online'] }).notNull(),
+    method: text({ enum: ['cash', 'card', 'transfer', 'credit', 'online', 'points'] }).notNull(),
     amount: amount(),
     reference: text(),
   },
@@ -1071,4 +1073,169 @@ export const cardTransactions = pgTable(
     at: now(),
   },
   (t) => [index().on(t.shiftId)],
+);
+
+// ─── فروشگاه اینترنتی: this store on a marketplace (docs/adr/0012) ─────────────────────────────
+
+/** The connection to the marketplace and what the shop page says. One row (id 1). */
+export const onlineShop = pgTable(
+  'online_shop',
+  {
+    id: integer().primaryKey().default(1),
+    marketUrl: text(),
+    /** The marketplace's key for this store: shown to nobody, sent with every call. */
+    storeKey: text(),
+    storeUrl: text(),
+    config: jsonb().$type<OnlineConfig>().notNull(),
+    /** The cover picture of the shop page (base64), apart from the printed logo. */
+    cover: text(),
+    coverMime: text(),
+    /** Position in the marketplace's order feed. */
+    cursor: bigint({ mode: 'number' }).notNull().default(0),
+    /** Hash of the profile and of the discount codes last sent: resent only when changed. */
+    profileHash: text(),
+    couponsHash: text(),
+    /** The customer account delivered online orders are invoiced to. */
+    partyId: ref().references(() => parties.id),
+    connectedAt: instant(),
+    lastSyncAt: instant(),
+    lastError: text(),
+    updatedAt: now(),
+  },
+  (t) => [check('online_shop_single', sql`${t.id} = 1`)],
+);
+
+/** Products chosen for the shop page, with what only the shop page shows. */
+export const onlineProducts = pgTable(
+  'online_products',
+  {
+    productId: ref()
+      .primaryKey()
+      .references(() => products.id),
+    published: boolean().notNull().default(false),
+    description: text(),
+    photo: text(),
+    photoMime: text(),
+    photoHash: text(),
+    photoSent: boolean().notNull().default(false),
+    /** Hash of the listing the marketplace holds; null = it holds none. */
+    sentHash: text(),
+    updatedAt: now(),
+  },
+  (t) => [index().on(t.published)],
+);
+
+/** Orders from the marketplace, as last heard. */
+export const onlineOrders = pgTable(
+  'online_orders',
+  {
+    id: text().primaryKey(),
+    number: text().notNull(),
+    status: text().notNull(),
+    order: jsonb().$type<MarketOrder>().notNull(),
+    placedAt: instant().notNull(),
+    receivedAt: now(),
+    /** The invoice of the delivered order. */
+    saleId: ref()
+      .unique()
+      .references(() => sales.id),
+    updatedAt: now(),
+  },
+  (t) => [index().on(t.status), index().on(t.placedAt)],
+);
+
+/** Receipts and invoices handed to buyers as links (فاکتور آنلاین). */
+export const sharedReceipts = pgTable('shared_receipts', {
+  saleId: ref()
+    .primaryKey()
+    .references(() => sales.id),
+  token: text().notNull().unique(),
+  url: text().notNull(),
+  sentTo: text(),
+  sentAt: instant(),
+  createdAt: now(),
+});
+
+// ─── Customer club (باشگاه مشتریان) ────────────────────────────────────────────────────────────
+
+/** Customers who joined the club. Their name and mobile stay on the party. */
+export const clubMembers = pgTable(
+  'club_members',
+  {
+    partyId: ref()
+      .primaryKey()
+      .references(() => parties.id),
+    joinedAt: now(),
+    /** Jalali month and day, «MM-DD»: the birthday gift comes on that day. */
+    birthday: text(),
+    /** No advertising texts (the member sent لغو۱۱ or asked at the register). */
+    smsOptOut: boolean().notNull().default(false),
+    /** The last Jalali year the birthday gift was given, so it comes once a year. */
+    birthdayYear: integer(),
+    joinedBy: ref(),
+  },
+  (t) => [index().on(t.joinedAt)],
+);
+
+/**
+ * Every point earned or spent, append-only: a member's balance is the sum. A sale earns and spends
+ * at most once (unique per sale and kind), so a retried sale never doubles them.
+ */
+export const clubPoints = pgTable(
+  'club_points',
+  {
+    id: pk(),
+    partyId: ref()
+      .notNull()
+      .references(() => parties.id),
+    kind: text({
+      enum: ['earn', 'redeem', 'refund', 'reverse', 'expire', 'adjust', 'welcome', 'birthday'],
+    }).notNull(),
+    points: integer().notNull(),
+    /** Rial the points paid (spending) or gave back (a return). */
+    amount: amount(),
+    saleId: ref().references(() => sales.id),
+    /** When the points of a grant lapse; null for spending and for points that never lapse. */
+    expiresOn: date({ mode: 'string' }),
+    note: text(),
+    createdBy: ref(),
+    createdAt: now(),
+  },
+  (t) => [
+    index().on(t.partyId, t.createdAt),
+    uniqueIndex().on(t.saleId, t.kind),
+    index().on(t.expiresOn),
+    check('club_points_nonzero', sql`${t.points} <> 0`),
+  ],
+);
+
+/** The store's own SMS panel for club texts; the key never leaves the server. */
+export const clubSms = pgTable(
+  'club_sms',
+  {
+    id: integer().primaryKey().default(1),
+    provider: text({ enum: ['none', 'kavenegar'] })
+      .notNull()
+      .default('none'),
+    apiKey: text(),
+    sender: text().notNull().default(''),
+    updatedAt: now(),
+  },
+  (t) => [check('club_sms_single', sql`${t.id} = 1`)],
+);
+
+/** Texts sent to a group of members. */
+export const clubCampaigns = pgTable(
+  'club_campaigns',
+  {
+    id: pk(),
+    segment: text().notNull(),
+    text: text().notNull(),
+    recipients: integer().notNull().default(0),
+    sent: integer().notNull().default(0),
+    failed: integer().notNull().default(0),
+    createdBy: ref(),
+    createdAt: now(),
+  },
+  (t) => [index().on(t.createdAt)],
 );

@@ -49,6 +49,7 @@ import {
   ShortcutsDialog,
   useShellKeys,
 } from './command-palette.tsx';
+import { OnlineBell } from './online-bell.tsx';
 import { HelpButton, useFirstVisitTour, WelcomeTour } from './page-help.tsx';
 import { UpdateDialog } from './update-dialog.tsx';
 
@@ -164,6 +165,7 @@ function TopBar({
       <SearchTrigger onOpen={onSearch} />
       <div className="mr-auto flex items-center gap-1.5">
         <ConnectionStatus />
+        <OnlineBell />
         <QuickCreate />
         {can('pos.sell') && (
           <a

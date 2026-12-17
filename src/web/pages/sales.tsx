@@ -41,6 +41,7 @@ import {
 } from '../components/lines-editor.tsx';
 import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
 import { PartyPicker, WarehouseSelect } from '../components/pickers.tsx';
+import { ShareReceiptButton } from '../components/share-receipt.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useListState, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
@@ -208,6 +209,7 @@ export function SalePage() {
                 برگشت از فروش
               </Button>
             )}
+            <ShareReceiptButton saleId={sale.id} />
             <PrintButton href={`/print/sale/${sale.id}`} />
           </>
         }

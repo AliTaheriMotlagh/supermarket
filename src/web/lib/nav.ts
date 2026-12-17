@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpenText,
   ClipboardList,
+  Globe,
   LayoutDashboard,
   type LucideIcon,
   Package,
@@ -44,6 +45,33 @@ export const NAV: NavSection[] = [
       { to: '/sales/invoice', label: 'فاکتور فروش عمده', perm: 'sales.write', feature: 'wholesale' },
       { to: '/quotes', label: 'پیش‌فاکتورها', perm: 'sales.read', feature: 'wholesale' },
       { to: '/shifts', label: 'شیفت‌های صندوق', perm: 'pos.shifts' },
+    ],
+  },
+  {
+    label: 'فروشگاه اینترنتی',
+    icon: Globe,
+    items: [
+      {
+        to: '/online',
+        label: 'سفارش‌های اینترنتی',
+        perm: 'online.orders',
+        feature: 'online',
+        keywords: ['بازار', 'آنلاین', 'سفارش', 'پیک', 'ارسال', 'اسنپ'],
+      },
+      {
+        to: '/online/products',
+        label: 'کالاهای فروش اینترنتی',
+        perm: 'online.manage',
+        feature: 'online',
+        keywords: ['انتشار', 'عکس کالا', 'بازار'],
+      },
+      {
+        to: '/online/settings',
+        label: 'راه‌اندازی فروشگاه اینترنتی',
+        perm: 'online.manage',
+        feature: 'online',
+        keywords: ['اتصال به بازار', 'محله ارسال', 'هزینه ارسال', 'ساعت کاری', 'کد تخفیف'],
+      },
     ],
   },
   {

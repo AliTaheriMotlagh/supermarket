@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import type { Voucher } from '#contracts/accounting.ts';
 import type { SaleTaxInfo } from '#contracts/moadian.ts';
+import type { OnlineOrder } from '#contracts/online.ts';
 import type { Party } from '#contracts/parties.ts';
 import type { Purchase } from '#contracts/purchasing.ts';
 import { PAYMENT_METHODS, type Quote, type SaleDetail, type ShiftSummary } from '#contracts/sales.ts';
@@ -926,6 +927,79 @@ export function ShiftPrint() {
               <Line key={label} label={label} value={v === null ? '—' : money(v)} />
             ))}
           </dl>
+        </article>
+      )}
+    </PrintShell>
+  );
+}
+
+// ———————————————————————————————— An order from the marketplace
+
+/**
+ * The slip of an online order, on the receipt printer: a picking list with a box per item for whoever
+ * fills the bag, then the address and what to collect at the door, for the courier.
+ */
+export function OnlineOrderPrint() {
+  const { id } = useParams();
+  const order = useApi<OnlineOrder>(`/online/orders/${encodeURIComponent(id ?? '')}`).data;
+  const settings = useSettings();
+  const width = settings?.pos.receiptWidthMm ?? 80;
+  const o = order;
+  return (
+    <PrintShell ready={!!o && !!settings} page={width === 58 ? 'receipt58' : 'receipt80'}>
+      {o && settings && (
+        <article
+          className={cx(
+            'mx-auto bg-white p-2 text-black print:p-0',
+            width === 58 ? 'w-[58mm] text-[10px]' : 'w-[80mm] text-[11.5px]',
+          )}
+          style={{ lineHeight: 1.7 }}
+        >
+          <header className="border-b border-dashed border-black pb-1 text-center">
+            <div className="text-[1.3em] font-black">{settings.store.name}</div>
+            <div className="font-bold">سفارش اینترنتی {fa(o.number)}</div>
+            <div className="num">{formatJalaliDateTime(o.placedAt)}</div>
+          </header>
+          <ul className="my-1">
+            {o.items.map((l) => (
+              <li
+                key={l.ref}
+                className="flex items-start gap-1.5 border-b border-dotted border-black/40 py-0.5"
+              >
+                <span
+                  aria-hidden
+                  className="mt-[0.3em] inline-block size-[1.1em] shrink-0 border border-black"
+                />
+                <span className="grow">{l.name}</span>
+                <span className="num shrink-0 font-bold">
+                  {formatQty(l.qty)} {l.unit}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <dl className="border-t border-dashed border-black pt-1">
+            <Line label="جمع کالاها" value={money(o.subtotal)} />
+            {o.discount > 0 && (
+              <Line label={`تخفیف${o.coupon ? ` ${o.coupon}` : ''}`} value={`−${money(o.discount)}`} />
+            )}
+            <Line label="هزینه ارسال" value={o.deliveryFee ? money(o.deliveryFee) : 'رایگان'} />
+            <Line label="مبلغ کل" value={money(o.total)} />
+          </dl>
+          <p className="my-1 border-y border-black py-1 text-center text-[1.15em] font-black">
+            {o.payment.paid ? 'پرداخت شده؛ چیزی دریافت نکنید' : `دریافت در محل: ${money(o.total)} تومان`}
+          </p>
+          <section>
+            <div className="font-bold">
+              {o.customer.name}، <span className="num">{fa(o.customer.phone)}</span>
+            </div>
+            <div>
+              {o.address.area}، {o.address.line}
+              {o.address.plaque ? `، پلاک ${fa(o.address.plaque)}` : ''}
+              {o.address.unit ? `، واحد ${fa(o.address.unit)}` : ''}
+            </div>
+            {o.address.note && <div>{o.address.note}</div>}
+            {o.note && <div className="mt-1 border border-black p-1">یادداشت مشتری: {o.note}</div>}
+          </section>
         </article>
       )}
     </PrintShell>

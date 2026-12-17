@@ -93,6 +93,7 @@ export const DEFAULT_CHART: ChartEntry[] = [
   g('80106', 'هزینه استهلاک', 'expense', 'debit'),
   { ...g('80107', 'سایر هزینه‌ها', 'expense', 'debit'), detail: 'cost_center' },
   g('80108', 'کسر و اضافه صندوق', 'expense', 'debit'),
+  g('80109', 'هزینه باشگاه مشتریان', 'expense', 'debit'),
   g('802', 'هزینه‌های مالی', 'expense', 'debit'),
   g('80201', 'هزینه‌های مالی', 'expense', 'debit'),
 
@@ -127,6 +128,8 @@ export const ACCOUNT_ROLES = {
   bankFees: '80104',
   commissionExpense: '80105',
   cashOverShort: '80108',
+  /** What points paid of receipts: the store's cost of its customer club. */
+  loyalty: '80109',
 } as const;
 export type AccountRole = keyof typeof ACCOUNT_ROLES;
 

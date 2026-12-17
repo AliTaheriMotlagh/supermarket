@@ -11,9 +11,9 @@ const PACKAGE_INTERNALS = `^${R}/[^/]+/[^/]+/`;
 // Layers (see docs/architecture.md)
 const SHARED = '(iran|barcode|pricing|contracts)'; // pure TS, runs in browser and server
 const SERVER =
-  '(db|platform|settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|gateway|system)';
+  '(db|platform|settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|gateway|online|system)';
 const MODULES =
-  '(settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|gateway|system)';
+  '(settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|gateway|online|system)';
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -89,6 +89,26 @@ module.exports = {
       severity: 'error',
       from: { path: `^${R}/(db|platform)/` },
       to: { path: `^${R}/${MODULES}/` },
+    },
+    // --- The marketplace (src/market, docs/adr/0012) ------------------------------------------
+    {
+      name: 'marketplace-is-its-own-server',
+      comment:
+        "The marketplace shares only the protocol, Iranian helpers, errors and the gateway drivers with the store; it never reaches the store's data or modules.",
+      severity: 'error',
+      from: { path: '^src/market/' },
+      to: {
+        path: [`^src/(server|web)/`, `^${R}/`],
+        pathNot: [`^${R}/${SHARED}/`, `^${R}/platform/errors\\.ts$`, `^${R}/gateway/drivers\\.ts$`],
+      },
+    },
+    {
+      name: 'store-never-imports-the-marketplace',
+      comment:
+        'Stores talk to the marketplace over HTTP only. The online module tests against the real marketplace, in memory.',
+      severity: 'error',
+      from: { pathNot: ['^src/market/', `^${R}/online/tests/`] },
+      to: { path: '^src/market/' },
     },
     {
       name: 'only-system-wires-everything',

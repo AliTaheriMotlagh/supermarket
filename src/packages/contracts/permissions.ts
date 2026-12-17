@@ -27,6 +27,10 @@ export const PERMISSIONS = {
   'accounting.read': 'مشاهده اسناد و گزارش‌های مالی',
   'accounting.write': 'ثبت و تأیید سند حسابداری',
   'accounting.close': 'بستن سال مالی',
+  'online.orders': 'پاسخ به سفارش‌های اینترنتی',
+  'online.manage': 'راه‌اندازی فروشگاه اینترنتی و انتشار کالا',
+  'club.read': 'مشاهده باشگاه مشتریان و امتیازها',
+  'club.manage': 'قواعد باشگاه، اصلاح امتیاز و پیامک به مشتریان',
   'reports.read': 'گزارش‌های مدیریتی و داشبورد',
   'settings.manage': 'تنظیمات فروشگاه و صندوق‌ها',
   'users.manage': 'کاربران و نقش‌ها',
@@ -46,6 +50,8 @@ export const PERMISSION_GROUPS: { title: string; prefix: string }[] = [
   { title: 'ویزیتوری', prefix: 'visitor.' },
   { title: 'خزانه‌داری', prefix: 'treasury.' },
   { title: 'حسابداری', prefix: 'accounting.' },
+  { title: 'فروشگاه اینترنتی', prefix: 'online.' },
+  { title: 'باشگاه مشتریان', prefix: 'club.' },
   { title: 'مدیریت', prefix: '' },
 ];
 
@@ -75,7 +81,7 @@ export const DEFAULT_ROLES: { code: string; name: string; permissions: Permissio
   {
     code: 'cashier',
     name: 'صندوقدار',
-    permissions: ['pos.sell', 'pos.return', 'catalog.read', 'parties.read'],
+    permissions: ['pos.sell', 'pos.return', 'catalog.read', 'parties.read', 'online.orders'],
   },
   {
     code: 'warehouse',

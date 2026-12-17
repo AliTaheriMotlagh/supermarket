@@ -53,7 +53,14 @@ export async function shiftFigures(tx: Db, shiftId: number): Promise<ShiftFigure
 
 /** Net amount per payment method (sales minus refunds). */
 export function byMethod(f: ShiftFigures): Record<PaymentMethod, number> {
-  const out: Record<PaymentMethod, number> = { cash: 0, card: 0, transfer: 0, credit: 0, online: 0 };
+  const out: Record<PaymentMethod, number> = {
+    cash: 0,
+    card: 0,
+    transfer: 0,
+    credit: 0,
+    online: 0,
+    points: 0,
+  };
   for (const m of f.money) out[m.method] += m.kind === 'sale' ? m.amount : -m.amount;
   return out;
 }
@@ -82,6 +89,7 @@ export function shiftEntries(
       entries.push({ account: 'receivable', detail: { kind: 'party', refId: m.customerId! }, amount });
     else if (m.method === 'online')
       entries.push({ account: 'bank', detail: { kind: 'bank', refId: m.bankAccountId! }, amount });
+    else if (m.method === 'points') entries.push({ account: 'loyalty', amount });
     else entries.push({ account: 'bank', detail: { kind: 'bank', refId: funds.bankAccountId! }, amount });
   }
   if (variance)

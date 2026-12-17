@@ -219,6 +219,15 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
         .limit(20);
     },
 
+    /** Same as create, inside the caller's transaction. */
+    async createIn(
+      tx: Db,
+      actor: Actor,
+      input: z.input<typeof PartyInput>,
+    ): Promise<{ id: number; code: string }> {
+      return createIn(tx, actor, PartyInput.parse(input));
+    },
+
     async create(actor: Actor, input: z.input<typeof PartyInput>): Promise<{ id: number; code: string }> {
       const p = PartyInput.parse(input);
       return db.transaction((tx) => createIn(tx, actor, p));

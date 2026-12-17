@@ -39,6 +39,9 @@ const finance = () => import('./pages/reports-finance.tsx');
 const admin = () => import('./pages/admin.tsx');
 const printSettings = () => import('./pages/print-settings.tsx');
 const moadian = () => import('./pages/moadian.tsx');
+const online = () => import('./pages/online.tsx');
+const onlineProducts = () => import('./pages/online-products.tsx');
+const onlineSettings = () => import('./pages/online-settings.tsx');
 const print = () => import('./print/print-pages.tsx');
 
 /** The start page: a new store's owner goes through the setup wizard first (welcome-state.ts). */
@@ -68,6 +71,7 @@ const router = createBrowserRouter([
       { path: '/print/labels', lazy: page(print, 'LabelsPrint') },
       { path: '/print/voucher/:id', lazy: page(print, 'VoucherPrint') },
       { path: '/print/shift/:id', lazy: page(print, 'ShiftPrint') },
+      { path: '/print/online-order/:id', lazy: page(print, 'OnlineOrderPrint') },
       { path: '/print/treasury/:id', lazy: page(print, 'TreasuryPrint') },
       { path: '/print/test/:kind', lazy: page(print, 'TestPrint') },
       { path: '/print/table', lazy: page(print, 'TablePrint') },
@@ -87,6 +91,9 @@ const router = createBrowserRouter([
           { path: 'quotes/:id/edit', lazy: page(quotes, 'QuoteFormPage') },
           { path: 'shifts', lazy: page(sales, 'ShiftsPage') },
           { path: 'orders', lazy: page(visitors, 'OrdersPage') },
+          { path: 'online', lazy: page(online, 'OnlineOrdersPage') },
+          { path: 'online/products', lazy: page(onlineProducts, 'OnlineProductsPage') },
+          { path: 'online/settings', lazy: page(onlineSettings, 'OnlineSettingsPage') },
           { path: 'commissions', lazy: page(visitors, 'CommissionsPage') },
           { path: 'products', lazy: page(catalog, 'ProductsPage') },
           {

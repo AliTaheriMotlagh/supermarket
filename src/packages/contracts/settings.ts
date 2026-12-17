@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ClubRules } from './loyalty.ts';
 
 /** Store-wide settings. Every field has a default, so `SettingsSchema.parse({})` is a valid config. */
 export const SettingsSchema = z.object({
@@ -133,8 +134,12 @@ export const SettingsSchema = z.object({
       visitors: z.boolean().default(true),
       cheques: z.boolean().default(true),
       credit: z.boolean().default(true),
+      online: z.boolean().default(true),
+      club: z.boolean().default(true),
     })
     .prefault({}),
+  /** باشگاه مشتریان: points on purchases, levels and gifts (docs/adr/0013). */
+  club: ClubRules.prefault({}),
   /** A demo store: the login page offers one-tap sign-in as each demo user, and every screen says so. */
   demo: z.boolean().default(false),
   /** Overrides of the default account code per posting role, e.g. { "sales": "60101" }. */
@@ -168,6 +173,14 @@ export const FEATURES: Record<Feature, { label: string; hint: string }> = {
   credit: {
     label: 'فروش نسیه در صندوق',
     hint: 'صندوقدار می‌تواند مبلغ را به حساب مشتری بگذارد.',
+  },
+  online: {
+    label: 'فروشگاه اینترنتی',
+    hint: 'فروش در بازار اینترنتی محله با ارسال به خانه، و فرستادن فاکتور با لینک و پیامک.',
+  },
+  club: {
+    label: 'باشگاه مشتریان',
+    hint: 'امتیاز برای هر خرید، سطح‌بندی مشتریان، هدیه تولد و پیامک به مشتریان.',
   },
 };
 

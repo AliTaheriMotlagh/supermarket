@@ -24,6 +24,7 @@ import { createGateway, type DriverFor } from '#gateway/index.ts';
 import { createInventory } from '#inventory/index.ts';
 import { todayIso } from '#iran/jalali.ts';
 import { createMoadian, type MoadianConnection } from '#moadian/index.ts';
+import { createOnline, type MarketFetch } from '#online/index.ts';
 import { createParties } from '#parties/index.ts';
 import { createPurchasing } from '#purchasing/index.ts';
 import { createReports } from '#reports/index.ts';
@@ -42,6 +43,8 @@ export type SystemOptions = {
   gatewayDriver?: DriverFor;
   /** The gateway's clock (tests move time on: checks, expiry). */
   clock?: () => Date;
+  /** How the store reaches the marketplace (tests pass the marketplace app's own fetch). */
+  marketFetch?: MarketFetch;
 };
 
 export function createSystem(db: Db, opts: SystemOptions = {}) {
@@ -60,6 +63,15 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
   const reports = createReports({ db, accounting });
   const moadian = createMoadian({ db, settings, connection: opts.moadian });
   const cardReader = createCardReader({ db, driverFor: opts.cardDriver });
+  const online = createOnline({
+    db,
+    settings,
+    accounting,
+    parties,
+    sales,
+    treasury,
+    fetch: opts.marketFetch,
+  });
 
   return {
     db,
@@ -78,6 +90,7 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
     moadian,
     cardReader,
     gateway,
+    online,
 
     /** Which first-start steps the store has done (read only; each is "is there at least one…"). */
     async setupProgress(): Promise<SetupProgress> {

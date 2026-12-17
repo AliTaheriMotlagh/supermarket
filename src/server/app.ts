@@ -23,6 +23,7 @@ import { authRoutes } from './routes/auth.ts';
 import { catalogRoutes } from './routes/catalog.ts';
 import { inventoryRoutes } from './routes/inventory.ts';
 import { moadianRoutes } from './routes/moadian.ts';
+import { onlineRoutes } from './routes/online.ts';
 import { partyRoutes } from './routes/parties.ts';
 import { purchasingRoutes } from './routes/purchasing.ts';
 import { reportRoutes } from './routes/reports.ts';
@@ -96,6 +97,10 @@ export function createApp(system: System, opts: AppOptions = {}) {
   // Live updates for the other screens, and writes that are safe to resend (live.ts).
   const hub = createLiveHub();
   api.get('/events', eventsRoute(hub));
+  // An order from the marketplace: «online-order» rings the shop's screens, «online» refreshes them.
+  system.online.subscribe((e) =>
+    hub.publish({ topic: e.kind === 'new-order' ? 'online-order' : 'online', by: null }),
+  );
   api.use('*', publishWrites(hub));
   api.use('*', idempotency());
   api.use('*', async (c, next) => {
@@ -114,6 +119,7 @@ export function createApp(system: System, opts: AppOptions = {}) {
     accountingRoutes(system),
     reportRoutes(system),
     moadianRoutes(system),
+    onlineRoutes(system),
     systemRoutes(system, opts.database),
   ])
     api.route('/', routes);

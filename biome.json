@@ -67,7 +67,7 @@
   },
   "overrides": [
     {
-      "includes": ["site/public/**/*.css"],
+      "includes": ["site/public/**/*.css", "src/market/web/assets/*.css"],
       "linter": {
         "rules": {
           "style": {

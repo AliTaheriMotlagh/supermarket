@@ -237,7 +237,7 @@ describe('chart of accounts', () => {
       await failure(s.accounting.createAccount(s.admin, { code: '70109', name: 'x', parentId: parent })),
     ).toMatch(/801/);
     const { id } = await s.accounting.createAccount(s.admin, {
-      code: '80109',
+      code: '80110',
       name: 'هزینه تبلیغات',
       parentId: parent,
     });

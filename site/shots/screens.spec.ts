@@ -28,6 +28,7 @@ test('back office', async ({ page }) => {
   await login(page, 'admin', 'admin1234');
   for (const [path, name] of [
     ['/dashboard', 'dashboard'],
+    ['/reports', 'reports'],
     ['/products', 'products'],
     ['/trial-balance', 'trial-balance'],
     ['/cheques', 'cheques'],

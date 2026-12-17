@@ -1,6 +1,6 @@
 [package]
 name = "supermarket-desktop"
-version = "0.6.1"
+version = "0.7.0"
 description = "Supermarket POS and accounting: desktop app for the store server and its registers"
 edition = "2021"
 

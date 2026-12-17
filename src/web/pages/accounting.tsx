@@ -15,6 +15,7 @@ import {
   type FiscalYear,
   type IncomeStatement,
   type Ledger,
+  type LedgerRow,
   type StatementSection,
   type TrialBalanceRow,
   VOUCHER_SOURCES,
@@ -22,7 +23,7 @@ import {
   type VoucherRow,
 } from '#contracts/accounting.ts';
 import type { Page } from '#contracts/common.ts';
-import { formatJalali, isoToJalali, todayIso } from '#iran/jalali.ts';
+import { isoToJalali, todayIso } from '#iran/jalali.ts';
 import {
   Amount,
   Badge,
@@ -51,10 +52,10 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { EntityDialog, type FieldDef } from '../components/crud.tsx';
-import { BackLink, ExportButton, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
+import { ExportButton } from '../components/export.tsx';
+import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
 import { AccountPicker, DetailPicker, FiscalYearSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
-import { toman } from '../lib/csv.ts';
 import { useAction, useApi, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -1010,28 +1011,22 @@ export function TrialBalancePage() {
         subtitle="مانده ابتدای دوره، گردش دوره و مانده پایان دوره"
         actions={
           <ExportButton
-            name="تراز-آزمایشی"
-            rows={() => [
-              [
-                'کد',
-                'نام حساب',
-                'مانده اول بدهکار',
-                'مانده اول بستانکار',
-                'گردش بدهکار',
-                'گردش بستانکار',
-                'مانده بدهکار',
-                'مانده بستانکار',
-              ],
-              ...rows.map((r) => [
-                r.code,
-                r.name,
-                toman(side(r.opening).debit),
-                toman(side(r.opening).credit),
-                toman(r.debit),
-                toman(r.credit),
-                toman(side(r.closing).debit),
-                toman(side(r.closing).credit),
-              ]),
+            name="تراز آزمایشی"
+            rows={rows}
+            columns={[
+              { key: 'code', header: 'کد', value: (r) => r.code },
+              { key: 'name', header: 'نام حساب', value: (r) => r.name },
+              { key: 'od', header: 'مانده اول بدهکار', kind: 'money', value: (r) => side(r.opening).debit },
+              {
+                key: 'oc',
+                header: 'مانده اول بستانکار',
+                kind: 'money',
+                value: (r) => side(r.opening).credit,
+              },
+              { key: 'd', header: 'گردش بدهکار', kind: 'money', value: (r) => r.debit },
+              { key: 'c', header: 'گردش بستانکار', kind: 'money', value: (r) => r.credit },
+              { key: 'cd', header: 'مانده بدهکار', kind: 'money', value: (r) => side(r.closing).debit },
+              { key: 'cc', header: 'مانده بستانکار', kind: 'money', value: (r) => side(r.closing).credit },
             ]}
           />
         }
@@ -1149,21 +1144,28 @@ export function LedgerPage() {
         subtitle="هر سطح حساب یا یک تفصیلی؛ با مانده لحظه‌ای"
         actions={
           l && (
-            <ExportButton
-              name="دفتر-حساب"
-              rows={() => [
-                ['تاریخ', 'سند', 'حساب', 'تفصیلی', 'شرح', 'بدهکار', 'بستانکار', 'مانده'],
-                ['', '', '', '', 'مانده ابتدای دوره', '', '', toman(l.opening)],
-                ...l.rows.map((r) => [
-                  formatJalali(r.date),
-                  r.voucherNumber,
-                  `${r.accountCode} ${r.accountName}`,
-                  r.detailName,
-                  r.description,
-                  toman(r.debit),
-                  toman(r.credit),
-                  toman(r.balance),
-                ]),
+            <ExportButton<LedgerRow | null>
+              name="دفتر حساب"
+              rows={[null, ...l.rows]}
+              columns={[
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r?.date },
+                { key: 'voucher', header: 'سند', value: (r) => r?.voucherNumber },
+                { key: 'account', header: 'حساب', value: (r) => r && `${r.accountCode} ${r.accountName}` },
+                { key: 'detail', header: 'تفصیلی', value: (r) => r?.detailName },
+                {
+                  key: 'description',
+                  header: 'شرح',
+                  value: (r) => (r ? r.description : 'مانده ابتدای دوره'),
+                },
+                { key: 'debit', header: 'بدهکار', kind: 'money', value: (r) => r?.debit },
+                { key: 'credit', header: 'بستانکار', kind: 'money', value: (r) => r?.credit },
+                {
+                  key: 'balance',
+                  header: 'مانده',
+                  kind: 'money',
+                  sum: false,
+                  value: (r) => (r ? r.balance : l.opening),
+                },
               ]}
             />
           )

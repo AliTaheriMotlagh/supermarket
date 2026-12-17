@@ -6,6 +6,7 @@
 import type { Permission } from '#contracts/permissions.ts';
 import { searchKey } from '#iran/text.ts';
 import { NAV } from './nav.ts';
+import { REPORTS } from './reports.ts';
 
 export type Command = {
   id: string;
@@ -115,12 +116,21 @@ export const ACTIONS: Command[] = [
   },
 ];
 
-/** What this user may open or start: the actions first, then every page of their menu. */
+/** What this user may open or start: the actions first, then every page of their menu, then every report. */
 export function commandsFor(can: (p: Permission) => boolean): Command[] {
-  const pages = NAV.flatMap((s) =>
+  const pages: Command[] = NAV.flatMap((s) =>
     s.items.map((i) => ({ id: i.to, label: i.label, group: s.label, to: i.to, perm: i.perm })),
   );
-  return [...ACTIONS, ...pages].filter((c) => can(c.perm));
+  const seen = new Set(pages.map((p) => p.to));
+  const reports: Command[] = REPORTS.filter((r) => !seen.has(r.to)).map((r) => ({
+    id: r.to,
+    label: r.title,
+    group: 'گزارش‌ها',
+    to: r.to,
+    perm: r.perm,
+    keywords: r.keywords,
+  }));
+  return [...ACTIONS, ...pages, ...reports].filter((c) => can(c.perm));
 }
 
 /** The Persian letter on each key of the standard Persian layout (ISIRI 9147), by its Latin letter. */

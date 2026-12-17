@@ -157,6 +157,8 @@ export function ImportWizard<R extends ImportResult>({
       setFile(f);
       setTable(t);
       setMap(guessColumns(fields, hasHeader ? t.rows[0]! : [], t.rows.slice(hasHeader ? 1 : 0)));
+      // A file this app exported in Rial says so in its headings («قیمت فروش (ریال)»).
+      if (hasHeader && t.rows[0]!.some((h) => /\(ریال\)/.test(h))) setToman(false);
     } catch (e) {
       toast((e as Error).message, 'error');
     }

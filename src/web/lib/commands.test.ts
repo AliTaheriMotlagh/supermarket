@@ -4,15 +4,25 @@ import { describe, expect, it } from 'vitest';
 import type { Permission } from '#contracts/permissions.ts';
 import { ACTIONS, commandsFor, fromEnglishLayout, rankCommands } from './commands.ts';
 import { NAV } from './nav.ts';
+import { REPORTS } from './reports.ts';
 
 const all = commandsFor(() => true);
 const labels = (q: string) => rankCommands(all, q).map((c) => c.label);
 
 describe('the command palette', () => {
   it('lists every page and new document for a manager, and only the register for a cashier', () => {
-    expect(all.length).toBe(ACTIONS.length + NAV.flatMap((s) => s.items).length);
+    const pages = new Set(NAV.flatMap((s) => s.items.map((i) => i.to)));
+    const reports = REPORTS.filter((r) => !pages.has(r.to));
+    expect(all.length).toBe(ACTIONS.length + pages.size + reports.length);
     const cashier = commandsFor((p: Permission) => p === 'pos.sell' || p === 'pos.shifts');
     expect(cashier.map((c) => c.to)).toEqual(['/pos', '/shifts']);
+  });
+
+  it('finds every report by its name or another word for it', () => {
+    expect(labels('سن مطالبات').slice(0, 2)).toEqual(['سن مطالبات و بدهی‌ها', 'سن مطالبات']);
+    expect(labels('روزنامه')).toContain('دفتر روزنامه');
+    expect(labels('نقدینگی')).toContain('جریان وجوه نقد');
+    expect(labels('راکد')).toContain('کالاهای راکد');
   });
 
   it('puts a label that starts with the words first', () => {

@@ -27,6 +27,8 @@ export function authRoutes({ auth }: System, { secureCookies = false } = {}) {
         });
       return c.json(await auth.me(actor(c)));
     })
+    .get('/auth/preferences', async (c) => c.json(await auth.preferences(actor(c))))
+    .put('/auth/preferences', async (c) => c.json(await auth.savePreferences(actor(c), await body(c))))
     .post('/auth/password', async (c) => {
       await auth.changePassword(actor(c), await body(c));
       return c.json({ ok: true });

@@ -9,7 +9,12 @@ export {
   ChartCard,
   ColumnChart,
   compactToman,
+  Legend,
+  LineChart,
+  niceRange,
   niceTicks,
+  SERIES,
+  SegmentedBar,
   Sparkline,
   StatTile,
 } from './lib/charts.tsx';
@@ -51,6 +56,7 @@ export {
   MoneyInput,
   NumberPad,
   PercentInput,
+  PeriodPicker,
   Qty,
   QtyInput,
 } from './lib/iran.tsx';

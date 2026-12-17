@@ -17,7 +17,11 @@ import {
   JALALI_MONTHS,
   jalaliMonthLength,
   jalaliToIso,
+  PERIODS,
+  type PeriodKey,
   parseJalali,
+  periodOf,
+  periodRange,
   todayIso,
   WEEKDAYS,
   weekdayOf,
@@ -27,24 +31,29 @@ import { formatQty, parseQty } from '#iran/quantity.ts';
 import { formatNumber, parseNumber, toEnDigits, toFaDigits } from '#iran/text.ts';
 import { amountToWords } from '#iran/words.ts';
 import { cx } from './core.tsx';
+import { Select } from './select.tsx';
 
 export const fa = (n: number | string) => toFaDigits(String(n));
 
 /** Toman with thousands separators; negative amounts in parentheses (accounting style) or with a minus. */
 export function Amount({
-  rial,
+  rial: exact,
   label = false,
   negative = 'minus',
   className,
   muted,
+  whole,
 }: {
   rial: number | null | undefined;
   label?: boolean;
   negative?: 'minus' | 'paren';
   className?: string;
   muted?: boolean;
+  /** Rounded to whole Toman, for summaries; documents show the Rial remainder of VAT shares. */
+  whole?: boolean;
 }) {
-  if (rial === null || rial === undefined) return <span className="text-ink-3">—</span>;
+  if (exact === null || exact === undefined) return <span className="text-ink-3">—</span>;
+  const rial = whole ? Math.round(exact / 10) * 10 : exact;
   const text = formatMoney(Math.abs(rial), { label: false });
   const shown = rial < 0 ? (negative === 'paren' ? `(${text})` : `−${text}`) : text;
   return (
@@ -423,6 +432,48 @@ export function DateRange({
       <div className="w-36">
         <DateInput value={to} clearable onChange={(v) => onChange({ from, to: v })} placeholder="تا تاریخ" />
       </div>
+    </div>
+  );
+}
+
+/**
+ * A report's period: a menu of the usual ones (امروز، این ماه، فصل قبل، امسال…) and, for «بازه
+ * دلخواه», two dates. The menu shows the period the range is, whichever way it was chosen.
+ */
+export function PeriodPicker({
+  from,
+  to,
+  onChange,
+  periods = Object.keys(PERIODS) as PeriodKey[],
+}: {
+  from: string | null;
+  to: string | null;
+  onChange: (r: { from: string | null; to: string | null }) => void;
+  periods?: PeriodKey[];
+}) {
+  const preset = periodOf({ from, to });
+  const [custom, setCustom] = useState(preset === null || !periods.includes(preset));
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Select
+        className="w-auto"
+        aria-label="دوره گزارش"
+        value={custom ? 'custom' : (preset ?? 'custom')}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === 'custom') return setCustom(true);
+          setCustom(false);
+          onChange(periodRange(v as PeriodKey));
+        }}
+      >
+        {periods.map((k) => (
+          <option key={k} value={k}>
+            {PERIODS[k]}
+          </option>
+        ))}
+        <option value="custom">بازه دلخواه…</option>
+      </Select>
+      {custom && <DateRange from={from} to={to} onChange={onChange} />}
     </div>
   );
 }

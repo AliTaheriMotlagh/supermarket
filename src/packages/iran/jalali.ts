@@ -178,3 +178,72 @@ export function monthsBetween(from: IsoDate, to: IsoDate): string[] {
   }
   return out;
 }
+
+/** Report periods a store asks for, in the order a menu lists them. Weeks end today; months and seasons are Jalali. */
+export const PERIODS = {
+  today: 'امروز',
+  yesterday: 'دیروز',
+  week: '۷ روز اخیر',
+  days30: '۳۰ روز اخیر',
+  month: 'این ماه',
+  lastMonth: 'ماه قبل',
+  season: 'این فصل',
+  lastSeason: 'فصل قبل',
+  year: 'امسال',
+  lastYear: 'سال قبل',
+} as const;
+export type PeriodKey = keyof typeof PERIODS;
+
+/** The dates a period covers on `today`; the current month, season and year run up to today. */
+export function periodRange(key: PeriodKey, today: IsoDate = todayIso()): { from: IsoDate; to: IsoDate } {
+  const t = isoToJalali(today);
+  const season = Math.floor((t.jm - 1) / 3);
+  const seasonStart = (jy: number, q: number) => jalaliToIso(jy, q * 3 + 1, 1);
+  switch (key) {
+    case 'today':
+      return { from: today, to: today };
+    case 'yesterday': {
+      const y = addDays(today, -1);
+      return { from: y, to: y };
+    }
+    case 'week':
+      return { from: addDays(today, -6), to: today };
+    case 'days30':
+      return { from: addDays(today, -29), to: today };
+    case 'month':
+      return { from: jalaliToIso(t.jy, t.jm, 1), to: today };
+    case 'lastMonth': {
+      const [jy, jm] = t.jm === 1 ? [t.jy - 1, 12] : [t.jy, t.jm - 1];
+      return jalaliMonthBoundsRange(jy, jm);
+    }
+    case 'season':
+      return { from: seasonStart(t.jy, season), to: today };
+    case 'lastSeason': {
+      const [jy, q] = season === 0 ? [t.jy - 1, 3] : [t.jy, season - 1];
+      return { from: seasonStart(jy, q), to: jalaliMonthBounds(jy, q * 3 + 3).end };
+    }
+    case 'year':
+      return { from: jalaliToIso(t.jy, 1, 1), to: today };
+    case 'lastYear': {
+      const b = jalaliYearBounds(t.jy - 1);
+      return { from: b.start, to: b.end };
+    }
+  }
+}
+
+function jalaliMonthBoundsRange(jy: number, jm: number): { from: IsoDate; to: IsoDate } {
+  const b = jalaliMonthBounds(jy, jm);
+  return { from: b.start, to: b.end };
+}
+
+/** The period a range is, if it is one of them: what a period menu shows as chosen. */
+export function periodOf(
+  range: { from: string | null; to: string | null },
+  today: IsoDate = todayIso(),
+): PeriodKey | null {
+  for (const key of Object.keys(PERIODS) as PeriodKey[]) {
+    const r = periodRange(key, today);
+    if (r.from === range.from && r.to === range.to) return key;
+  }
+  return null;
+}

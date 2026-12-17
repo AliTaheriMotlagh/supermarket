@@ -9,6 +9,7 @@ import type { AuditEntry, Me, Role, User } from '#contracts/auth.ts';
 import { ChangePasswordInput, LoginInput, RoleInput, UserInput } from '#contracts/auth.ts';
 import type { ListQuery, Page } from '#contracts/common.ts';
 import { DEFAULT_ROLES, type Permission } from '#contracts/permissions.ts';
+import { DashboardLayout, type Preferences, PreferencesInput } from '#contracts/preferences.ts';
 import { containing, type Db } from '#db/client.ts';
 import { auditLog, roles, sessions, users } from '#db/schema.ts';
 import type { Actor } from '#platform/actor.ts';
@@ -144,6 +145,24 @@ export function createAuth({ db }: { db: Db }) {
         permissions: [...actor.permissions],
         partyId: actor.partyId,
       };
+    },
+
+    /** What the user arranged for themselves; anything stored that no longer fits is left out. */
+    async preferences(actor: Actor): Promise<Preferences> {
+      const [u] = await db.select({ p: users.preferences }).from(users).where(eq(users.id, actor.userId));
+      const dashboard = DashboardLayout.safeParse(u?.p?.dashboard);
+      return dashboard.success ? { dashboard: dashboard.data } : {};
+    },
+
+    /** Saves the parts given; `dashboard: null` forgets the dashboard (back to the default). */
+    async savePreferences(actor: Actor, input: unknown): Promise<Preferences> {
+      const patch = PreferencesInput.parse(input);
+      const current = await this.preferences(actor);
+      const next: Preferences = { ...current };
+      if (patch.dashboard === null) delete next.dashboard;
+      else if (patch.dashboard) next.dashboard = patch.dashboard;
+      await db.update(users).set({ preferences: next }).where(eq(users.id, actor.userId));
+      return next;
     },
 
     async changePassword(actor: Actor, input: unknown): Promise<void> {

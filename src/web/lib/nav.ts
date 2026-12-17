@@ -23,7 +23,7 @@ export const NAV: NavSection[] = [
   {
     label: 'داشبورد',
     icon: LayoutDashboard,
-    items: [{ to: '/dashboard', label: 'نمای کلی امروز', perm: 'reports.read' }],
+    items: [{ to: '/dashboard', label: 'داشبورد', perm: 'reports.read' }],
   },
   {
     label: 'فروش',
@@ -103,9 +103,11 @@ export const NAV: NavSection[] = [
     label: 'گزارش‌ها',
     icon: BarChart3,
     items: [
+      { to: '/reports', label: 'همه گزارش‌ها', perm: 'reports.read' },
       { to: '/reports/sales', label: 'تحلیل فروش', perm: 'reports.read' },
+      { to: '/reports/pnl', label: 'سود و زیان ماه به ماه', perm: 'reports.read' },
+      { to: '/reports/aging', label: 'سن مطالبات و بدهی‌ها', perm: 'reports.read' },
       { to: '/reports/vat', label: 'مالیات بر ارزش افزوده', perm: 'reports.read' },
-      { to: '/reports/valuation', label: 'ارزش موجودی', perm: 'reports.read' },
     ],
   },
   {

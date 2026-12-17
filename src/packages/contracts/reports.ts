@@ -69,7 +69,9 @@ export type DailyRow = {
   /** Net sales, VAT excluded. */
   sales: number;
   profit: number;
+  /** How many sales receipts and invoices. */
   receipts: number;
+  /** Returns, VAT excluded (already subtracted from sales). */
   returns: number;
   /** Net purchases, VAT excluded. */
   purchases: number;

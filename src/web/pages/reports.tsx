@@ -1,299 +1,346 @@
-// Management reports: sales by product, day, category, cashier and hour; VAT return figures; stock value.
-// Net figures exclude VAT and subtract returns; profit is net sales minus moving-average cost.
+// Reports: the page that lists them all, sales and purchases broken down by any dimension, the store
+// day by day, VAT return figures, stock value and stock that does not sell. Figures are net of VAT
+// with returns subtracted; profit is net sales minus moving-average cost.
 
+import { ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { GroupSalesRow, ProductSalesRow, ValuationRow } from '#contracts/reports.ts';
+import {
+  BREAKDOWNS,
+  type BreakdownBy,
+  type BreakdownRow,
+  type DailyRow,
+  type DeadStockRow,
+  type ValuationRow,
+} from '#contracts/reports.ts';
 import { formatJalali, isoToJalali, jalaliMonthBounds, todayIso } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
+import { searchKey } from '#iran/text.ts';
 import {
   Amount,
-  AreaChart,
   Badge,
+  BarList,
   Button,
   Card,
   ChartCard,
   type Column,
   ColumnChart,
   DataTable,
-  DateRange,
+  EmptyState,
   fa,
   JDate,
+  LineChart,
   PageHeader,
   Qty,
+  SearchBox,
+  SegmentedBar,
   Select,
-  Tabs,
+  StatTile,
 } from '#ui/index.ts';
-import { ExportButton, Toolbar } from '../components/page.tsx';
+import { ExportButton } from '../components/export.tsx';
 import { WarehouseSelect } from '../components/pickers.tsx';
-import { toman } from '../lib/csv.ts';
+import { type Range, ReportPage, share, useChoice, useRange } from '../components/report.tsx';
 import { useApi } from '../lib/hooks.ts';
-import { useCategoryOptions } from './catalog.tsx';
+import { REPORT_GROUPS } from '../lib/reports.ts';
+import { useSession } from '../lib/session.tsx';
 
-type Range = { from: string | null; to: string | null };
-const thisMonth = (): Range => {
-  const t = isoToJalali(todayIso());
-  return { from: jalaliMonthBounds(t.jy, t.jm).start, to: todayIso() };
-};
-const margin = (profit: number, sales: number) =>
-  sales ? `${fa(Math.round((profit / sales) * 1000) / 10)}٪` : '—';
+/** Whole Toman for summaries: the Rial remainder of VAT shares matters only on documents. */
+const whole = (rial: number) => Math.round(rial / 10) * 10;
+const toman = (rial: number) => formatMoney(whole(rial));
 
-type Tab = 'products' | 'day' | 'category' | 'cashier' | 'hour';
-
-export function SalesReportsPage() {
-  const [tab, setTab] = useState<Tab>('products');
-  const [range, setRange] = useState<Range>(thisMonth);
+export function ReportsHubPage() {
+  const { can } = useSession();
+  const [q, setQ] = useState('');
+  const key = searchKey(q);
+  const groups = REPORT_GROUPS.map((g) => ({
+    ...g,
+    reports: g.reports.filter(
+      (r) =>
+        can(r.perm) &&
+        (!key || searchKey([r.title, r.description, ...(r.keywords ?? []), g.title].join(' ')).includes(key)),
+    ),
+  })).filter((g) => g.reports.length);
   return (
     <>
       <PageHeader
-        title="گزارش فروش"
-        subtitle="مبالغ بدون مالیات بر ارزش افزوده و پس از کسر مرجوعی؛ سود بر پایه میانگین موزون بهای تمام‌شده"
+        title="گزارش‌ها"
+        subtitle="همه گزارش‌های فروش، خرید، اشخاص، مالی و انبار"
+        actions={
+          <SearchBox className="w-full sm:w-64" value={q} onChange={setQ} placeholder="جستجوی گزارش…" />
+        }
       />
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        items={[
-          { value: 'products', label: 'کالاها' },
-          { value: 'day', label: 'روزانه' },
-          { value: 'category', label: 'گروه کالا' },
-          { value: 'cashier', label: 'صندوقدار' },
-          { value: 'hour', label: 'ساعت' },
-        ]}
-      />
-      {tab === 'products' ? (
-        <ProductsReport range={range} setRange={setRange} />
-      ) : (
-        <GroupReport key={tab} tab={tab} range={range} setRange={setRange} />
-      )}
+      {groups.length === 0 && <EmptyState title="گزارشی با این نام پیدا نشد" />}
+      <div className="flex flex-col gap-6">
+        {groups.map((g) => (
+          <section key={g.title} aria-labelledby={`reports-${g.title}`}>
+            <h2 id={`reports-${g.title}`} className="mb-2 text-sm font-semibold text-ink-2">
+              {g.title}
+            </h2>
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {g.reports.map((r) => (
+                <li key={r.to}>
+                  <Link
+                    to={r.to}
+                    className="group flex h-full items-start gap-3 rounded-xl border border-line bg-surface p-4 shadow-card transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-md"
+                  >
+                    <span className="min-w-0 grow">
+                      <span className="block font-semibold group-hover:text-primary">{r.title}</span>
+                      <span className="mt-1 block text-sm leading-6 text-ink-2">{r.description}</span>
+                    </span>
+                    <ChevronLeft
+                      className="mt-0.5 size-4 shrink-0 text-ink-3 group-hover:text-primary"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </>
   );
 }
 
-function ProductsReport({ range, setRange }: { range: Range; setRange: (r: Range) => void }) {
-  const [categoryId, setCategoryId] = useState<number | null>(null);
-  const [limit, setLimit] = useState(50);
-  const categories = useCategoryOptions();
-  const data = useApi<ProductSalesRow[]>('/reports/products', { ...range, categoryId, limit });
-  const rows = data.data ?? [];
-  const sum = (f: (r: ProductSalesRow) => number) => rows.reduce((a, r) => a + f(r), 0);
-  return (
-    <Card padded={false}>
-      <Toolbar>
-        <DateRange from={range.from} to={range.to} onChange={setRange} />
-        <Select
-          className="w-auto"
-          value={categoryId ?? ''}
-          onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
-        >
-          <option value="">همه گروه‌ها</option>
-          {categories.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
-        <Select className="w-auto" value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
-          {[50, 200, 1000].map((n) => (
-            <option key={n} value={n}>
-              {fa(n)} کالای پرفروش
-            </option>
-          ))}
-        </Select>
-        <span className="grow" />
-        <ExportButton
-          name="فروش-کالا"
-          rows={() => [
-            ['کد', 'کالا', 'گروه', 'مقدار', 'فروش خالص (تومان)', 'بهای تمام‌شده', 'سود', 'حاشیه سود٪'],
-            ...rows.map((r) => [
-              r.code,
-              r.name,
-              r.categoryName,
-              r.qty / 1000,
-              toman(r.sales),
-              toman(r.cost),
-              toman(r.profit),
-              r.marginBp / 100,
-            ]),
-          ]}
-        />
-      </Toolbar>
-      <DataTable
-        rows={rows}
-        rowKey={(r) => r.productId}
-        loading={data.isFetching}
-        dense
-        columns={[
-          { key: 'r', header: '#', cell: (_, i) => <span className="num text-ink-3">{fa(i + 1)}</span> },
-          {
-            key: 'n',
-            header: 'کالا',
-            cell: (r) => (
-              <Link className="hover:text-primary" to={`/products/${r.productId}`}>
-                <span className="num text-ink-3">{fa(r.code)}</span> {r.name}
-              </Link>
-            ),
-            footer: 'جمع',
-          },
-          {
-            key: 'c',
-            header: 'گروه',
-            cell: (r) => <span className="text-ink-2">{r.categoryName ?? '—'}</span>,
-          },
-          { key: 'q', header: 'مقدار', align: 'end', cell: (r) => <Qty milli={r.qty} /> },
-          {
-            key: 's',
-            header: 'فروش خالص',
-            align: 'end',
-            cell: (r) => <Amount rial={r.sales} />,
-            footer: <Amount rial={sum((r) => r.sales)} />,
-          },
-          {
-            key: 'k',
-            header: 'بهای تمام‌شده',
-            align: 'end',
-            cell: (r) => <Amount rial={r.cost} />,
-            footer: <Amount rial={sum((r) => r.cost)} />,
-          },
-          {
-            key: 'p',
-            header: 'سود',
-            align: 'end',
-            cell: (r) => <Amount rial={r.profit} />,
-            footer: <Amount rial={sum((r) => r.profit)} />,
-          },
-          {
-            key: 'm',
-            header: 'حاشیه',
-            align: 'end',
-            cell: (r) =>
-              r.marginBp < 0 ? (
-                <Badge tone="bad">زیان {fa(-r.marginBp / 100)}٪</Badge>
-              ) : (
-                <span className="num">{fa(r.marginBp / 100)}٪</span>
-              ),
-            footer: margin(
-              sum((r) => r.profit),
-              sum((r) => r.sales),
-            ),
-          },
-        ]}
-      />
-    </Card>
-  );
+// ── Breakdowns ─────────────────────────────────────────────────────────────────────────
+
+const SALES_BY = [
+  'product',
+  'category',
+  'brand',
+  'customer',
+  'cashier',
+  'register',
+  'payment',
+  'hour',
+  'weekday',
+] as const;
+const PURCHASES_BY = ['supplier', 'purchaseProduct'] as const;
+/** Where a row of a breakdown leads, if anywhere. */
+const LINK: Partial<Record<BreakdownBy, (key: string) => string | null>> = {
+  product: (k) => `/products/${k}`,
+  purchaseProduct: (k) => `/products/${k}`,
+  customer: (k) => (k === '0' ? null : `/parties/${k}`),
+  supplier: (k) => `/parties/${k}`,
+  expense: (k) => `/ledger?accountId=${k}`,
+};
+/** Dimensions with a natural order (hours, weekdays) chart as columns in that order. */
+const ORDERED: BreakdownBy[] = ['hour', 'weekday'];
+
+export function SalesReportsPage() {
+  return <BreakdownPage title="تحلیل فروش" dims={SALES_BY} file="فروش" measure="فروش خالص" />;
 }
 
-const GROUP = {
-  day: { path: '/reports/by-day', label: 'روز', file: 'فروش-روزانه' },
-  category: { path: '/reports/by-category', label: 'گروه کالا', file: 'فروش-گروه' },
-  cashier: { path: '/reports/by-cashier', label: 'صندوقدار', file: 'فروش-صندوقدار' },
-  hour: { path: '/reports/by-hour', label: 'ساعت', file: 'فروش-ساعتی' },
-} as const;
+export function PurchasesReportPage() {
+  return <BreakdownPage title="تحلیل خرید" dims={PURCHASES_BY} file="خرید" measure="خرید خالص" />;
+}
 
-function GroupReport({
-  tab,
-  range,
-  setRange,
+function BreakdownPage({
+  title,
+  dims,
+  file,
+  measure,
 }: {
-  tab: Exclude<Tab, 'products'>;
-  range: Range;
-  setRange: (r: Range) => void;
+  title: string;
+  dims: readonly BreakdownBy[];
+  file: string;
+  measure: string;
 }) {
-  const g = GROUP[tab];
-  const data = useApi<GroupSalesRow[]>(g.path, range);
+  const [range, setRange] = useRange();
+  const [by, setBy] = useChoice<BreakdownBy>('by', dims, dims[0]!);
+  const [limit, setLimit] = useState(50);
+  const data = useApi<BreakdownRow[]>('/reports/breakdown', { ...range, by, limit });
   const rows = data.data ?? [];
-  const sum = (f: (r: GroupSalesRow) => number) => rows.reduce((a, r) => a + f(r), 0);
-  const label = (r: GroupSalesRow) =>
-    tab === 'day' ? (
-      <JDate iso={r.key} />
-    ) : tab === 'hour' ? (
-      <span className="num">{fa(r.label)}</span>
-    ) : (
-      r.label
-    );
-  const columns: Column<GroupSalesRow>[] = [
-    { key: 'l', header: g.label, cell: label, footer: 'جمع' },
+  const total = rows.reduce((a, r) => a + r.amount, 0);
+  const profit = rows.reduce((a, r) => a + (r.profit ?? 0), 0);
+  const hasProfit = rows.some((r) => r.profit !== null);
+  const hasQty = rows.some((r) => r.qty !== null);
+  const label = BREAKDOWNS[by].replace(/ \(.*\)$/, '');
+  const link = LINK[by];
+  // Payments are what customers paid, VAT included; everything else is net of VAT.
+  const amountName = by === 'payment' ? 'مبلغ با مالیات' : measure;
+  const columns: Column<BreakdownRow>[] = [
     {
-      key: 'r',
-      header: 'تعداد فاکتور',
+      key: 'i',
+      header: '#',
+      mobile: 'hide',
+      cell: (_, i) => <span className="num text-ink-3">{fa(i + 1)}</span>,
+    },
+    {
+      key: 'l',
+      header: label,
+      cell: (r) => {
+        const to = link?.(r.key);
+        return to ? (
+          <Link className="hover:text-primary" to={to}>
+            {r.label}
+          </Link>
+        ) : (
+          r.label
+        );
+      },
+      footer: 'جمع',
+    },
+    ...(hasQty
+      ? [
+          {
+            key: 'q',
+            header: 'مقدار',
+            align: 'end' as const,
+            cell: (r: BreakdownRow) => <Qty milli={r.qty ?? 0} />,
+          },
+        ]
+      : []),
+    {
+      key: 'c',
+      header: by === 'supplier' || by === 'purchaseProduct' ? 'تعداد فاکتور' : 'تعداد رسید',
       align: 'end',
-      cell: (r) => <span className="num">{fa(r.receipts)}</span>,
-      footer: <span className="num">{fa(sum((r) => r.receipts))}</span>,
+      mobile: 'hide',
+      cell: (r) => <span className="num">{fa(r.count)}</span>,
     },
     {
       key: 'a',
-      header: 'میانگین سبد',
+      header: amountName,
       align: 'end',
-      cell: (r) => (r.receipts ? <Amount rial={Math.round(r.sales / r.receipts)} /> : '—'),
+      cell: (r) => <Amount whole rial={r.amount} />,
+      footer: <Amount whole rial={total} />,
     },
+    ...(hasProfit
+      ? [
+          {
+            key: 'p',
+            header: 'سود ناخالص',
+            align: 'end' as const,
+            cell: (r: BreakdownRow) => <Amount whole rial={r.profit ?? 0} />,
+            footer: <Amount whole rial={profit} />,
+          },
+          {
+            key: 'm',
+            header: 'حاشیه سود',
+            align: 'end' as const,
+            cell: (r: BreakdownRow) =>
+              (r.profit ?? 0) < 0 ? (
+                <Badge tone="bad">زیان</Badge>
+              ) : (
+                <span className="num">{share(r.profit ?? 0, r.amount)}</span>
+              ),
+            footer: share(profit, total),
+          },
+        ]
+      : []),
     {
       key: 's',
-      header: 'فروش خالص',
+      header: 'سهم',
       align: 'end',
-      cell: (r) => <Amount rial={r.sales} />,
-      footer: <Amount rial={sum((r) => r.sales)} />,
-    },
-    {
-      key: 'p',
-      header: 'سود',
-      align: 'end',
-      cell: (r) => <Amount rial={r.profit} />,
-      footer: <Amount rial={sum((r) => r.profit)} />,
-    },
-    {
-      key: 'm',
-      header: 'حاشیه',
-      align: 'end',
-      cell: (r) => <span className="num">{margin(r.profit, r.sales)}</span>,
-      footer: margin(
-        sum((r) => r.profit),
-        sum((r) => r.sales),
-      ),
+      cell: (r) => <span className="num text-ink-2">{share(r.amount, total)}</span>,
     },
   ];
-  const chronological =
-    tab === 'day' || tab === 'hour' ? [...rows].sort((a, b) => a.key.localeCompare(b.key)) : rows;
-  const points = chronological.map((r) => ({
-    label: tab === 'day' ? formatJalali(r.key).slice(5) : fa(r.label),
-    value: r.sales,
-  }));
+  const ordered = ORDERED.includes(by);
   return (
-    <div className="flex flex-col gap-4">
-      <Card padded={false}>
-        <Toolbar>
-          <DateRange from={range.from} to={range.to} onChange={setRange} />
+    <ReportPage
+      title={title}
+      subtitle="مبالغ بدون مالیات بر ارزش افزوده و پس از کسر مرجوعی"
+      range={range}
+      onRange={setRange}
+      filters={
+        <>
+          <Select
+            className="w-auto"
+            aria-label="بر حسب"
+            value={by}
+            onChange={(e) => setBy(e.target.value as BreakdownBy)}
+          >
+            {dims.map((d) => (
+              <option key={d} value={d}>
+                بر حسب {BREAKDOWNS[d].replace(/ \(.*\)$/, '')}
+              </option>
+            ))}
+          </Select>
+          {!ordered && by !== 'payment' && (
+            <Select
+              className="w-auto"
+              aria-label="تعداد ردیف"
+              value={limit}
+              onChange={(e) => setLimit(Number(e.target.value))}
+            >
+              {[20, 50, 200, 1000].map((n) => (
+                <option key={n} value={n}>
+                  {fa(n)} ردیف اول
+                </option>
+              ))}
+            </Select>
+          )}
           <span className="grow" />
-          <ExportButton
-            name={g.file}
-            rows={() => [
-              [g.label, 'تعداد فاکتور', 'فروش خالص (تومان)', 'بهای تمام‌شده', 'سود'],
-              ...chronological.map((r) => [
-                tab === 'day' ? formatJalali(r.key) : r.label,
-                r.receipts,
-                toman(r.sales),
-                toman(r.cost),
-                toman(r.profit),
-              ]),
+          <ExportButton<BreakdownRow>
+            name={`${file} بر حسب ${label}`}
+            rows={rows}
+            columns={[
+              { key: 'label', header: label, value: (r) => r.label },
+              ...(hasQty
+                ? [{ key: 'qty', header: 'مقدار', kind: 'qty' as const, value: (r: BreakdownRow) => r.qty }]
+                : []),
+              { key: 'count', header: 'تعداد', kind: 'number', value: (r) => r.count },
+              { key: 'amount', header: amountName, kind: 'money', value: (r) => r.amount },
+              ...(hasProfit
+                ? [
+                    {
+                      key: 'profit',
+                      header: 'سود ناخالص',
+                      kind: 'money' as const,
+                      value: (r: BreakdownRow) => r.profit,
+                    },
+                    {
+                      key: 'margin',
+                      header: 'حاشیه سود ٪',
+                      kind: 'percent' as const,
+                      value: (r: BreakdownRow) =>
+                        r.amount ? Math.round(((r.profit ?? 0) / r.amount) * 1000) / 10 : null,
+                    },
+                  ]
+                : []),
             ]}
           />
-        </Toolbar>
-      </Card>
-      {rows.length > 1 && (
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+        <StatTile label={amountName} value={<Amount whole rial={total} />} />
+        {hasProfit && <StatTile label="سود ناخالص" value={<Amount whole rial={profit} />} />}
+        {hasProfit && <StatTile label="حاشیه سود" value={share(profit, total)} />}
+      </div>
+      {rows.length > 0 && (
         <ChartCard
-          title={`فروش خالص بر حسب ${g.label}`}
-          subtitle="تومان"
-          table={{ columns, rows: chronological, rowKey: (r) => r.key }}
+          title={`${amountName} بر حسب ${label}`}
+          subtitle={
+            ordered
+              ? 'تومان'
+              : by === 'payment'
+                ? 'سهم هر روش از کل'
+                : `${fa(Math.min(rows.length, 10))} ردیف اول، تومان`
+          }
+          table={{ columns, rows, rowKey: (r) => r.key }}
         >
-          {tab === 'day' ? (
-            <AreaChart data={points} valueLabel={(v) => formatMoney(v)} />
-          ) : (
+          {ordered ? (
             <ColumnChart
-              data={points}
+              data={rows.map((r) => ({ label: r.label.replace(/^ساعت /, ''), value: Math.max(r.amount, 0) }))}
               valueLabel={(p) => (
                 <>
-                  <div className="text-sm font-semibold">{formatMoney(p.value)}</div>
-                  <div className="text-ink-2">{p.label}</div>
+                  <div className="text-sm font-semibold">{toman(p.value)}</div>
+                  <div className="text-ink-2">{by === 'hour' ? `ساعت ${p.label}` : p.label}</div>
                 </>
               )}
+            />
+          ) : by === 'payment' ? (
+            <SegmentedBar
+              parts={rows.map((r) => ({ key: r.key, label: r.label, value: r.amount }))}
+              format={toman}
+            />
+          ) : (
+            <BarList
+              rows={rows
+                .slice(0, 10)
+                .map((r) => ({ key: r.key, label: r.label, value: Math.max(r.amount, 0) }))}
+              value={(v) => <Amount whole rial={v} />}
             />
           )}
         </ChartCard>
@@ -301,15 +348,103 @@ function GroupReport({
       <Card padded={false}>
         <DataTable
           columns={columns}
-          rows={chronological}
+          rows={rows}
           rowKey={(r) => r.key}
           loading={data.isFetching}
           dense
+          empty="در این دوره چیزی ثبت نشده"
         />
       </Card>
-    </div>
+    </ReportPage>
   );
 }
+
+// ── Day by day ─────────────────────────────────────────────────────────────────────────
+
+export function DailyReportPage() {
+  const [range, setRange] = useRange();
+  const data = useApi<DailyRow[]>('/reports/daily', range);
+  const rows = data.data ?? [];
+  const sum = (f: (r: DailyRow) => number) => rows.reduce((a, r) => a + f(r), 0);
+  const money = (f: (r: DailyRow) => number, header: string, key: string): Column<DailyRow> => ({
+    key,
+    header,
+    align: 'end',
+    cell: (r) => (f(r) ? <Amount whole rial={f(r)} /> : <span className="text-ink-3">—</span>),
+    footer: <Amount whole rial={sum(f)} />,
+  });
+  const columns: Column<DailyRow>[] = [
+    { key: 'd', header: 'تاریخ', cell: (r) => <JDate iso={r.date} />, footer: 'جمع' },
+    {
+      key: 'n',
+      header: 'رسید',
+      align: 'end',
+      cell: (r) => <span className="num">{fa(r.receipts)}</span>,
+      footer: <span className="num">{fa(sum((r) => r.receipts))}</span>,
+    },
+    money((r) => r.sales, 'فروش خالص', 's'),
+    money((r) => r.profit, 'سود ناخالص', 'p'),
+    money((r) => r.returns, 'مرجوعی', 'r'),
+    money((r) => r.purchases, 'خرید', 'b'),
+    money((r) => r.expenses, 'هزینه', 'e'),
+  ];
+  // Newest first in the table; the chart runs oldest (right) to newest (left).
+  const newest = [...rows].reverse();
+  return (
+    <ReportPage
+      title="گزارش روزانه"
+      subtitle="هر روز: فروش و سود (بدون مالیات، پس از مرجوعی)، مرجوعی، خرید و هزینه‌های ثبت‌شده"
+      range={range}
+      onRange={setRange}
+      filters={
+        <>
+          <span className="grow" />
+          <ExportButton<DailyRow>
+            name="گزارش روزانه"
+            rows={rows}
+            columns={[
+              { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+              { key: 'receipts', header: 'تعداد رسید', kind: 'number', value: (r) => r.receipts },
+              { key: 'sales', header: 'فروش خالص', kind: 'money', value: (r) => r.sales },
+              { key: 'profit', header: 'سود ناخالص', kind: 'money', value: (r) => r.profit },
+              { key: 'returns', header: 'مرجوعی', kind: 'money', value: (r) => r.returns },
+              { key: 'purchases', header: 'خرید', kind: 'money', value: (r) => r.purchases },
+              { key: 'expenses', header: 'هزینه', kind: 'money', value: (r) => r.expenses },
+            ]}
+          />
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <StatTile label="فروش خالص" value={<Amount whole rial={sum((r) => r.sales)} />} />
+        <StatTile label="سود ناخالص" value={<Amount whole rial={sum((r) => r.profit)} />} />
+        <StatTile label="خرید" value={<Amount whole rial={sum((r) => r.purchases)} />} />
+        <StatTile label="هزینه‌ها" value={<Amount whole rial={sum((r) => r.expenses)} />} />
+      </div>
+      {rows.length > 1 && (
+        <ChartCard
+          title="فروش و سود روزانه"
+          subtitle="تومان"
+          table={{ columns, rows: newest, rowKey: (r) => r.date }}
+        >
+          <LineChart
+            labels={rows.map((r) => formatJalali(r.date).slice(5))}
+            series={[
+              { name: 'فروش خالص', values: rows.map((r) => r.sales) },
+              { name: 'سود ناخالص', values: rows.map((r) => r.profit) },
+            ]}
+            valueLabel={toman}
+          />
+        </ChartCard>
+      )}
+      <Card padded={false}>
+        <DataTable columns={columns} rows={newest} rowKey={(r) => r.date} loading={data.isFetching} dense />
+      </Card>
+    </ReportPage>
+  );
+}
+
+// ── VAT ────────────────────────────────────────────────────────────────────────────────
 
 type Vat = {
   from: string;
@@ -334,25 +469,25 @@ function quarter(offset = 0): Range {
 }
 
 export function VatReportPage() {
-  const [range, setRange] = useState<Range>(() => quarter());
+  const [range, setRange] = useRange('season');
   const v = useApi<Vat>('/reports/vat', range).data;
   return (
-    <>
-      <PageHeader
-        title="گزارش مالیات بر ارزش افزوده"
-        subtitle="مبنای اظهارنامه فصلی: مالیات فروش منهای اعتبار مالیاتی خرید"
-      />
-      <Card padded={false} className="mb-4">
-        <Toolbar>
-          <DateRange from={range.from} to={range.to} onChange={setRange} />
+    <ReportPage
+      title="گزارش مالیات بر ارزش افزوده"
+      subtitle="مبنای اظهارنامه فصلی: مالیات فروش منهای اعتبار مالیاتی خرید"
+      range={range}
+      onRange={setRange}
+      filters={
+        <>
           <Button size="sm" variant="soft" onClick={() => setRange(quarter())}>
-            فصل جاری
+            کل فصل جاری
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setRange(quarter(-1))}>
             فصل قبل
           </Button>
-        </Toolbar>
-      </Card>
+        </>
+      }
+    >
       {v && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Card title="فروش">
@@ -373,17 +508,17 @@ export function VatReportPage() {
           </Card>
         </div>
       )}
-      <p className="mt-4 text-xs text-ink-3">
+      <p className="text-xs leading-6 text-ink-3">
         نرخ مالیات هر کالا در تعریف کالا و نرخ پیش‌فرض در تنظیمات تعیین می‌شود. فقط خرید از فروشنده‌ای که فاکتور
         رسمی می‌دهد اعتبار مالیاتی دارد؛ پیش از اظهار با سامانه مؤدیان تطبیق دهید.
       </p>
-    </>
+    </ReportPage>
   );
 }
 
 function VatLine({ label, rial, strong }: { label: string; rial: number; strong?: boolean }) {
   return (
-    <div className="flex items-center justify-between border-b border-line py-2 last:border-0">
+    <div className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-0">
       <span className="text-sm text-ink-2">{label}</span>
       <span className={strong ? 'font-bold' : ''}>
         <Amount rial={rial} />
@@ -392,6 +527,8 @@ function VatLine({ label, rial, strong }: { label: string; rial: number; strong?
   );
 }
 
+// ── Stock ──────────────────────────────────────────────────────────────────────────────
+
 export function ValuationPage() {
   const [warehouseId, setWarehouseId] = useState<number | null>(null);
   const [all, setAll] = useState(true);
@@ -399,12 +536,14 @@ export function ValuationPage() {
   const rows = data.data ?? [];
   const total = rows.reduce((a, r) => a + r.value, 0);
   return (
-    <>
-      <PageHeader title="ارزش موجودی کالا" subtitle="به بهای میانگین موزون، بر حسب گروه کالا" />
-      <Card padded={false}>
-        <Toolbar>
+    <ReportPage
+      title="ارزش موجودی کالا"
+      subtitle="به بهای میانگین موزون، بر حسب گروه کالا"
+      filters={
+        <>
           <Select
             className="w-auto"
+            aria-label="انبار"
             value={all ? 'all' : 'one'}
             onChange={(e) => setAll(e.target.value === 'all')}
           >
@@ -417,14 +556,21 @@ export function ValuationPage() {
             </div>
           )}
           <span className="grow" />
-          <ExportButton
-            name="ارزش-موجودی"
-            rows={() => [
-              ['گروه', 'تعداد کالا', 'مقدار', 'ارزش (تومان)'],
-              ...rows.map((r) => [r.categoryName, r.products, r.qty / 1000, toman(r.value)]),
+          <ExportButton<ValuationRow>
+            name="ارزش موجودی"
+            rows={rows}
+            columns={[
+              { key: 'category', header: 'گروه', value: (r) => r.categoryName },
+              { key: 'products', header: 'تعداد کالا', kind: 'number', value: (r) => r.products },
+              { key: 'qty', header: 'مقدار', kind: 'qty', value: (r) => r.qty },
+              { key: 'value', header: 'ارزش', kind: 'money', value: (r) => r.value },
             ]}
           />
-        </Toolbar>
+        </>
+      }
+    >
+      <StatTile label="ارزش کل موجودی" value={<Amount whole rial={total} />} />
+      <Card padded={false}>
         <DataTable
           rows={rows}
           rowKey={(r) => r.categoryName}
@@ -442,22 +588,106 @@ export function ValuationPage() {
               key: 's',
               header: 'سهم',
               align: 'end',
-              cell: (r) => (
-                <span className="num text-ink-2">
-                  {total ? `${fa(Math.round((r.value / total) * 1000) / 10)}٪` : '—'}
-                </span>
-              ),
+              cell: (r) => <span className="num text-ink-2">{share(r.value, total)}</span>,
             },
             {
               key: 'v',
               header: 'ارزش',
               align: 'end',
-              cell: (r) => <Amount rial={r.value} />,
-              footer: <Amount rial={total} label />,
+              cell: (r) => <Amount whole rial={r.value} />,
+              footer: <Amount whole rial={total} label />,
             },
           ]}
         />
       </Card>
-    </>
+    </ReportPage>
+  );
+}
+
+const DEAD_DAYS = ['30', '60', '90', '180', '365'] as const;
+
+export function DeadStockPage() {
+  const [days, setDays] = useChoice('days', DEAD_DAYS, '60');
+  const data = useApi<DeadStockRow[]>('/reports/dead-stock', { days });
+  const rows = data.data ?? [];
+  const value = rows.reduce((a, r) => a + r.value, 0);
+  return (
+    <ReportPage
+      title="کالاهای راکد"
+      subtitle="کالاهای دارای موجودی که در این مدت فروش نرفته‌اند؛ سرمایه‌ای که در انبار خوابیده"
+      filters={
+        <>
+          <Select
+            className="w-auto"
+            aria-label="مدت بدون فروش"
+            value={days}
+            onChange={(e) => setDays(e.target.value as (typeof DEAD_DAYS)[number])}
+          >
+            {DEAD_DAYS.map((d) => (
+              <option key={d} value={d}>
+                بدون فروش در {fa(d)} روز اخیر
+              </option>
+            ))}
+          </Select>
+          <span className="grow" />
+          <ExportButton<DeadStockRow>
+            name="کالاهای راکد"
+            rows={rows}
+            columns={[
+              { key: 'code', header: 'کد کالا', value: (r) => r.code },
+              { key: 'name', header: 'نام کالا', value: (r) => r.name },
+              { key: 'qty', header: 'موجودی', kind: 'qty', value: (r) => r.qty },
+              { key: 'unit', header: 'واحد', value: (r) => r.unitName },
+              { key: 'value', header: 'ارزش', kind: 'money', value: (r) => r.value },
+              { key: 'last', header: 'آخرین فروش', kind: 'date', value: (r) => r.lastSale },
+            ]}
+          />
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <StatTile label="تعداد کالا" value={fa(rows.length)} />
+        <StatTile label="ارزش موجودی راکد" value={<Amount whole rial={value} />} />
+      </div>
+      <Card padded={false}>
+        <DataTable
+          rows={rows}
+          rowKey={(r) => r.productId}
+          loading={data.isFetching}
+          dense
+          empty="کالای راکدی نیست"
+          columns={[
+            {
+              key: 'n',
+              header: 'کالا',
+              cell: (r) => (
+                <Link className="hover:text-primary" to={`/products/${r.productId}`}>
+                  <span className="num text-ink-3">{fa(r.code)}</span> {r.name}
+                </Link>
+              ),
+              footer: 'جمع',
+            },
+            {
+              key: 'q',
+              header: 'موجودی',
+              align: 'end',
+              cell: (r) => <Qty milli={r.qty} unit={r.unitName} />,
+            },
+            {
+              key: 'v',
+              header: 'ارزش',
+              align: 'end',
+              cell: (r) => <Amount whole rial={r.value} />,
+              footer: <Amount whole rial={value} />,
+            },
+            {
+              key: 'l',
+              header: 'آخرین فروش',
+              cell: (r) => (r.lastSale ? <JDate iso={r.lastSale} /> : <Badge tone="warn">هرگز</Badge>),
+            },
+          ]}
+        />
+      </Card>
+    </ReportPage>
   );
 }

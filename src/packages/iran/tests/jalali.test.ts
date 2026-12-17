@@ -12,7 +12,11 @@ import {
   monthKey,
   monthLabel,
   monthsBetween,
+  PERIODS,
+  type PeriodKey,
   parseJalali,
+  periodOf,
+  periodRange,
   todayIso,
   weekdayOf,
 } from '../jalali.ts';
@@ -122,5 +126,39 @@ describe('Jalali months', () => {
       }),
       { numRuns: 60 },
     );
+  });
+});
+
+describe('report periods', () => {
+  // 26 Azar 1405, a Wednesday in the third season.
+  const today = '2026-12-17';
+
+  test('each period on a given day', () => {
+    expect(periodRange('today', today)).toEqual({ from: today, to: today });
+    expect(periodRange('yesterday', today)).toEqual({ from: '2026-12-16', to: '2026-12-16' });
+    expect(periodRange('week', today)).toEqual({ from: '2026-12-11', to: today });
+    expect(periodRange('days30', today)).toEqual({ from: '2026-11-18', to: today });
+    expect(periodRange('month', today)).toEqual({ from: '2026-11-22', to: today }); // 1 Azar
+    expect(periodRange('lastMonth', today)).toEqual({ from: '2026-10-23', to: '2026-11-21' }); // Aban
+    expect(periodRange('season', today)).toEqual({ from: '2026-09-23', to: today }); // 1 Mehr
+    expect(periodRange('lastSeason', today)).toEqual({ from: '2026-06-22', to: '2026-09-22' }); // Tir–Shahrivar
+    expect(periodRange('year', today)).toEqual({ from: '2026-03-21', to: today });
+    expect(periodRange('lastYear', today)).toEqual({ from: '2025-03-21', to: '2026-03-20' });
+  });
+
+  test('the first month and season of a year reach back into the year before', () => {
+    const farvardin = '2026-04-01'; // 12 Farvardin 1405
+    expect(periodRange('lastMonth', farvardin)).toEqual({ from: '2026-02-20', to: '2026-03-20' }); // Esfand 1404
+    expect(periodRange('lastSeason', farvardin)).toEqual({ from: '2025-12-22', to: '2026-03-20' }); // Dey–Esfand 1404
+  });
+
+  test('a range is recognised as the period it is, and every period as itself', () => {
+    expect(periodOf({ from: '2026-11-22', to: today }, today)).toBe('month');
+    expect(periodOf({ from: '2026-11-23', to: today }, today)).toBeNull();
+    // On the first of a month «this month» and «today» are the same range; the menu shows the first.
+    for (const key of Object.keys(PERIODS) as PeriodKey[]) {
+      const found = periodOf(periodRange(key, today), today);
+      expect(periodRange(found!, today)).toEqual(periodRange(key, today));
+    }
   });
 });

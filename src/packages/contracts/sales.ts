@@ -99,6 +99,11 @@ export const PosSaleInput = z.object({
   /** Cash handed over by the customer; the excess over the cash share is change. */
   cashTendered: rial.optional(),
   note: z.string().trim().max(500).optional(),
+  /**
+   * When the register rang it up, for a sale sent later from its offline outbox. The server keeps it
+   * between the opening of the shift and now, so a wrong device clock cannot move a sale out of its shift.
+   */
+  soldAt: z.iso.datetime({ offset: true, message: 'زمان فروش معتبر نیست' }).optional(),
 });
 export type PosSaleInput = z.infer<typeof PosSaleInput>;
 

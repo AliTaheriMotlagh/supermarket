@@ -239,8 +239,11 @@ test('suppliers come in from a file without headings: the user says which column
   await expect(page.getByRole('cell', { name: 'پخش آزمایشی شمال' })).toBeVisible();
   await expect(page.getByRole('row', { name: /پخش آزمایشی شمال.*۲۵,۰۰۰,۰۰۰ بستانکار/ })).toBeVisible();
   // The list goes back out as a file the import reads: same headings, amounts in Toman.
-  const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'خروجی اکسل' }).click();
+  const dialog = page.getByRole('dialog', { name: 'خروجی اکسل' });
+  await dialog.getByRole('radio', { name: 'CSV' }).click();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'دریافت فایل' }).click();
   const file = await (await download).path();
   const text = readFileSync(file, 'utf8');
   expect(text).toContain('کد,نام,حقیقی یا حقوقی,موبایل');

@@ -37,10 +37,10 @@ import {
 } from '#ui/index.ts';
 import { CameraScanButton } from '../components/camera-scan.tsx';
 import { EntityPage } from '../components/crud.tsx';
-import { BackLink, ExportAllButton, FormSection, Toolbar } from '../components/page.tsx';
+import { allPages, ExportButton } from '../components/export.tsx';
+import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
 import { ProductPicker } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
-import { toman } from '../lib/csv.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
 import {
@@ -138,39 +138,24 @@ export function ProductsPage() {
         actions={
           can('catalog.write') && (
             <>
-              <ExportAllButton<ProductRow>
+              <ExportButton<ProductRow>
                 name="کالاها"
-                path="/products"
-                query={s.query}
-                header={[
-                  'کد کالا',
-                  'نام کالا',
-                  'بارکد',
-                  'گروه',
-                  'برند',
-                  'واحد',
-                  'قیمت فروش',
-                  'قیمت عمده',
-                  'قیمت مصرف‌کننده',
-                  'قیمت خرید',
-                  'موجودی',
-                  'شناسه کالا',
-                  'معاف',
-                ]}
-                row={(p) => [
-                  p.code,
-                  p.name,
-                  p.barcode,
-                  p.categoryName,
-                  p.brandName,
-                  p.unitName,
-                  toman(p.salePrice),
-                  toman(p.wholesalePrice),
-                  toman(p.consumerPrice),
-                  toman(p.lastCost),
-                  p.stock / 1000,
-                  p.taxId,
-                  p.vatExempt ? 'بله' : '',
+                rows={() => allPages<ProductRow>('/products', s.query)}
+                defaults={{ totals: false }}
+                columns={[
+                  { key: 'code', header: 'کد کالا', value: (p) => p.code },
+                  { key: 'name', header: 'نام کالا', value: (p) => p.name },
+                  { key: 'barcode', header: 'بارکد', value: (p) => p.barcode },
+                  { key: 'category', header: 'گروه', value: (p) => p.categoryName },
+                  { key: 'brand', header: 'برند', value: (p) => p.brandName },
+                  { key: 'unit', header: 'واحد', value: (p) => p.unitName },
+                  { key: 'sale', header: 'قیمت فروش', kind: 'money', value: (p) => p.salePrice },
+                  { key: 'wholesale', header: 'قیمت عمده', kind: 'money', value: (p) => p.wholesalePrice },
+                  { key: 'consumer', header: 'قیمت مصرف‌کننده', kind: 'money', value: (p) => p.consumerPrice },
+                  { key: 'cost', header: 'قیمت خرید', kind: 'money', value: (p) => p.lastCost },
+                  { key: 'stock', header: 'موجودی', kind: 'qty', value: (p) => p.stock },
+                  { key: 'taxId', header: 'شناسه کالا', value: (p) => p.taxId },
+                  { key: 'exempt', header: 'معاف', value: (p) => p.vatExempt },
                 ]}
               />
               <Button

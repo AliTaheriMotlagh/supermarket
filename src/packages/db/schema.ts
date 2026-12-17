@@ -84,6 +84,8 @@ export const users = pgTable(
     partyId: ref().references((): AnyPgColumn => parties.id),
     isActive: boolean().notNull().default(true),
     lastLoginAt: instant(),
+    /** What the user arranged for themselves (contracts/preferences.ts): the dashboard's widgets. */
+    preferences: jsonb().$type<Record<string, unknown>>().notNull().default({}),
     createdAt: now(),
   },
   (t) => [uniqueIndex('users_username_lower').on(sql`lower(${t.username})`)],

@@ -35,6 +35,31 @@ import { toFaDigits } from '#iran/text.ts';
 
 export type Range = { from: string; to: string };
 
+/** The hours of a typical store day: an hourly chart always spans them, wider when sales fall outside. */
+const DAY_HOURS = [8, 22] as const;
+
+/** Rows for every key from `first` to `last` in order, a missing one as zero. */
+function fill(
+  list: BreakdownRow[],
+  first: number,
+  last: number,
+  label: (k: number) => string,
+): BreakdownRow[] {
+  const byKey = new Map(list.map((x) => [Number(x.key), x]));
+  return Array.from({ length: last - first + 1 }, (_, i) => {
+    const k = first + i;
+    const x = byKey.get(k);
+    return {
+      key: String(k),
+      label: label(k),
+      amount: x?.amount ?? 0,
+      profit: x?.profit ?? 0,
+      qty: null,
+      count: x?.count ?? 0,
+    };
+  });
+}
+
 const NET = sql`case when s.kind = 'sale' then 1 else -1 end`;
 const PNET = sql`case when p.kind = 'purchase' then 1 else -1 end`;
 /** Year-end closing vouchers move balances, not business: reports leave them out. */
@@ -44,7 +69,7 @@ export const PAYMENT_LABEL: Record<string, string> = {
   cash: 'نقد',
   card: 'کارتخوان',
   transfer: 'کارت به کارت',
-  credit: 'نسیه',
+  credit: 'نسیه (به حساب مشتری)',
 };
 
 export function createAnalytics({ db, accounting }: { db: Db; accounting: AccountingModule }) {
@@ -72,7 +97,7 @@ export function createAnalytics({ db, accounting }: { db: Db; accounting: Accoun
         sql`with days as (select d::date as day from generate_series(${r.from}::date, ${r.to}::date, interval '1 day') d),
             s as (select s.date, sum(${NET} * (s.total - s.vat)) as sales, sum(${NET} * (s.total - s.vat - s.cost)) as profit,
                     count(*) filter (where s.kind = 'sale') as receipts,
-                    coalesce(sum(s.total) filter (where s.kind = 'return'), 0) as returns
+                    coalesce(sum(s.total - s.vat) filter (where s.kind = 'return'), 0) as returns
                   from sales s where s.date between ${r.from} and ${r.to} group by s.date),
             p as (select p.date, sum(${PNET} * (p.total - p.vat)) as purchases
                   from purchases p where p.date between ${r.from} and ${r.to} group by p.date),
@@ -148,9 +173,14 @@ export function createAnalytics({ db, accounting }: { db: Db; accounting: Accoun
             100,
             false,
           );
-          return list
-            .map((x) => ({ ...x, label: `ساعت ${toFaDigits(x.key)}` }))
-            .sort((a, b) => Number(a.key) - Number(b.key));
+          // Every hour of a store day shows, an empty one as zero, so the columns keep their places.
+          const hours = list.map((x) => Number(x.key));
+          return fill(
+            list,
+            Math.min(DAY_HOURS[0], ...hours),
+            Math.max(DAY_HOURS[1], ...hours),
+            (h) => `ساعت ${toFaDigits(h)}`,
+          );
         }
         case 'weekday': {
           // Postgres counts from Sunday; the Iranian week starts on Saturday.
@@ -162,18 +192,23 @@ export function createAnalytics({ db, accounting }: { db: Db; accounting: Accoun
             7,
             false,
           );
-          return list
-            .map((x) => ({ ...x, label: WEEKDAYS[Number(x.key)] ?? x.key }))
-            .sort((a, b) => Number(a.key) - Number(b.key));
+          return fill(list, 0, 6, (d) => WEEKDAYS[d]!);
         }
         case 'payment':
+          // What each sale was settled with, VAT included; a wholesale invoice (or the part of a sale
+          // not paid at the till) went onto the customer's account, which is «نسیه».
           return rows<BreakdownRow>(
             db,
-            sql`select m.method as key, m.method as label, coalesce(sum(${NET} * m.amount), 0) as amount,
-                  null::bigint as profit, null::bigint as qty, count(distinct s.id)::int as count
-                from sale_payments m join sales s on s.id = m.sale_id
-                where s.date between ${r.from} and ${r.to}
-                group by 1, 2 order by amount desc`,
+            sql`with s as (
+                  select s.id, s.kind, s.total, coalesce((select sum(m.amount) from sale_payments m where m.sale_id = s.id), 0) as paid
+                  from sales s where s.date between ${r.from} and ${r.to}),
+                x as (
+                  select m.method as key, s.id, s.kind, m.amount from sale_payments m join s on s.id = m.sale_id
+                  union all
+                  select 'credit', s.id, s.kind, s.total - s.paid from s where s.total <> s.paid)
+                select key, key as label, coalesce(sum(case when kind = 'sale' then amount else -amount end), 0) as amount,
+                  null::bigint as profit, null::bigint as qty, count(distinct id) filter (where kind = 'sale')::int as count
+                from x group by 1, 2 order by amount desc`,
           ).then((list) => list.map((x) => ({ ...x, label: PAYMENT_LABEL[x.key] ?? x.key })));
         case 'supplier':
           return rows<BreakdownRow>(

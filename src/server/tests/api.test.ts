@@ -149,6 +149,41 @@ describe('sessions', () => {
   });
 });
 
+describe('preferences', () => {
+  test('each user keeps their own dashboard, checked and in Persian when wrong', async () => {
+    const admin = await login('admin', 'admin1234');
+    const other = await createUser(admin, 'prefs2', 'manager');
+    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual({});
+    const layout = {
+      widgets: [
+        { id: 'a', type: 'today', size: 's' },
+        { id: 'b', type: 'breakdown', by: 'payment', chart: 'share', period: 'month' },
+      ],
+    };
+    const saved = await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: layout } });
+    expect(saved.status).toBe(200);
+    expect(saved.json.dashboard.widgets[1]).toMatchObject({ type: 'breakdown', size: 'm', chart: 'share' });
+    expect(
+      (await call('GET', '/api/auth/preferences', { cookie: admin })).json.dashboard.widgets,
+    ).toHaveLength(2);
+    expect((await call('GET', '/api/auth/preferences', { cookie: other })).json).toEqual({});
+
+    const bad = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { dashboard: { widgets: [{ id: 'x', type: 'weather' }] } },
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.json.error.message).toMatch(/[آ-ی]/);
+
+    await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: null } });
+    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual({});
+  });
+
+  test('needs a signed-in user', async () => {
+    expect((await call('GET', '/api/auth/preferences')).status).toBe(401);
+  });
+});
+
 describe('errors and protection', () => {
   test('validation errors are Persian, with field details', async () => {
     const admin = await login('admin', 'admin1234');

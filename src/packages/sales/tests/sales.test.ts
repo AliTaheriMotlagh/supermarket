@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { todayIso } from '#iran/jalali.ts';
 import type { Actor } from '#platform/actor.ts';
 import { toErrorResponse } from '#platform/errors.ts';
 import { createTestSystem, type TestSystem } from '#system/testing.ts';
@@ -146,6 +147,19 @@ describe('POS sale', () => {
     });
     const sale = await sell([{ productId: bread, qty: 1_000 }], [{ method: 'cash', amount: 50_000 }]);
     expect([sale.total, sale.rounding]).toEqual([50_000, -300]);
+  });
+
+  it('keeps the time of a sale sent late from the offline outbox, inside its shift', async () => {
+    const opened = new Date((await s.sales.myShift(cashier))!.openedAt).getTime();
+    const ring = (soldAt: string) =>
+      sell([{ productId: bread, qty: 1_000 }], [{ method: 'cash', amount: 50_000 }], { soldAt });
+    const mid = new Date(Math.floor((opened + Date.now()) / 2)).toISOString();
+    expect((await ring(mid)).at).toBe(mid);
+    // A device clock that is wrong cannot move a sale out of its shift.
+    expect((await ring('2020-01-01T08:00:00.000Z')).at).toBe(new Date(opened).toISOString());
+    const late = await ring('2099-01-01T08:00:00.000Z');
+    expect(new Date(late.at).getTime()).toBeLessThanOrEqual(Date.now());
+    expect(late.date).toBe(todayIso());
   });
 
   it('requires payments to match the total exactly', async () => {

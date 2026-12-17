@@ -30,10 +30,10 @@ import {
   TextArea,
   TextInput,
 } from '#ui/index.ts';
-import { BackLink, ExportAllButton, FormSection, Toolbar } from '../components/page.tsx';
+import { allPages, ExportButton } from '../components/export.tsx';
+import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
 import { PartyPicker } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
-import { toman } from '../lib/csv.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -106,37 +106,37 @@ export function PartiesPage() {
         actions={
           can('parties.write') && (
             <>
-              <ExportAllButton<Party>
+              <ExportButton<Party>
                 name="اشخاص"
-                path="/parties"
-                query={s.query}
-                header={[
-                  'کد',
-                  'نام',
-                  'حقیقی یا حقوقی',
-                  'موبایل',
-                  'تلفن',
-                  'کد ملی',
-                  'کد اقتصادی',
-                  'نشانی',
-                  'کد پستی',
-                  'سقف اعتبار',
-                  'بدهکار',
-                  'بستانکار',
-                ]}
-                row={(p) => [
-                  p.code,
-                  p.name,
-                  p.kind === 'company' ? 'حقوقی' : 'حقیقی',
-                  p.mobile,
-                  p.phone,
-                  p.nationalId,
-                  p.economicCode,
-                  p.address,
-                  p.postalCode,
-                  toman(p.creditLimit),
-                  p.balance > 0 ? toman(p.balance) : null,
-                  p.balance < 0 ? toman(-p.balance) : null,
+                rows={() => allPages<Party>('/parties', s.query)}
+                defaults={{ totals: false }}
+                columns={[
+                  { key: 'code', header: 'کد', value: (p) => p.code },
+                  { key: 'name', header: 'نام', value: (p) => p.name },
+                  {
+                    key: 'kind',
+                    header: 'حقیقی یا حقوقی',
+                    value: (p) => (p.kind === 'company' ? 'حقوقی' : 'حقیقی'),
+                  },
+                  { key: 'mobile', header: 'موبایل', value: (p) => p.mobile },
+                  { key: 'phone', header: 'تلفن', value: (p) => p.phone },
+                  { key: 'nationalId', header: 'کد ملی', value: (p) => p.nationalId },
+                  { key: 'economicCode', header: 'کد اقتصادی', value: (p) => p.economicCode },
+                  { key: 'address', header: 'نشانی', value: (p) => p.address },
+                  { key: 'postalCode', header: 'کد پستی', value: (p) => p.postalCode },
+                  { key: 'credit', header: 'سقف اعتبار', kind: 'money', value: (p) => p.creditLimit },
+                  {
+                    key: 'debit',
+                    header: 'بدهکار',
+                    kind: 'money',
+                    value: (p) => (p.balance > 0 ? p.balance : null),
+                  },
+                  {
+                    key: 'creditor',
+                    header: 'بستانکار',
+                    kind: 'money',
+                    value: (p) => (p.balance < 0 ? -p.balance : null),
+                  },
                 ]}
               />
               <Button

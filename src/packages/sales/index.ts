@@ -90,6 +90,13 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
     return { shift: s, register: r! };
   }
 
+  /** A sale sent late from a register's offline outbox keeps its own time, held inside its shift. */
+  function saleTime(soldAt: string | undefined, openedAt: Date): Date {
+    const now = Date.now();
+    if (!soldAt) return new Date(now);
+    return new Date(Math.min(now, Math.max(openedAt.getTime(), new Date(soldAt).getTime())));
+  }
+
   /** Credit sales of open shifts are not in the books yet; count them against the limit too. */
   async function pendingCredit(tx: Db, customerId: number): Promise<number> {
     const [r] = await rows<{ amount: number | null }>(
@@ -118,6 +125,7 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
       clientUuid?: string | null;
       note?: string | null;
       change?: number;
+      at?: Date;
     },
     totals: {
       gross: number;
@@ -448,7 +456,8 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
           if (paid.some((x) => x.method === 'card' || x.method === 'transfer'))
             ensure(register.bankAccountId, 'کارتخوان این صندوق به حساب بانکی وصل نشده است');
 
-          const date = todayIso();
+          const at = saleTime(p.soldAt, shift.openedAt);
+          const date = todayIso(at);
           const sale = await insertSale(
             tx,
             actor,
@@ -456,6 +465,7 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
               kind: 'sale',
               channel: 'pos',
               date,
+              at,
               registerId: register.id,
               shiftId: shift.id,
               warehouseId: register.warehouseId,

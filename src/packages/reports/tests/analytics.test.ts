@@ -1,7 +1,7 @@
 // The figures behind the dashboard and the reports hub, from real documents: a purchase, two receipts
 // at the register (one on credit), back-dated charges and a payment from a customer, rent paid in cash.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addDays, monthKey, monthsBetween, todayIso } from '#iran/jalali.ts';
+import { addDays, monthKey, monthsBetween, todayIso, WEEKDAYS } from '#iran/jalali.ts';
 import { createTestSystem, type TestSystem } from '#system/testing.ts';
 
 let s: TestSystem;
@@ -9,12 +9,13 @@ let milk: number;
 let customer: number;
 let supplier: number;
 let rent: number;
+let warehouseId: number;
 const today = todayIso();
 const month = { from: addDays(today, -120), to: today };
 
 beforeAll(async () => {
   s = await createTestSystem();
-  const warehouseId = (await s.inventory.listWarehouses())[0]!.id;
+  warehouseId = (await s.inventory.listWarehouses())[0]!.id;
   const unit = (await s.catalog.listUnits()).find((u) => u.name === 'عدد')!.id;
   ({ id: milk } = await s.catalog.create(s.admin, { name: 'شیر', unitId: unit, salePrice: 550_000 }));
   await s.catalog.create(s.admin, { name: 'کره', unitId: unit, salePrice: 900_000 });
@@ -108,12 +109,23 @@ describe('breakdowns', () => {
     const payments = await s.reports.breakdown({ by: 'payment', ...month });
     expect(payments.map((p) => [p.label, p.amount])).toEqual([
       ['نقد', 1_100_000],
-      ['نسیه', 550_000],
+      ['نسیه (به حساب مشتری)', 550_000],
     ]);
     const customers = await s.reports.breakdown({ by: 'customer', ...month });
     expect(customers.map((c) => c.label).sort()).toEqual(['رضا', 'مشتری عمومی'].sort());
+  });
+
+  it('by weekday and hour, every column in its place and an empty one as zero', async () => {
     const weekdays = await s.reports.breakdown({ by: 'weekday', ...month });
-    expect(weekdays).toHaveLength(1);
+    expect(weekdays.map((d) => d.label)).toEqual([...WEEKDAYS]);
+    expect(weekdays.filter((d) => d.amount !== 0)).toHaveLength(1);
+    const hours = await s.reports.breakdown({ by: 'hour', ...month });
+    const keys = hours.map((h) => Number(h.key));
+    expect(keys[0]).toBeLessThanOrEqual(8);
+    expect(keys.at(-1)).toBeGreaterThanOrEqual(22);
+    expect(keys).toEqual(keys.map((_, i) => keys[0]! + i));
+    expect(hours.reduce((a, h) => a + h.amount, 0)).toBe(1_500_000);
+    expect(hours.find((h) => h.key === '8')).toMatchObject({ label: 'ساعت ۸', count: expect.any(Number) });
   });
 
   it('by supplier and expense account', async () => {
@@ -188,5 +200,20 @@ describe('the journal', () => {
     expect(j.total).toBe(j.rows.length);
     expect(j.debit).toBe(j.credit);
     expect(j.rows.map((r) => r.date)).toEqual([...j.rows.map((r) => r.date)].sort());
+  });
+});
+
+describe('a wholesale invoice', () => {
+  it('counts as «نسیه» among payment methods: it went onto the customer’s account', async () => {
+    const day = { from: today, to: today };
+    const credit = async () =>
+      (await s.reports.breakdown({ by: 'payment', ...day })).find((p) => p.key === 'credit')?.amount ?? 0;
+    const before = await credit();
+    const invoice = await s.sales.createInvoice(s.admin, {
+      customerId: customer,
+      warehouseId,
+      lines: [{ productId: milk, qty: 2_000 }],
+    });
+    expect(await credit()).toBe(before + invoice.total);
   });
 });

@@ -1,11 +1,9 @@
 // Page furniture shared by the back-office screens.
 
-import { ArrowRight, Download, Printer } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { ArrowRight, Printer } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Button, useFeedback } from '#ui/index.ts';
-import { api, type Query } from '../lib/api.ts';
-import { type CsvCell, downloadCsv } from '../lib/csv.ts';
+import { Button } from '#ui/index.ts';
 import { printDocument } from '../lib/desktop.ts';
 
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
@@ -52,64 +50,5 @@ export function FormSection({
       </div>
       {children}
     </section>
-  );
-}
-
-/** Downloads the rows as a CSV that Excel opens with Persian intact. */
-export function ExportButton({ name, rows }: { name: string; rows: () => CsvCell[][] }) {
-  return (
-    <Button
-      variant="secondary"
-      icon={<Download className="size-4" />}
-      onClick={() => downloadCsv(name, rows())}
-    >
-      خروجی اکسل
-    </Button>
-  );
-}
-
-/**
- * Downloads every row of a paged list (all pages, as filtered on screen) as a CSV. Its headings are
- * the ones «ورود از اکسل» reads, so a list can go out to Excel, be edited there and come back in.
- */
-export function ExportAllButton<T>({
-  name,
-  path,
-  query,
-  header,
-  row,
-}: {
-  name: string;
-  path: string;
-  query: Query;
-  header: string[];
-  row: (item: T) => CsvCell[];
-}) {
-  const { toast } = useFeedback();
-  const [busy, setBusy] = useState(false);
-  return (
-    <Button
-      variant="secondary"
-      loading={busy}
-      icon={<Download className="size-4" />}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          const all: T[] = [];
-          for (let page = 1; ; page++) {
-            const part = await api.get<{ rows: T[]; total: number }>(path, { ...query, page, pageSize: 500 });
-            all.push(...part.rows);
-            if (part.rows.length < 500 || all.length >= part.total) break;
-          }
-          downloadCsv(name, [header, ...all.map(row)]);
-        } catch (e) {
-          toast((e as Error).message, 'error');
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      خروجی اکسل
-    </Button>
   );
 }

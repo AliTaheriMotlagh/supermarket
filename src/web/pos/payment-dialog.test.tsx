@@ -244,3 +244,51 @@ describe('paying by QR code', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('club points', () => {
+  const rules = { pointValue: 1_000, minRedeem: 100, maxRedeemPercent: 50 };
+  const member = { partyId: 5, name: 'سارا کریمی', mobile: '09120000001', tier: 'نقره‌ای', earnPercent: 125 };
+  const serveCard = (points: number) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ ...member, points }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+      ),
+    );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('a member pays the most the rules allow with points, and cash takes the rest', async () => {
+    serveCard(2_000);
+    const { onPay } = open({ club: rules, customer: { id: 5, name: 'سارا کریمی' } });
+    // Half of 1,500,000 Rial is 750 points, within the 2,000 she has.
+    const toggle = await screen.findByRole('switch', { name: /پرداخت ۷۵,۰۰۰ تومان با ۷۵۰ امتیاز/ });
+    await userEvent.click(toggle);
+    expect(screen.getByTestId('amount-due').textContent).toContain('۷۵,۰۰۰');
+    await userEvent.click(save());
+    expect(onPay.mock.calls[0]![0].payments).toEqual([
+      { method: 'points', amount: 750_000 },
+      { method: 'cash', amount: 750_000 },
+    ]);
+  });
+
+  it('too few points are shown, not offered', async () => {
+    serveCard(40);
+    open({ club: rules, customer: { id: 5, name: 'سارا کریمی' } });
+    expect(await screen.findByText(/۴۰ امتیاز؛ برای پرداخت با امتیاز هنوز کافی نیست/)).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('a sale without a member never asks', () => {
+    open({ club: rules });
+    expect(screen.queryByText(/امتیاز/)).toBeNull();
+  });
+
+  it('with the club off, never asks', () => {
+    open({ customer: { id: 5, name: 'سارا کریمی' } });
+    expect(screen.queryByText(/امتیاز/)).toBeNull();
+  });
+});

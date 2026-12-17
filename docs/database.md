@@ -29,7 +29,7 @@ PostgreSQL 16 semantics, embedded (PGlite) or a server ([ADR 0001](adr/0001-embe
 `0001_db_logic.sql` makes the rules hold even against a bug or a manual SQL session:
 
 - **Posted vouchers** balance (checked at commit, so lines can be inserted one by one), cannot be edited or deleted, and stay in their fiscal year; a closed fiscal year accepts no voucher.
-- **Stock moves and the audit log** are append-only: corrections are new moves.
+- **Stock moves, the audit log and club points** (`club_points`) are append-only: corrections are new rows.
 - **Stock levels** (quantity and value per warehouse and product) are maintained by a trigger on `stock_moves` and nowhere else.
 - **Catalog version**: every product change that a register cares about takes the next value of `catalog_version_seq`; registers ask for changes since the version they hold.
 

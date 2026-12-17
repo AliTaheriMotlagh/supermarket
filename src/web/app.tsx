@@ -42,6 +42,7 @@ const moadian = () => import('./pages/moadian.tsx');
 const online = () => import('./pages/online.tsx');
 const onlineProducts = () => import('./pages/online-products.tsx');
 const onlineSettings = () => import('./pages/online-settings.tsx');
+const club = () => import('./pages/club.tsx');
 const print = () => import('./print/print-pages.tsx');
 
 /** The start page: a new store's owner goes through the setup wizard first (welcome-state.ts). */
@@ -94,6 +95,10 @@ const router = createBrowserRouter([
           { path: 'online', lazy: page(online, 'OnlineOrdersPage') },
           { path: 'online/products', lazy: page(onlineProducts, 'OnlineProductsPage') },
           { path: 'online/settings', lazy: page(onlineSettings, 'OnlineSettingsPage') },
+          { path: 'club', lazy: page(club, 'ClubPage') },
+          { path: 'club/settings', lazy: page(club, 'ClubSettingsPage') },
+          { path: 'club/campaigns', lazy: page(club, 'ClubCampaignsPage') },
+          { path: 'club/:id', lazy: page(club, 'ClubMemberPage') },
           { path: 'commissions', lazy: page(visitors, 'CommissionsPage') },
           { path: 'products', lazy: page(catalog, 'ProductsPage') },
           {

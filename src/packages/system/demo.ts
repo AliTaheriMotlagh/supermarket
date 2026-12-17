@@ -117,6 +117,7 @@ export async function seedDemo(s: System, admin: Actor): Promise<boolean> {
       address: 'تهران، خیابان ولیعصر، نرسیده به میدان ونک، پلاک ۱۲۳',
       economicCode: '411111111111',
     },
+    club: { ...settings.club, enabled: true, welcomePoints: 50, birthdayPoints: 200 },
   });
 
   const units = Object.fromEntries((await s.catalog.listUnits()).map((u) => [u.name, u.id]));
@@ -290,6 +291,15 @@ export async function seedDemo(s: System, admin: Actor): Promise<boolean> {
 
   // Today at the registers: one closed shift. Totals are priced exactly as a POS terminal does.
   const { tax, pos } = await s.settings.get();
+  // Club members who joined at the register; some of today's receipts are theirs.
+  const members: number[] = [];
+  for (const [name, mobile, birthday] of [
+    ['مریم احمدی', '09121112233', '07-15'],
+    ['علی رضایی', '09351234567', null],
+    ['سارا کریمی', '09191234567', '01-02'],
+    ['رضا موسوی', '09031234567', null],
+  ] as const)
+    members.push((await s.loyalty.join(cashier, { name, mobile, birthday })).partyId);
   const shift = await s.sales.openShift(cashier, { registerId: register!.id, openingCash: toman(2_000_000) });
   for (let r = 0; r < 24; r++) {
     const picked = [0, 1, 2, 3]
@@ -311,6 +321,7 @@ export async function seedDemo(s: System, admin: Actor): Promise<boolean> {
     await s.sales.posSale(cashier, {
       clientUuid: `demo-${today}-${r}`,
       shiftId: shift.id,
+      customerId: r % 3 === 1 ? members[r % members.length] : undefined,
       lines,
       payments: [{ method: r % 3 === 0 ? 'card' : 'cash', amount: total }],
     });

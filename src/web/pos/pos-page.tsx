@@ -94,6 +94,7 @@ import {
   stepQty,
   updateLine,
 } from './cart.ts';
+import { ClubPanel } from './club-panel.tsx';
 import { PaymentDialog } from './payment-dialog.tsx';
 import {
   dropQueued,
@@ -879,6 +880,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
           register={register}
           printDefault={settings.pos.printReceipt}
           online={settings.gateway.provider === 'none' ? undefined : (qrReady?.message ?? null)}
+          club={settings.features.club && settings.club.enabled ? settings.club : undefined}
           onQr={setQr}
           onClose={closeModal}
           onPay={async (p) => {
@@ -926,6 +928,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
       {modal === 'customer' && (
         <CustomerDialog
           value={cart.customer}
+          club={settings.features.club && settings.club.enabled}
           onClose={closeModal}
           onPick={(customer) => {
             setCart((c) => ({ ...c, customer }));
@@ -1445,10 +1448,13 @@ function LineDialog({
 
 function CustomerDialog({
   value,
+  club,
   onClose,
   onPick,
 }: {
   value: { id: number; name: string } | null;
+  /** The customer club runs: show the member's card, or join them. */
+  club: boolean;
   onClose: () => void;
   onPick: (c: { id: number; name: string } | null) => void;
 }) {
@@ -1488,6 +1494,11 @@ function CustomerDialog({
           />
         )}
       </Field>
+      {club && (
+        <div className="mt-4 flex flex-col">
+          <ClubPanel customer={picked ? { id: picked.id, name: picked.label } : null} onPick={onPick} />
+        </div>
+      )}
     </Dialog>
   );
 }

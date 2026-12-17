@@ -15,11 +15,13 @@ import {
   QrCode as QrIcon,
   RefreshCw,
   Split,
+  Star,
   UserRound,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { OnlinePayment } from '#contracts/gateway.ts';
+import { type ClubCard, type ClubRules, redeemable } from '#contracts/loyalty.ts';
 import type { Party } from '#contracts/parties.ts';
 import type { CardPayment, Register } from '#contracts/sales.ts';
 import { formatMoney } from '#iran/money.ts';
@@ -37,6 +39,7 @@ import {
   type PickerOption,
   QrCode,
   Spinner,
+  Switch,
   TextInput,
   useFeedback,
 } from '#ui/index.ts';
@@ -75,7 +78,7 @@ const QR_POLL_MS = 1500;
 export type PaidSale = {
   /** One id per payment dialog: a retry after a failure can never record the sale twice. */
   clientUuid: string;
-  payments: Settlement['payments'];
+  payments: (Settlement['payments'][number] | { method: 'points'; amount: number })[];
   tendered: number;
   change: number;
   print: boolean;
@@ -96,6 +99,7 @@ export function PaymentDialog({
   register,
   printDefault,
   online,
+  club,
   onQr,
   onClose,
   onPay,
@@ -111,6 +115,8 @@ export function PaymentDialog({
   printDefault: boolean;
   /** QR payment: null when the store takes it, the reason when it cannot now, undefined when not set up. */
   online?: string | null;
+  /** The customer club's rules, when the club runs: a member may pay part of the receipt with points. */
+  club?: Pick<ClubRules, 'pointValue' | 'minRedeem' | 'maxRedeemPercent'>;
   /** The QR code being paid, for the customer display (null when it goes). */
   onQr?: (qr: { url: string; total: number } | null) => void;
   onClose: () => void;
@@ -135,8 +141,14 @@ export function PaymentDialog({
   const inflight = useRef(false);
   const body = useRef<HTMLDivElement>(null);
 
+  // A club member may pay part with points; the methods below then share what is left.
+  const card = useApi<ClubCard | null>(club && customer ? `/club/card/${customer.id}` : null).data ?? null;
+  const [usePoints, setUsePoints] = useState(false);
+  const spendable = club && card ? redeemable(club, card.points, total) : { points: 0, amount: 0 };
+  const points = usePoints ? spendable.amount : 0;
+  const due = total - points;
   const ctx = { canCredit, hasCustomer: !!customer, bankLinked: !!register?.bankAccountId, online };
-  const s = settle(total, draft, ctx);
+  const s = settle(due, draft, ctx);
   const reader = !!register?.cardReader;
   const needsCharge = reader && s.card > 0 && !approval && !manualCard;
   const waitingQr = qr?.status === 'pending' || qr?.status === 'paid';
@@ -144,9 +156,10 @@ export function PaymentDialog({
   const locked = !!approval || waitingQr;
   const touch = coarse();
 
-  const update = (next: PayDraft) => {
+  const update = (next: PayDraft, also?: () => void) => {
     setDraft(next);
     setError(null);
+    also?.();
   };
   const choose = (m: Method) => {
     if (waitingQr || (locked && m !== 'card')) return;
@@ -174,7 +187,13 @@ export function PaymentDialog({
           : p,
     );
     try {
-      await onPay({ clientUuid, payments, tendered: s.tendered, change: s.change, print });
+      await onPay({
+        clientUuid,
+        payments: points ? [{ method: 'points' as const, amount: points }, ...payments] : payments,
+        tendered: s.tendered,
+        change: s.change,
+        print,
+      });
     } catch (e) {
       setError((e as Error).message);
       inflight.current = false;
@@ -320,12 +339,12 @@ export function PaymentDialog({
       )
         return;
       if (keys.current.split && m !== 'cash' && m !== 'online')
-        setDraft((d) => fillRest(total, d, m as SplitMethod));
+        setDraft((d) => fillRest(due, d, m as SplitMethod));
       else keys.current.choose(m);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [total]);
+  }, [due]);
 
   const qrMode = draft.method === 'online' && !draft.split;
   const label = qrMode
@@ -386,11 +405,20 @@ export function PaymentDialog({
         }}
         className="flex flex-col gap-4"
       >
-        <Summary total={total} s={s} />
+        <Summary total={due} s={s} />
+        {card && (
+          <PointsRow
+            card={card}
+            spendable={spendable}
+            on={usePoints}
+            locked={locked}
+            onChange={(v) => update({ ...newDraft(), method: draft.method }, () => setUsePoints(v))}
+          />
+        )}
         <div ref={body} className="flex flex-col gap-4">
           {draft.split ? (
             <SplitRows
-              total={total}
+              total={due}
               draft={draft}
               s={s}
               ctx={ctx}
@@ -458,7 +486,7 @@ export function PaymentDialog({
           {!locked && (
             <button
               type="button"
-              onClick={() => update(draft.split ? payAllBy(draft, draft.method) : startSplit(total, draft))}
+              onClick={() => update(draft.split ? payAllBy(draft, draft.method) : startSplit(due, draft))}
               className="inline-flex items-center gap-1.5 self-start rounded-lg px-2 py-1 text-sm font-medium text-primary hover:bg-primary-soft"
             >
               {draft.split ? <X className="size-4" /> : <Split className="size-4" />}
@@ -469,6 +497,47 @@ export function PaymentDialog({
         {(error || (s.problem && s.shortfall === 0)) && <Alert tone="bad">{error ?? s.problem}</Alert>}
       </form>
     </Dialog>
+  );
+}
+
+/** A club member's points: spend the most the rules allow on this receipt, or keep them. */
+function PointsRow({
+  card,
+  spendable,
+  on,
+  locked,
+  onChange,
+}: {
+  card: ClubCard;
+  spendable: { points: number; amount: number };
+  on: boolean;
+  locked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-warn-soft px-4 py-3 text-warn-ink">
+      <Star className="size-5 shrink-0" aria-hidden />
+      <div className="min-w-0 grow">
+        {spendable.points > 0 ? (
+          <Switch
+            checked={on}
+            disabled={locked}
+            onChange={onChange}
+            label={`پرداخت ${formatMoney(spendable.amount)} با ${fa(spendable.points)} امتیاز`}
+            hint={`${card.name} · سطح ${card.tier} · موجودی ${fa(card.points)} امتیاز`}
+          />
+        ) : (
+          <p className="text-sm">
+            <span className="font-medium">
+              {card.name} · سطح {card.tier}
+            </span>
+            <span className="block text-xs opacity-85">
+              {fa(card.points)} امتیاز؛ برای پرداخت با امتیاز هنوز کافی نیست
+            </span>
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 

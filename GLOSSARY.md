@@ -232,6 +232,39 @@ _Avoid_: confirm, settle
 **Tracking number**:
 The number the **Payment gateway** gives a verified **QR payment** (شماره پیگیری), recorded on the **Receipt**'s payment.
 
+## Online shop
+
+**Marketplace**:
+The separate website (بازار اینترنتی) where customers order from the stores that chose to sell online; run by an operator, never by a store (ADR 0012).
+_Avoid_: website, app (for the marketplace)
+
+**Online shop**:
+A store on the **Marketplace** (فروشگاه اینترنتی): its delivery **Areas**, hours, payment choices and the **Products** it publishes, kept current from the store's own prices and stock.
+
+**Online order**:
+A **Customer**'s order on the **Marketplace** to one store, delivered to their address. Accepted with a delivery time or rejected with a reason; once delivered it becomes an **Invoice** at retail prices with its payment.
+_Avoid_: **Order** (that is a **Visitor**'s), web order
+
+**Online receipt**:
+A **Sale** handed to its buyer as a private link on the **Marketplace** (فاکتور آنلاین), optionally by SMS; readable on a phone for a year.
+
+## Customer club
+
+**Club member**:
+A **Customer** who joined the store's club (باشگاه مشتریان) with their mobile; they earn **Points** on **Receipts** and spend them at the **Register**.
+_Avoid_: loyalty customer, subscriber
+
+**Points**:
+What a **Club member** earns on the part of a **Receipt** not paid with points, and spends as a payment method. A point is worth money only when spent; the store pays that part of the receipt from its club cost, and the receipt's prices and **VAT** stay as they are.
+_Avoid_: credit, discount, cashback (for points)
+
+**Tier**:
+A **Club member**'s level (سطح), set by what they spent in the last 12 months; a higher tier earns more **Points** for the same spend.
+_Avoid_: rank, grade
+
+**Segment**:
+A group of **Club members** by how they buy (new, loyal, slipping, asleep, birthday this month, top tier), for texts and follow-up.
+
 ## Books
 
 **Account**:

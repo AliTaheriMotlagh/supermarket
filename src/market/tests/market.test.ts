@@ -553,6 +553,34 @@ describe('ordering', () => {
     expect((await q('WELCOME')).quote.couponError).toContain('اولین سفارش');
   });
 
+  it('holds a discount code on an order waiting for payment, until it is paid, cancelled or out of time', async () => {
+    const { storeId, store } = await connectedStore('سوپرمارکت کد یک‌باره');
+    await store.call('PUT', '/coupons', {
+      coupons: [{ code: 'ONCE', kind: 'percent', value: 10, maxDiscount: 100_000 }],
+    });
+    const b = browser();
+    await signIn(b, '09120000011');
+    const session = b.jar.get('msid')!;
+    const customerId = (await market.customerOf(session))!.id;
+    const q = () => market.quote(session, storeId, { area: 'آزادی', coupon: 'ONCE', customerId });
+    const addToCart = () => b.post('/cart', { store: String(storeId), ref: '2', delta: '1', back: '/' });
+    await addToCart();
+    await b.post(`/checkout/${storeId}`, {
+      intent: 'place',
+      name: 'کاوه',
+      addressId: 'new',
+      area: 'آزادی',
+      line: 'کوچه یک، پلاک ۲',
+      payMethod: 'online',
+      coupon: 'once',
+    });
+    // Left at the bank page: a second order may not take the code too, and pay for both later.
+    await addToCart();
+    expect((await q()).quote.couponError).toContain('پرداخت نشده');
+    later(21);
+    expect((await q()).quote.couponError).toBeNull();
+  });
+
   it('wakes a waiting store the moment an order comes in', async () => {
     const { storeId, store, key } = await connectedStore('سوپرمارکت منتظر');
     const waiting = app.request('/api/store/v1/orders?cursor=0&wait=20', {

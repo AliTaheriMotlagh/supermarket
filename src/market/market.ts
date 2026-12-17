@@ -5,7 +5,7 @@
  * Money rules: the customer pays the store (its own gateway, or at the door), never the marketplace;
  * prices are the store's, VAT included, integer Rial; quantities are thousandths of the unit.
  */
-import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   canMove,
@@ -369,8 +369,21 @@ export function createMarket(deps: MarketDeps) {
     if (subtotal < r.minOrder)
       return { rule: null, error: `این کد برای خرید از ${toman(r.minOrder)} به بالاست` };
     if (customerId) {
+      // An order still waiting for its payment counts: else two unpaid orders could each take a code
+      // meant for one, and both be paid later.
+      const live = or(
+        inArray(orders.status, ['new', 'accepted', 'sending', 'delivered']),
+        and(
+          eq(orders.status, 'unpaid'),
+          gte(orders.createdAt, new Date(now().getTime() - UNPAID_MINUTES * 60_000)),
+        ),
+      );
+      const placed = sql<number>`count(*) filter (where ${orders.status} <> 'unpaid')::int`;
+      const waiting = sql<number>`count(*) filter (where ${orders.status} = 'unpaid')::int`;
+      const unpaidError =
+        'این کد در سفارشی از شما به کار رفته که هنوز پرداخت نشده است؛ آن را بپردازید یا لغو کنید';
       const [used] = await exec
-        .select({ n: sql<number>`count(*)::int` })
+        .select({ done: placed, waiting })
         .from(couponUses)
         .innerJoin(orders, eq(orders.id, couponUses.orderId))
         .where(
@@ -378,25 +391,23 @@ export function createMarket(deps: MarketDeps) {
             eq(couponUses.storeId, storeId),
             eq(couponUses.code, wanted),
             eq(couponUses.customerId, customerId),
-            inArray(orders.status, ['new', 'accepted', 'sending', 'delivered']),
+            live,
           ),
         );
       if (r.firstOrderOnly) {
         const [before] = await exec
-          .select({ n: sql<number>`count(*)::int` })
+          .select({ done: placed, waiting })
           .from(orders)
-          .where(
-            and(
-              eq(orders.storeId, storeId),
-              eq(orders.customerId, customerId),
-              inArray(orders.status, ['new', 'accepted', 'sending', 'delivered']),
-            ),
-          );
-        if ((before?.n ?? 0) > 0)
+          .where(and(eq(orders.storeId, storeId), eq(orders.customerId, customerId), live));
+        if ((before?.done ?? 0) > 0)
           return { rule: null, error: 'این کد فقط برای اولین سفارش از این فروشگاه است' };
+        if ((before?.waiting ?? 0) > 0) return { rule: null, error: unpaidError };
       }
-      if ((used?.n ?? 0) >= r.perCustomer)
-        return { rule: null, error: 'شما پیش‌تر از این کد استفاده کرده‌اید' };
+      if ((used?.done ?? 0) + (used?.waiting ?? 0) >= r.perCustomer)
+        return {
+          rule: null,
+          error: (used?.done ?? 0) >= r.perCustomer ? 'شما پیش‌تر از این کد استفاده کرده‌اید' : unpaidError,
+        };
     }
     return { rule: r, error: null };
   };
@@ -1230,6 +1241,12 @@ export function createMarket(deps: MarketDeps) {
         'این روش پرداخت در این فروشگاه فعال نیست',
       );
       const created = await db.transaction(async (tx) => {
+        // One placement per customer at a time, so a code's limits hold for orders sent at once.
+        await tx
+          .select({ id: customers.id })
+          .from(customers)
+          .where(eq(customers.id, customerId))
+          .for('update');
         const lines = await linesOf(tx, s.id, await cartItems(tx, session, s.id));
         const q = await quoteOf(tx, card, lines, { area: p.address.area, coupon: p.coupon, customerId });
         ensure(!q.blocker, q.blocker ?? '');

@@ -773,6 +773,50 @@ fn print_url(app: AppHandle, url: String, quiet: Option<bool>) -> Result<(), Str
     Ok(())
 }
 
+/// Opens a page of the store server in a window of its own (`label`: one window per purpose; opening
+/// it again brings it forward). `second_screen`: full screen on a monitor other than the main
+/// window's, for the customer display; on a single monitor it opens as an ordinary window.
+#[tauri::command]
+fn open_window(app: AppHandle, url: String, label: String, title: String, second_screen: Option<bool>) -> Result<(), String> {
+    let target = Url::parse(&url).map_err(|e| e.to_string())?;
+    let allowed = app.state::<AppState>().origin.lock().unwrap().clone();
+    if allowed.is_none() || origin_of(&target) != allowed {
+        return Err("only the store server's pages can be opened".into());
+    }
+    if !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("bad window label".into());
+    }
+    let label = format!("page-{label}");
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.navigate(target);
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let other = if second_screen.unwrap_or(false) {
+        let here = main_window(&app).and_then(|w| w.current_monitor().ok().flatten());
+        app.available_monitors()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|m| here.as_ref().map_or(true, |h| m.position() != h.position()))
+    } else {
+        None
+    };
+    let nav = app.clone();
+    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(target))
+        .title(title)
+        .inner_size(1024.0, 700.0)
+        .on_navigation(move |u| may_navigate(&nav, u))
+        .on_download(downloads_handler(app.clone()));
+    if let Some(m) = &other {
+        let scale = m.scale_factor();
+        let p = m.position().to_logical::<f64>(scale);
+        builder = builder.position(p.x, p.y).fullscreen(true).focused(false);
+    }
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 fn print_ready(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let quiet = app.state::<AppState>().quiet_prints.lock().unwrap().remove(window.label()).unwrap_or(false);
@@ -969,6 +1013,7 @@ pub fn run() {
             choose_backup_copy_dir,
             print_url,
             print_ready,
+            open_window,
             open_demo_store,
             update_check,
             update_install,

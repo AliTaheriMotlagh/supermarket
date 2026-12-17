@@ -12,9 +12,9 @@ import { type Db, rows } from '#db/client.ts';
 import { cardTransactions } from '#db/schema.ts';
 import type { Actor } from '#platform/actor.ts';
 import { ensure, notFound } from '#platform/errors.ts';
-import { bridgeDriver, type CardDriver, simulatorDriver } from './drivers.ts';
+import { bridgeDriver, type CardDriver, type CardProbe, simulatorDriver } from './drivers.ts';
 
-export type { CardDriver, CardRequest, CardResult } from './drivers.ts';
+export type { CardDriver, CardProbe, CardRequest, CardResult } from './drivers.ts';
 export { bridgeDriver, simulatorDriver } from './drivers.ts';
 
 type Input = z.input<typeof CardPaymentInput>;
@@ -93,6 +93,23 @@ export function createCardReader({
         sql`select ${columns} from card_transactions where id = ${row!.id}`,
       );
       return done!;
+    },
+
+    /** Whether the register's card reader answers, for the device check; charges nothing. */
+    async check(registerId: number): Promise<CardProbe> {
+      const [register] = await rows<{ cardReader: CardReaderConfig | null }>(
+        db,
+        sql`select card_reader as "cardReader" from registers where id = ${registerId}`,
+      );
+      if (!register) throw notFound('صندوق');
+      if (!register.cardReader)
+        return {
+          ok: false,
+          message: 'برای این صندوق کارتخوان متصل تعریف نشده است؛ از «صندوق‌ها» تعریفش کنید',
+        };
+      const driver = driverFor(register.cardReader);
+      if (!driver.probe) return { ok: true, message: 'کارتخوان تعریف شده است' };
+      return driver.probe(AbortSignal.timeout(5000));
     },
 
     /** The shift's card requests, each approved one marked when no receipt of the shift carries its RRN. */

@@ -27,6 +27,8 @@ export type LabelItem = {
 export type LabelJob = { kind: LabelKind; size: LabelSize; items: LabelItem[] };
 
 export const LABEL_JOB = 'label-job';
+/** The code on the device check's test pages and label: scanning it closes the loop. */
+export const TEST_BARCODE = 'TEST-1234';
 const SIZE_KEY = 'label-size';
 
 /** The label stock last used on this computer (printers belong to a computer, not to the store). */

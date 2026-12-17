@@ -36,6 +36,18 @@ export const BankAccountInput = z.object({
   isActive: z.boolean().default(true),
 });
 
+/** The money a new store starts with in each of its cash boxes and bank accounts. */
+export const OpeningBalancesInput = z.object({
+  date: isoDate.optional(),
+  funds: z
+    .array(z.object({ kind: z.enum(['cash', 'bank']), id, amount: positiveRial }))
+    .min(1, 'مبلغ موجودی دست‌کم یک صندوق یا حساب بانکی را وارد کنید')
+    .refine(
+      (list) => new Set(list.map((f) => `${f.kind}:${f.id}`)).size === list.length,
+      'هر صندوق یا حساب یک بار می‌آید',
+    ),
+});
+
 export const ChequeFields = z.object({
   /** شناسه صیادی (16 digits) */
   sayadId: z

@@ -6,8 +6,10 @@ import { RouterProvider } from 'react-router/dom';
 import { RouteError } from './components/route-error.tsx';
 import { AppShell } from './layout/app-shell.tsx';
 import { freshLoad } from './lib/fresh-load.ts';
+import { useSettings } from './lib/hooks.ts';
 import { homeFor } from './lib/nav.ts';
 import { useSession } from './lib/session.tsx';
+import { needsWelcome, WELCOME_LATER } from './pages/welcome-state.ts';
 
 type Module = Record<string, unknown>;
 // A screen whose code is gone after an update reloads the page once (fresh-load.ts).
@@ -34,9 +36,14 @@ const admin = () => import('./pages/admin.tsx');
 const moadian = () => import('./pages/moadian.tsx');
 const print = () => import('./print/print-pages.tsx');
 
+/** The start page: a new store's owner goes through the setup wizard first (welcome-state.ts). */
 function Home() {
   const { can } = useSession();
-  return <Navigate to={homeFor(can)} replace />;
+  const settings = useSettings();
+  const owner = can('settings.manage');
+  if (owner && !settings) return null;
+  const welcome = !!settings && needsWelcome(owner, settings, localStorage.getItem(WELCOME_LATER) === '1');
+  return <Navigate to={welcome ? '/welcome' : homeFor(can)} replace />;
 }
 
 const router = createBrowserRouter([
@@ -44,6 +51,11 @@ const router = createBrowserRouter([
     ErrorBoundary: RouteError,
     children: [
       { path: '/pos', lazy: page(() => import('./pos/pos-page.tsx'), 'PosPage') },
+      { path: '/welcome', lazy: page(() => import('./pages/welcome.tsx'), 'WelcomePage') },
+      {
+        path: '/customer-display',
+        lazy: page(() => import('./pages/customer-display.tsx'), 'CustomerDisplayPage'),
+      },
       { path: '/visitor', lazy: page(() => import('./visitor/visitor-app.tsx'), 'VisitorApp') },
       { path: '/print/sale/:id', lazy: page(print, 'SalePrint') },
       { path: '/print/purchase/:id', lazy: page(print, 'PurchasePrint') },
@@ -51,6 +63,7 @@ const router = createBrowserRouter([
       { path: '/print/voucher/:id', lazy: page(print, 'VoucherPrint') },
       { path: '/print/shift/:id', lazy: page(print, 'ShiftPrint') },
       { path: '/print/treasury/:id', lazy: page(print, 'TreasuryPrint') },
+      { path: '/print/test/:kind', lazy: page(print, 'TestPrint') },
       {
         path: '/',
         Component: AppShell,
@@ -115,6 +128,7 @@ const router = createBrowserRouter([
           { path: 'registers', lazy: page(admin, 'RegistersPage') },
           { path: 'users', lazy: page(admin, 'UsersPage') },
           { path: 'audit', lazy: page(admin, 'AuditPage') },
+          { path: 'devices', lazy: page(() => import('./pages/devices.tsx'), 'DevicesPage') },
           { path: 'no-access', lazy: page(admin, 'NoAccessPage') },
           { path: '*', lazy: page(admin, 'NotFoundPage') },
         ],

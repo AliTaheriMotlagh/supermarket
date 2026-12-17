@@ -43,6 +43,9 @@ export function salesRoutes({ sales, catalog, settings, cardReader }: System) {
       .get('/pos/card-payments', perm('pos.sell'), async (c) =>
         c.json(await cardReader.forShift(Number(c.req.query('shiftId')) || 0)),
       )
+      .get('/pos/card-reader/check', perm('pos.sell'), async (c) =>
+        c.json(await cardReader.check(Number(c.req.query('registerId')) || 0)),
+      )
       .post('/pos/returns', perm('pos.return'), async (c) =>
         c.json(await sales.posReturn(actor(c), await body(c)), 201),
       )

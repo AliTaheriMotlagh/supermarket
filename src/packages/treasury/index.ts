@@ -17,6 +17,7 @@ import {
   type Cheque,
   ChequeActionInput,
   ChequeQuery,
+  OpeningBalancesInput,
   TransferInput,
   type TreasuryDoc,
   TreasuryDocInput,
@@ -154,6 +155,51 @@ export function createTreasury({ db, accounting }: { db: Db; accounting: Account
           .where(eq(cashBoxes.id, id));
         await accounting.ensureDetail(tx, { kind: 'cash_box', refId: id, name: normalizeFa(c.name) });
         await audit(tx, actor, 'update', 'cash_box', id, c);
+      });
+    },
+
+    /**
+     * What a new store starts with: the money in its cash boxes and bank accounts, against the owner's
+     * capital in one opening voucher. Said once per fund: one with money already moving through it is
+     * refused, so going through the setup again cannot count the money twice.
+     */
+    async openingBalances(
+      actor: Actor,
+      input: z.input<typeof OpeningBalancesInput>,
+    ): Promise<{ voucherId: number }> {
+      const o = OpeningBalancesInput.parse(input);
+      return db.transaction(async (tx) => {
+        const entries: Entry[] = [];
+        for (const f of o.funds) {
+          const { name } = await activeFund(tx, f.kind, f.id);
+          const table = f.kind === 'cash' ? cashBoxes : bankAccounts;
+          const [{ detailId } = { detailId: null }] = await tx
+            .select({ detailId: table.detailId })
+            .from(table)
+            .where(eq(table.id, f.id));
+          const [moved] = await rows<{ n: number }>(
+            tx,
+            sql`select count(*)::int as n from voucher_lines where detail_id = ${detailId}`,
+          );
+          ensure(
+            !moved?.n,
+            `«${name}» از قبل گردش دارد؛ موجودی اول دوره فقط برای صندوق یا حساب بدون گردش ثبت می‌شود`,
+          );
+          entries.push(
+            f.kind === 'cash'
+              ? { account: 'cash', detail: { kind: 'cash_box', refId: f.id }, amount: f.amount }
+              : { account: 'bank', detail: { kind: 'bank', refId: f.id }, amount: f.amount },
+          );
+        }
+        const total = o.funds.reduce((a, f) => a + f.amount, 0);
+        const v = await accounting.post(tx, actor, {
+          date: o.date ?? todayIso(),
+          description: 'موجودی اول دوره صندوق‌ها و حساب‌های بانکی',
+          source: 'opening',
+          entries: [...entries, { account: 'capital', amount: -total, description: 'آورده اول دوره' }],
+        });
+        await audit(tx, actor, 'create', 'voucher', v!.id, o);
+        return { voucherId: v!.id };
       });
     },
 

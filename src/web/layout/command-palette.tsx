@@ -12,6 +12,8 @@ import { cx, Dialog, fa, Kbd } from '#ui/index.ts';
 import { partyRoles } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
 import { ACTIONS, commandsFor, fromEnglishLayout, rankCommands } from '../lib/commands.ts';
+import { useSettings } from '../lib/hooks.ts';
+import { shows } from '../lib/nav.ts';
 import { useSession } from '../lib/session.tsx';
 
 type Hit = { key: string; label: string; hint?: string; section: string; to: string; icon: ReactNode };
@@ -127,7 +129,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const { can } = useSession();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
-  const commands = useMemo(() => commandsFor(can), [can]);
+  const features = useSettings()?.features;
+  const commands = useMemo(() => commandsFor(can, features), [can, features]);
   const found = useFound(q);
   const hits: Hit[] = [
     ...rankCommands(commands, q)
@@ -297,7 +300,8 @@ export function QuickCreate() {
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const items = ACTIONS.filter((a) => a.create && can(a.perm));
+  const features = useSettings()?.features;
+  const items = ACTIONS.filter((a) => a.create && shows(can, features)(a));
   useEffect(() => {
     if (!open) return;
     const outside = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);

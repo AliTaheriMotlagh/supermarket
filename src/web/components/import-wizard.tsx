@@ -3,7 +3,7 @@
 // check that writes nothing before the real import. Products and parties use it.
 import { CircleCheck, FileSpreadsheet, TriangleAlert, Upload } from 'lucide-react';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { searchKey, toEnDigits } from '#iran/text.ts';
 import {
   Button,
@@ -437,6 +437,9 @@ function ResultCard({
   back: { to: string; label: string };
 }) {
   const ok = result.errors.length === 0;
+  // From the setup wizard: the way back to it. Only a path inside the app is followed.
+  const next = useSearchParams()[0].get('next');
+  const resume = next?.startsWith('/') && !next.startsWith('//') ? next : null;
   return (
     <Card>
       <div className="flex items-start gap-3">
@@ -463,9 +466,19 @@ function ResultCard({
             </ul>
           )}
           {result.done && (
-            <Link to={back.to} className="mt-3 inline-block text-sm text-primary hover:underline">
-              دیدن {back.label}
-            </Link>
+            <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+              {resume && (
+                <Link
+                  to={resume}
+                  className="inline-flex min-h-10 items-center rounded-lg bg-primary px-3.5 font-medium text-primary-ink hover:bg-primary-hover"
+                >
+                  ادامه راه‌اندازی
+                </Link>
+              )}
+              <Link to={back.to} className="text-primary hover:underline">
+                دیدن {back.label}
+              </Link>
+            </div>
           )}
         </div>
       </div>

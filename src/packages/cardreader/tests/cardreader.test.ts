@@ -12,6 +12,7 @@ const charges: { reference: string; amount: number }[] = [];
 // and answers a repeated reference with its first answer.
 const answers = new Map<string, unknown>();
 const fakeBridge = (async (input: string | URL | Request, init?: RequestInit) => {
+  if (init?.method === 'GET') return new Response('not found', { status: 404 });
   expect(String(input)).toBe('http://card.local:8085/pay');
   const req = JSON.parse(String(init?.body)) as { amount: number; reference: string; terminalId?: string };
   if (!answers.has(req.reference)) {
@@ -132,5 +133,27 @@ describe('card reader', () => {
     const r = await slow({ amount: 1000, reference: 'z' }, AbortSignal.timeout(20));
     expect(r.status).toBe('error');
     expect(r.message).toMatch(/در زمان مقرر پاسخ نداد/);
+  });
+
+  it('checks a reader for the device page without charging anything', async () => {
+    const register = (await s.sales.listRegisters()).find((r) => r.id === registerId)!;
+    await s.sales.updateRegister(s.admin, registerId, { ...register, cardReader: null });
+    expect((await s.cardReader.check(registerId)).message).toMatch(/تعریف نشده/);
+    await s.sales.updateRegister(s.admin, registerId, {
+      ...register,
+      cardReader: { driver: 'bridge', url: 'http://card.local:8085', timeoutSec: 60 },
+    });
+    const before = charges.length;
+    expect(await s.cardReader.check(registerId)).toEqual({ ok: true, message: 'رابط کارتخوان پاسخ داد' });
+    expect(charges.length).toBe(before);
+    const down = bridgeDriver({
+      url: 'http://card.local:8085',
+      fetch: (async () => {
+        throw new Error('ECONNREFUSED');
+      }) as typeof fetch,
+    });
+    expect(await down.probe!(AbortSignal.timeout(1000))).toMatchObject({ ok: false });
+    expect((await simulatorDriver().probe!(AbortSignal.timeout(1000))).ok).toBe(true);
+    await expect(s.cardReader.check(99_999)).rejects.toThrow('صندوق');
   });
 });

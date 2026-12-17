@@ -456,27 +456,40 @@ export function Switch({
   return (
     <div className={cx('flex items-center justify-between gap-4', disabled && 'opacity-60', className)}>
       <label htmlFor={id} className="min-w-0 cursor-pointer select-none">
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="block text-xs leading-5 text-ink-3">{hint}</span>}
+        <span id={`${id}-label`} className="block text-sm font-medium">
+          {label}
+        </span>
+        {hint && (
+          <span id={`${id}-hint`} className="block text-xs leading-5 text-ink-3">
+            {hint}
+          </span>
+        )}
       </label>
+      {/* On a touch screen the button is a finger-sized target around the track. */}
       <button
         id={id}
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cx(
-          'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed',
-          checked ? 'bg-primary' : 'bg-surface-3 ring-1 ring-line-strong ring-inset',
-        )}
+        className="group grid shrink-0 place-items-center rounded-full disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-14"
       >
         <span
           className={cx(
-            'inline-block size-5 rounded-full bg-white shadow-md transition-transform',
-            checked ? '-translate-x-5.5' : '-translate-x-0.5',
+            'relative inline-flex h-6 w-11 items-center rounded-full transition-colors',
+            checked ? 'bg-primary' : 'bg-surface-3 ring-1 ring-line-strong ring-inset',
           )}
-        />
+        >
+          <span
+            className={cx(
+              'inline-block size-5 rounded-full bg-white shadow-md transition-transform',
+              checked ? '-translate-x-5.5' : '-translate-x-0.5',
+            )}
+          />
+        </span>
       </button>
     </div>
   );

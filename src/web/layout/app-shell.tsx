@@ -24,7 +24,7 @@ import { api } from '../lib/api.ts';
 import { desktop, isDesktop } from '../lib/desktop.ts';
 import { onMobile } from '../lib/device.ts';
 import { useSettings } from '../lib/hooks.ts';
-import { NAV } from '../lib/nav.ts';
+import { NAV, visibleNav } from '../lib/nav.ts';
 import { useSession } from '../lib/session.tsx';
 import {
   CommandPalette,
@@ -48,9 +48,7 @@ export function AppShell() {
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   useShellKeys({ palette: () => setPalette(true), shortcuts: () => setShortcuts(true) });
-  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => can(i.perm)) })).filter(
-    (s) => s.items.length,
-  );
+  const sections = visibleNav(can, settings?.features);
 
   return (
     <div className="flex min-h-dvh">

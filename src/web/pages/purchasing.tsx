@@ -27,12 +27,16 @@ import {
   Select,
   TextInput,
 } from '#ui/index.ts';
+import { allPages, ExportButton } from '../components/export.tsx';
 import { costOf, type DocLine, LinesEditor, linesProblem, TotalsBox } from '../components/lines-editor.tsx';
 import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
 import { PartyPicker, WarehouseSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useListState, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
+
+/** A return to the supplier counts against purchases. */
+const sign = (r: PurchaseRow) => (r.kind === 'return' ? -1 : 1);
 
 export function PurchasesPage() {
   const nav = useNavigate();
@@ -68,11 +72,47 @@ export function PurchasesPage() {
       <PageHeader
         title="فاکتورهای خرید"
         actions={
-          can('purchasing.write') && (
-            <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/purchases/new')}>
-              ثبت خرید
-            </Button>
-          )
+          <>
+            <ExportButton<PurchaseRow>
+              name="خرید"
+              rows={() => allPages<PurchaseRow>('/purchases', s.query)}
+              columns={[
+                { key: 'number', header: 'شماره', kind: 'number', sum: false, value: (r) => r.number },
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+                {
+                  key: 'kind',
+                  header: 'نوع',
+                  value: (r) => (r.kind === 'return' ? 'برگشت از خرید' : 'خرید'),
+                },
+                { key: 'supplier', header: 'تأمین‌کننده', value: (r) => r.supplierName },
+                { key: 'ref', header: 'شماره فاکتور فروشنده', value: (r) => r.supplierRef },
+                { key: 'warehouse', header: 'انبار', value: (r) => r.warehouseName },
+                { key: 'items', header: 'اقلام', kind: 'number', optional: true, value: (r) => r.itemCount },
+                {
+                  key: 'gross',
+                  header: 'مبلغ کالا',
+                  kind: 'money',
+                  optional: true,
+                  value: (r) => sign(r) * r.gross,
+                },
+                {
+                  key: 'discount',
+                  header: 'تخفیف',
+                  kind: 'money',
+                  optional: true,
+                  value: (r) => sign(r) * r.discount,
+                },
+                { key: 'vat', header: 'مالیات بر ارزش افزوده', kind: 'money', value: (r) => sign(r) * r.vat },
+                { key: 'total', header: 'مبلغ', kind: 'money', value: (r) => sign(r) * r.total },
+                { key: 'note', header: 'یادداشت', optional: true, value: (r) => r.note },
+              ]}
+            />
+            {can('purchasing.write') && (
+              <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/purchases/new')}>
+                ثبت خرید
+              </Button>
+            )}
+          </>
         }
       />
       <Card padded={false}>

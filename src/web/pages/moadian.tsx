@@ -26,6 +26,7 @@ import {
   SearchBox,
   Tabs,
 } from '#ui/index.ts';
+import { allPages, ExportButton } from '../components/export.tsx';
 import { Toolbar } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useListState } from '../lib/hooks.ts';
@@ -52,16 +53,55 @@ export function MoadianPage() {
         title="سامانه مؤدیان"
         subtitle="صورتحساب الکترونیکی هر فروش و برگشت از فروش، خودکار و هر دقیقه ارسال می‌شود"
         actions={
-          can('accounting.write') && (
-            <Button
-              icon={<CloudUpload className="size-4.5" />}
-              loading={sync.isPending}
-              disabled={!status?.enabled}
-              onClick={() => sync.mutate(undefined)}
-            >
-              ارسال اکنون
-            </Button>
-          )
+          <>
+            <ExportButton<TaxInvoiceRow>
+              name="صورتحساب‌های مؤدیان"
+              rows={() => allPages<TaxInvoiceRow>('/moadian/invoices', s.query)}
+              columns={[
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+                {
+                  key: 'sale',
+                  header: 'فروش',
+                  value: (r) => `${r.saleKind === 'return' ? 'برگشت' : 'فروش'} ${r.saleNumber}`,
+                },
+                { key: 'subject', header: 'موضوع', value: (r) => TAX_SUBJECT[r.subject] },
+                {
+                  key: 'type',
+                  header: 'نوع صورتحساب',
+                  kind: 'number',
+                  sum: false,
+                  value: (r) => r.invoiceType,
+                },
+                { key: 'taxid', header: 'شماره منحصربه‌فرد مالیاتی', value: (r) => r.taxid },
+                { key: 'status', header: 'وضعیت', value: (r) => TAX_STATUS[r.status] },
+                { key: 'reference', header: 'شماره پیگیری', value: (r) => r.referenceNumber },
+                {
+                  key: 'sent',
+                  header: 'زمان ارسال',
+                  kind: 'datetime',
+                  optional: true,
+                  value: (r) => r.sentAt,
+                },
+                {
+                  key: 'errors',
+                  header: 'خطاها',
+                  optional: true,
+                  value: (r) => (r.errors.length ? r.errors.join(' | ') : null),
+                },
+                { key: 'total', header: 'مبلغ', kind: 'money', value: (r) => r.total },
+              ]}
+            />
+            {can('accounting.write') && (
+              <Button
+                icon={<CloudUpload className="size-4.5" />}
+                loading={sync.isPending}
+                disabled={!status?.enabled}
+                onClick={() => sync.mutate(undefined)}
+              >
+                ارسال اکنون
+              </Button>
+            )}
+          </>
         }
       />
       {status && (

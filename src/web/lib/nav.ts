@@ -15,8 +15,10 @@ import {
   Warehouse,
 } from 'lucide-react';
 import type { Permission } from '#contracts/permissions.ts';
+import type { Feature, Features } from '#contracts/settings.ts';
 
-export type NavItem = { to: string; label: string; perm: Permission };
+/** A menu entry: the permission it needs, and the switchable part of the program it belongs to. */
+export type NavItem = { to: string; label: string; perm: Permission; feature?: Feature };
 export type NavSection = { label: string; icon: LucideIcon; items: NavItem[] };
 
 export const NAV: NavSection[] = [
@@ -30,7 +32,7 @@ export const NAV: NavSection[] = [
     icon: Receipt,
     items: [
       { to: '/sales', label: 'رسیدها و فاکتورها', perm: 'sales.read' },
-      { to: '/sales/invoice', label: 'فاکتور فروش عمده', perm: 'sales.write' },
+      { to: '/sales/invoice', label: 'فاکتور فروش عمده', perm: 'sales.write', feature: 'wholesale' },
       { to: '/shifts', label: 'شیفت‌های صندوق', perm: 'pos.shifts' },
     ],
   },
@@ -38,8 +40,8 @@ export const NAV: NavSection[] = [
     label: 'ویزیتورها',
     icon: ClipboardList,
     items: [
-      { to: '/orders', label: 'سفارش‌های ویزیتورها', perm: 'visitor.manage' },
-      { to: '/commissions', label: 'کمیسیون', perm: 'visitor.manage' },
+      { to: '/orders', label: 'سفارش‌های ویزیتورها', perm: 'visitor.manage', feature: 'visitors' },
+      { to: '/commissions', label: 'کمیسیون', perm: 'visitor.manage', feature: 'visitors' },
     ],
   },
   {
@@ -83,7 +85,7 @@ export const NAV: NavSection[] = [
     items: [
       { to: '/funds', label: 'صندوق‌ها و بانک‌ها', perm: 'treasury.read' },
       { to: '/treasury', label: 'دریافت و پرداخت', perm: 'treasury.read' },
-      { to: '/cheques', label: 'چک‌ها', perm: 'treasury.read' },
+      { to: '/cheques', label: 'چک‌ها', perm: 'treasury.read', feature: 'cheques' },
     ],
   },
   {
@@ -116,11 +118,23 @@ export const NAV: NavSection[] = [
     items: [
       { to: '/settings', label: 'تنظیمات فروشگاه', perm: 'settings.manage' },
       { to: '/registers', label: 'صندوق‌های فروش', perm: 'settings.manage' },
-      { to: '/users', label: 'کاربران و نقش‌ها', perm: 'users.manage' },
-      { to: '/audit', label: 'رویدادنگاری', perm: 'audit.read' },
+      { to: '/devices', label: 'آزمایش دستگاه‌ها', perm: 'pos.sell' },
+      { to: '/users', label: 'کاربران و نقش‌ها', perm: 'users.manage', feature: 'staff' },
+      { to: '/audit', label: 'رویدادنگاری', perm: 'audit.read', feature: 'staff' },
     ],
   },
 ];
+
+/** Whether a menu entry or command shows: the user may use it and the store has its part switched on. */
+export const shows =
+  (can: (p: Permission) => boolean, features?: Features) => (x: { perm: Permission; feature?: Feature }) =>
+    can(x.perm) && (!x.feature || !features || features[x.feature]);
+
+/** The menu as this user sees it: sections with nothing left in them drop out. */
+export function visibleNav(can: (p: Permission) => boolean, features?: Features): NavSection[] {
+  const show = shows(can, features);
+  return NAV.map((s) => ({ ...s, items: s.items.filter(show) })).filter((s) => s.items.length > 0);
+}
 
 /** Where a user lands after login: the first screen their role can use. */
 export function homeFor(can: (p: Permission) => boolean): string {

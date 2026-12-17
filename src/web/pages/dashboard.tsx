@@ -32,7 +32,7 @@ import { chartOptions, defaultLayout, newWidget, SPECS, titleOf } from '../dashb
 import { useSortable } from '../dashboard/sortable.ts';
 import { WidgetView } from '../dashboard/widgets.tsx';
 import { api } from '../lib/api.ts';
-import { useApi } from '../lib/hooks.ts';
+import { useApi, useSettings } from '../lib/hooks.ts';
 
 const SPAN: Record<WidgetSize, string> = { s: '', m: 'md:col-span-2', l: 'md:col-span-2 xl:col-span-4' };
 const DESCRIPTION: Record<WidgetType, string> = {
@@ -84,7 +84,10 @@ export function DashboardPage() {
     timer.current = setTimeout(flush, 500);
   };
 
-  const list = widgets ?? [];
+  // A widget of a part of the program the store switched off is left out (and from the saved layout
+  // at the next change); it can be added again once the part is back on.
+  const features = useSettings()?.features;
+  const list = (widgets ?? []).filter((w) => w.type !== 'cheques' || features?.cheques !== false);
   const byId = new Map(list.map((w) => [w.id, w]));
   const sortable = useSortable(
     list.map((w) => w.id),
@@ -222,6 +225,7 @@ export function DashboardPage() {
       </div>
       {adding && (
         <AddWidget
+          hidden={features?.cheques === false ? ['cheques'] : []}
           onClose={() => setAdding(false)}
           onAdd={(type) => {
             const w = newWidget(type, list);
@@ -242,7 +246,16 @@ export function DashboardPage() {
   );
 }
 
-function AddWidget({ onAdd, onClose }: { onAdd: (t: WidgetType) => void; onClose: () => void }) {
+function AddWidget({
+  onAdd,
+  onClose,
+  hidden,
+}: {
+  onAdd: (t: WidgetType) => void;
+  onClose: () => void;
+  /** Kinds of widget for parts of the program the store switched off. */
+  hidden: WidgetType[];
+}) {
   return (
     <Dialog
       open
@@ -252,18 +265,20 @@ function AddWidget({ onAdd, onClose }: { onAdd: (t: WidgetType) => void; onClose
       size="lg"
     >
       <ul className="grid gap-2 sm:grid-cols-2">
-        {(Object.keys(WIDGETS) as WidgetType[]).map((t) => (
-          <li key={t}>
-            <button
-              type="button"
-              onClick={() => onAdd(t)}
-              className="flex h-full w-full flex-col items-start gap-1 rounded-xl border border-line p-3 text-start transition-colors hover:border-primary/50 hover:bg-primary-soft/40 focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <span className="font-semibold">{WIDGETS[t]}</span>
-              <span className="text-xs leading-5 text-ink-2">{DESCRIPTION[t]}</span>
-            </button>
-          </li>
-        ))}
+        {(Object.keys(WIDGETS) as WidgetType[])
+          .filter((t) => !hidden.includes(t))
+          .map((t) => (
+            <li key={t}>
+              <button
+                type="button"
+                onClick={() => onAdd(t)}
+                className="flex h-full w-full flex-col items-start gap-1 rounded-xl border border-line p-3 text-start transition-colors hover:border-primary/50 hover:bg-primary-soft/40 focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <span className="font-semibold">{WIDGETS[t]}</span>
+                <span className="text-xs leading-5 text-ink-2">{DESCRIPTION[t]}</span>
+              </button>
+            </li>
+          ))}
       </ul>
     </Dialog>
   );

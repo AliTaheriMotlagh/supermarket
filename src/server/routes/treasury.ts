@@ -37,6 +37,9 @@ export function treasuryRoutes({ treasury }: System) {
     .post('/transfers', perm('treasury.write'), async (c) =>
       c.json(await treasury.transfer(actor(c), await body(c)), 201),
     )
+    .post('/opening-balances', perm('treasury.write'), async (c) =>
+      c.json(await treasury.openingBalances(actor(c), await body(c)), 201),
+    )
     .get('/cheques', perm('treasury.read'), async (c) => c.json(await treasury.listCheques(params(c))))
     .get('/cheques/:id/history', perm('treasury.read'), async (c) =>
       c.json(await treasury.chequeHistory(idParam(c))),

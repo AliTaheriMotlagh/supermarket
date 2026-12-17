@@ -66,6 +66,8 @@ export const PAGES = [
   '/reports/valuation',
   '/settings',
   '/registers',
+  '/devices',
+  '/welcome',
   '/users',
   '/audit',
 ];

@@ -4,8 +4,9 @@
 // while the keyboard was left on English (`fhv` finds «فاکتور»… as the keys «ب ا ر» spell).
 
 import type { Permission } from '#contracts/permissions.ts';
+import type { Feature, Features } from '#contracts/settings.ts';
 import { searchKey } from '#iran/text.ts';
-import { NAV } from './nav.ts';
+import { NAV, shows } from './nav.ts';
 import { REPORTS } from './reports.ts';
 
 export type Command = {
@@ -15,6 +16,8 @@ export type Command = {
   group: string;
   to: string;
   perm: Permission;
+  /** The switchable part of the program it belongs to. */
+  feature?: Feature;
   /** Other words people look for it by. */
   keywords?: string[];
   /** Also offered in the «+ جدید» menu. */
@@ -39,6 +42,7 @@ export const ACTIONS: Command[] = [
     group: QUICK,
     to: '/sales/invoice',
     perm: 'sales.write',
+    feature: 'wholesale',
     keywords: ['فاکتور', 'فروش', 'عمده', 'invoice'],
     create: true,
   },
@@ -117,9 +121,16 @@ export const ACTIONS: Command[] = [
 ];
 
 /** What this user may open or start: the actions first, then every page of their menu, then every report. */
-export function commandsFor(can: (p: Permission) => boolean): Command[] {
+export function commandsFor(can: (p: Permission) => boolean, features?: Features): Command[] {
   const pages: Command[] = NAV.flatMap((s) =>
-    s.items.map((i) => ({ id: i.to, label: i.label, group: s.label, to: i.to, perm: i.perm })),
+    s.items.map((i) => ({
+      id: i.to,
+      label: i.label,
+      group: s.label,
+      to: i.to,
+      perm: i.perm,
+      feature: i.feature,
+    })),
   );
   const seen = new Set(pages.map((p) => p.to));
   const reports: Command[] = REPORTS.filter((r) => !seen.has(r.to)).map((r) => ({
@@ -130,7 +141,7 @@ export function commandsFor(can: (p: Permission) => boolean): Command[] {
     perm: r.perm,
     keywords: r.keywords,
   }));
-  return [...ACTIONS, ...pages, ...reports].filter((c) => can(c.perm));
+  return [...ACTIONS, ...pages, ...reports].filter(shows(can, features));
 }
 
 /** The Persian letter on each key of the standard Persian layout (ISIRI 9147), by its Latin letter. */

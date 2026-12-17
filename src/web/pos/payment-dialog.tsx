@@ -201,8 +201,8 @@ export function PaymentDialog({
   };
 
   // F6–F9 put the whole amount on one method (in a split, the rest); F10 finishes, like the register.
-  const keys = useRef({ choose, go, split: draft.split });
-  keys.current = { choose, go, split: draft.split };
+  const keys = useRef({ choose, go, split: draft.split, canCredit });
+  keys.current = { choose, go, split: draft.split, canCredit };
   useEffect(() => {
     const byKey: Record<string, Method> = { F6: 'cash', F7: 'card', F8: 'transfer', F9: 'credit' };
     const onKey = (e: KeyboardEvent) => {
@@ -212,7 +212,7 @@ export function PaymentDialog({
         return;
       }
       const m = byKey[e.key];
-      if (!m) return;
+      if (!m || (m === 'credit' && !keys.current.canCredit)) return;
       e.preventDefault();
       if (keys.current.split && m !== 'cash')
         setDraft((d) => fillRest(total, d, m as Exclude<Method, 'cash'>));

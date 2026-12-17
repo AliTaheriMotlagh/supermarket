@@ -39,7 +39,7 @@ import {
   Skeleton,
   Sparkline,
 } from '#ui/index.ts';
-import { useApi } from '../lib/hooks.ts';
+import { useApi, useSettings } from '../lib/hooks.ts';
 import { byOf, chartOf, ORDERED_BY, periodOf, subtitleOf, titleOf } from './layout.ts';
 
 const whole = (rial: number) => Math.round(rial / 10) * 10;
@@ -638,6 +638,7 @@ function Cheques({ widget, controls }: Props) {
 
 function Tasks({ widget, controls }: Props) {
   const d = useDashboard().data;
+  const features = useSettings()?.features;
   return (
     <Frame widget={widget} controls={controls} loading={!d}>
       {d && (
@@ -645,20 +646,24 @@ function Tasks({ widget, controls }: Props) {
           <Row to="/shifts" icon={<Clock3 className="size-4 text-ink-3" aria-hidden />} label="شیفت‌های باز">
             {fa(d.openShifts)}
           </Row>
-          <Row
-            to="/orders"
-            icon={<PackageOpen className="size-4 text-ink-3" aria-hidden />}
-            label="سفارش‌های در انتظار تأیید"
-          >
-            {fa(d.pendingOrders)}
-          </Row>
-          <Row
-            to="/cheques"
-            icon={<AlertTriangle className="size-4 text-ink-3" aria-hidden />}
-            label="چک‌های نزدیک سررسید"
-          >
-            {fa(d.chequesDue.length)}
-          </Row>
+          {features?.visitors !== false && (
+            <Row
+              to="/orders"
+              icon={<PackageOpen className="size-4 text-ink-3" aria-hidden />}
+              label="سفارش‌های در انتظار تأیید"
+            >
+              {fa(d.pendingOrders)}
+            </Row>
+          )}
+          {features?.cheques !== false && (
+            <Row
+              to="/cheques"
+              icon={<AlertTriangle className="size-4 text-ink-3" aria-hidden />}
+              label="چک‌های نزدیک سررسید"
+            >
+              {fa(d.chequesDue.length)}
+            </Row>
+          )}
         </ul>
       )}
     </Frame>

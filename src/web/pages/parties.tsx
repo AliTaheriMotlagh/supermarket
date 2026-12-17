@@ -34,7 +34,7 @@ import { allPages, ExportButton } from '../components/export.tsx';
 import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
 import { PartyPicker } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
-import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
+import { useAction, useApi, useForm, useListState, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
 type Role = '' | 'customer' | 'supplier' | 'visitor';
@@ -55,6 +55,7 @@ export function Balance({ rial }: { rial: number }) {
 export function PartiesPage() {
   const nav = useNavigate();
   const { can } = useSession();
+  const features = useSettings()?.features;
   const s = useListState({ role: '' as Role, status: 'active' });
   const list = useApi<Page<Party>>('/parties', s.query);
   const columns: Column<Party>[] = [
@@ -162,7 +163,7 @@ export function PartiesPage() {
           { value: '', label: 'همه' },
           { value: 'customer', label: 'مشتریان' },
           { value: 'supplier', label: 'تأمین‌کنندگان' },
-          { value: 'visitor', label: 'ویزیتورها' },
+          ...(features?.visitors === false ? [] : [{ value: 'visitor' as const, label: 'ویزیتورها' }]),
         ]}
       />
       <Card padded={false}>
@@ -250,6 +251,7 @@ export function PartyPage() {
 function PartyEditor({ party }: { party: Party | null }) {
   const nav = useNavigate();
   const { can } = useSession();
+  const visitors = useSettings()?.features.visitors ?? true;
   const [tab, setTab] = useState<'info' | 'statement'>(party ? 'statement' : 'info');
   const form = useForm<PartyForm>(
     party
@@ -374,11 +376,13 @@ function PartyEditor({ party }: { party: Party | null }) {
                   checked={v.isSupplier}
                   onChange={(x) => form.set('isSupplier', x)}
                 />
-                <Checkbox
-                  label="ویزیتور (بازاریاب)"
-                  checked={v.isVisitor}
-                  onChange={(x) => form.set('isVisitor', x)}
-                />
+                {(visitors || v.isVisitor) && (
+                  <Checkbox
+                    label="ویزیتور (بازاریاب)"
+                    checked={v.isVisitor}
+                    onChange={(x) => form.set('isVisitor', x)}
+                  />
+                )}
                 {e.isCustomer && <p className="text-xs text-bad-ink">{e.isCustomer}</p>}
               </div>
               {text('code', 'کد', { ltr: true, hint: party ? undefined : 'خالی: شماره بعدی' })}
@@ -418,15 +422,17 @@ function PartyEditor({ party }: { party: Party | null }) {
                     )}
                   </Field>
                 )}
-                <Field label="ویزیتور این مشتری" error={e.visitorId}>
-                  {() => (
-                    <PartyPicker
-                      partyRole="visitor"
-                      value={v.visitor}
-                      onPick={(o) => form.set('visitor', o)}
-                    />
-                  )}
-                </Field>
+                {(visitors || v.visitor) && (
+                  <Field label="ویزیتور این مشتری" error={e.visitorId}>
+                    {() => (
+                      <PartyPicker
+                        partyRole="visitor"
+                        value={v.visitor}
+                        onPick={(o) => form.set('visitor', o)}
+                      />
+                    )}
+                  </Field>
+                )}
               </div>
             </FormSection>
           )}

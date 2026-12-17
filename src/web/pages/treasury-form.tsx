@@ -32,7 +32,7 @@ import {
 import { BackLink } from '../components/page.tsx';
 import { AccountPicker, FundSelect, PartyPicker, partyRoles } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
-import { useAction, useApi } from '../lib/hooks.ts';
+import { useAction, useApi, useSettings } from '../lib/hooks.ts';
 import { fieldErrors } from '../lib/validate.ts';
 import { Balance } from './parties.tsx';
 import {
@@ -109,7 +109,7 @@ export function TreasuryForm({ kind }: { kind: Kind }) {
       status: 'in_hand',
       pageSize: 200,
     }).data?.rows ?? [];
-  const methods = methodsFor(kind, target);
+  const methods = methodsFor(kind, target, useSettings()?.features.cheques ?? true);
   const total = totalOf(rows, inHandRows);
   const settle = detail ? settleAmount(kind, detail.balance) : 0;
   const bankNameOf = (id: number) => banks?.find((b) => b.id === id)?.bankName;

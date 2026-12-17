@@ -20,7 +20,7 @@ import { amountToWords } from '#iran/words.ts';
 import { Barcode, Button, cx, fa } from '#ui/index.ts';
 import { printNow } from '../lib/desktop.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
-import { LABEL_SIZES, type LabelItem, readLabelJob } from '../lib/labels.ts';
+import { LABEL_SIZES, type LabelItem, readLabelJob, TEST_BARCODE } from '../lib/labels.ts';
 import { useSession } from '../lib/session.tsx';
 
 const money = (rial: number) => formatMoney(rial, { label: false });
@@ -737,6 +737,57 @@ export function ShiftPrint() {
           </dl>
         </article>
       )}
+    </PrintShell>
+  );
+}
+
+// ———————————————————————————————— Test pages (device check)
+
+/**
+ * A test receipt or A4 page: the paper width ruler, every Persian letter and digit, an amount and
+ * a barcode, so one print shows whether the printer, its paper and its font are right.
+ */
+export function TestPrint() {
+  const { kind } = useParams();
+  const settings = useSettings();
+  const a4 = kind === 'a4';
+  const width = settings?.pos.receiptWidthMm ?? 80;
+  const s = settings?.store;
+  return (
+    <PrintShell ready={!!settings} page={a4 ? 'a4' : width === 58 ? 'receipt58' : 'receipt80'}>
+      <article
+        className={cx(
+          'mx-auto flex flex-col gap-2 bg-white font-sans text-black',
+          a4
+            ? 'w-[190mm] p-4 text-[13px] print:p-0'
+            : width === 58
+              ? 'w-[58mm] p-2 text-[10px] print:p-0'
+              : 'w-[80mm] p-2 text-[11.5px] print:p-0',
+        )}
+        style={{ lineHeight: 1.6 }}
+      >
+        <header className="border-b border-dashed border-black pb-1 text-center">
+          <div className="text-[1.35em] font-black">{s?.name}</div>
+          <div className="font-bold">{a4 ? 'برگه آزمایشی چاپگر A4' : 'رسید آزمایشی چاپگر'}</div>
+          <div className="num">{formatJalaliDateTime(new Date().toISOString())}</div>
+        </header>
+        <div className="border-x-2 border-black text-center">
+          ← این خط باید از لبه تا لبه {a4 ? 'برگه' : `کاغذ ${fa(width)} میلی‌متری`} باشد →
+        </div>
+        <div>آ ا ب پ ت ث ج چ ح خ د ذ ر ز ژ س ش ص ض ط ظ ع غ ف ق ک گ ل م ن و ه ی</div>
+        <div className="num">۰ ۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ — 0 1 2 3 4 5 6 7 8 9</div>
+        <div className="flex justify-between border-t border-dashed border-black pt-1 font-bold">
+          <span>مبلغ نمونه</span>
+          <span className="num">{money(1_234_560)} تومان</span>
+        </div>
+        <div className="flex flex-col items-center">
+          <Barcode code={TEST_BARCODE} height={a4 ? 48 : 36} />
+          <span className="text-[0.85em]">این بارکد را در صفحه «آزمایش دستگاه‌ها» با بارکدخوان بخوانید.</span>
+        </div>
+        <footer className="border-t border-dashed border-black pt-1 text-center">
+          اگر همه نوشته‌ها خوانا و کامل است، چاپگر آماده است.
+        </footer>
+      </article>
     </PrintShell>
   );
 }

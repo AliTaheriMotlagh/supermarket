@@ -28,4 +28,10 @@ describe('first-start steps', () => {
     const progress = await s.setupProgress();
     expect(progress).toMatchObject({ store: true, parties: true, products: false, users: false });
   });
+
+  it('a store one person runs has no staff to add', async () => {
+    const settings = await s.settings.get();
+    await s.settings.update(s.admin, { ...settings, features: { ...settings.features, staff: false } });
+    expect(await s.setupProgress()).toMatchObject({ users: true });
+  });
 });

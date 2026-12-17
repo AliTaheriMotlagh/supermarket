@@ -31,6 +31,7 @@ import {
   Select,
   TextInput,
 } from '#ui/index.ts';
+import { allPages, ExportButton } from '../components/export.tsx';
 import {
   type DocLine,
   LinesEditor,
@@ -48,6 +49,7 @@ import { TAX_TONE } from '../lib/tax.ts';
 export function SalesPage() {
   const nav = useNavigate();
   const { can } = useSession();
+  const wholesale = useSettings()?.features.wholesale ?? true;
   const s = useListState({ kind: '', channel: '', from: null as string | null, to: null as string | null });
   const list = useApi<Page<SaleRow> & { sum: number }>('/sales', s.query);
   const columns: Column<SaleRow>[] = [
@@ -85,11 +87,48 @@ export function SalesPage() {
       <PageHeader
         title="رسیدها و فاکتورهای فروش"
         actions={
-          can('sales.write') && (
-            <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/sales/invoice')}>
-              فاکتور عمده جدید
-            </Button>
-          )
+          <>
+            <ExportButton<SaleRow>
+              name="فروش"
+              rows={() => allPages<SaleRow>('/sales', s.query)}
+              columns={[
+                { key: 'number', header: 'شماره', kind: 'number', sum: false, value: (r) => r.number },
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+                { key: 'at', header: 'زمان', kind: 'datetime', optional: true, value: (r) => r.at },
+                {
+                  key: 'channel',
+                  header: 'نوع',
+                  value: (r) => (r.channel === 'pos' ? 'صندوق' : 'فاکتور عمده'),
+                },
+                {
+                  key: 'kind',
+                  header: 'فروش یا مرجوعی',
+                  value: (r) => (r.kind === 'return' ? 'مرجوعی' : 'فروش'),
+                },
+                { key: 'customer', header: 'مشتری', value: (r) => r.customerName ?? 'مشتری عمومی' },
+                { key: 'user', header: 'کاربر', value: (r) => r.cashierName },
+                { key: 'items', header: 'اقلام', kind: 'number', value: (r) => r.itemCount },
+                {
+                  key: 'total',
+                  header: 'مبلغ',
+                  kind: 'money',
+                  value: (r) => (r.kind === 'return' ? -r.total : r.total),
+                },
+                {
+                  key: 'profit',
+                  header: 'سود ناخالص',
+                  kind: 'money',
+                  optional: true,
+                  value: (r) => r.profit,
+                },
+              ]}
+            />
+            {can('sales.write') && wholesale && (
+              <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/sales/invoice')}>
+                فاکتور عمده جدید
+              </Button>
+            )}
+          </>
         }
       />
       <Card padded={false}>
@@ -475,7 +514,55 @@ export function ShiftsPage() {
   const [open, setOpen] = useState<ShiftSummary | null>(null);
   return (
     <>
-      <PageHeader title="شیفت‌های صندوق" subtitle="هر شیفت هنگام بستن، یک سند حسابداری تجمیعی می‌سازد" />
+      <PageHeader
+        title="شیفت‌های صندوق"
+        subtitle="هر شیفت هنگام بستن، یک سند حسابداری تجمیعی می‌سازد"
+        actions={
+          <ExportButton<ShiftSummary>
+            name="شیفت‌ها"
+            rows={() => allPages<ShiftSummary>('/shifts', s.query)}
+            columns={[
+              { key: 'id', header: 'شیفت', kind: 'number', sum: false, value: (r) => r.id },
+              { key: 'register', header: 'صندوق', value: (r) => r.registerName },
+              { key: 'user', header: 'صندوقدار', value: (r) => r.userName },
+              { key: 'opened', header: 'شروع', kind: 'datetime', value: (r) => r.openedAt },
+              { key: 'closed', header: 'پایان', kind: 'datetime', value: (r) => r.closedAt },
+              { key: 'status', header: 'وضعیت', value: (r) => (r.status === 'open' ? 'باز' : 'بسته') },
+              { key: 'count', header: 'رسید', kind: 'number', value: (r) => r.salesCount },
+              {
+                key: 'returns',
+                header: 'مرجوعی',
+                kind: 'number',
+                optional: true,
+                value: (r) => r.returnsCount,
+              },
+              {
+                key: 'sales',
+                header: 'فروش خالص',
+                kind: 'money',
+                value: (r) => r.salesTotal - r.returnsTotal,
+              },
+              ...(Object.keys(PAYMENT_METHODS) as (keyof typeof PAYMENT_METHODS)[]).map((m) => ({
+                key: m,
+                header: PAYMENT_METHODS[m],
+                kind: 'money' as const,
+                optional: true,
+                value: (r: ShiftSummary) => r.byMethod[m] ?? 0,
+              })),
+              {
+                key: 'opening',
+                header: 'موجودی اول',
+                kind: 'money',
+                optional: true,
+                value: (r) => r.openingCash,
+              },
+              { key: 'expected', header: 'نقد مورد انتظار', kind: 'money', value: (r) => r.expectedCash },
+              { key: 'counted', header: 'نقد شمرده‌شده', kind: 'money', value: (r) => r.countedCash },
+              { key: 'variance', header: 'کسری / اضافه', kind: 'money', value: (r) => r.variance },
+            ]}
+          />
+        }
+      />
       <Card padded={false}>
         <Toolbar>
           <Select

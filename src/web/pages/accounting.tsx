@@ -1,7 +1,17 @@
 // General ledger screens: vouchers (سند حسابداری), chart of accounts (کدینگ), detail accounts (تفصیلی),
 // six-column trial balance, account ledger, income statement and balance sheet, fiscal years.
 
-import { BookOpen, ChevronDown, ChevronLeft, FilePlus2, Lock, Plus, Scale, Trash2 } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  FilePlus2,
+  Lock,
+  Plus,
+  Printer,
+  Scale,
+  Trash2,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
@@ -52,7 +62,7 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { EntityDialog, type FieldDef } from '../components/crud.tsx';
-import { ExportButton } from '../components/export.tsx';
+import { allPages, ExportButton } from '../components/export.tsx';
 import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
 import { AccountPicker, DetailPicker, FiscalYearSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
@@ -107,11 +117,26 @@ export function VouchersPage() {
         title="اسناد حسابداری"
         subtitle="اسناد خودکار فروش، خرید، انبار و خزانه به‌همراه اسناد دستی"
         actions={
-          can('accounting.write') && (
-            <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/vouchers/new')}>
-              سند جدید
-            </Button>
-          )
+          <>
+            <ExportButton<VoucherRow>
+              name="اسناد حسابداری"
+              rows={() => allPages<VoucherRow>('/vouchers', s.query)}
+              columns={[
+                { key: 'number', header: 'شماره', kind: 'number', sum: false, value: (r) => r.number },
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+                { key: 'description', header: 'شرح', value: (r) => r.description },
+                { key: 'source', header: 'منبع', value: (r) => VOUCHER_SOURCES[r.source] ?? r.source },
+                { key: 'status', header: 'وضعیت', value: (r) => (r.status === 'draft' ? 'موقت' : 'قطعی') },
+                { key: 'user', header: 'ثبت‌کننده', optional: true, value: (r) => r.createdByName },
+                { key: 'total', header: 'مبلغ', kind: 'money', value: (r) => r.total },
+              ]}
+            />
+            {can('accounting.write') && (
+              <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/vouchers/new')}>
+                سند جدید
+              </Button>
+            )}
+          </>
         }
       />
       <Card padded={false}>
@@ -1270,9 +1295,63 @@ export function StatementsPage() {
     fiscalYearId: period.fiscalYearId,
     to: period.to,
   }).data;
+  const lines: StatementExportRow[] =
+    tab === 'income'
+      ? income
+        ? [
+            ...statementRows(income.revenue),
+            ...statementRows(income.cogs, true),
+            { section: '', code: '', name: 'سود ناخالص', amount: income.grossProfit },
+            ...statementRows(income.expenses, true),
+            {
+              section: '',
+              code: '',
+              name: income.netProfit >= 0 ? 'سود خالص' : 'زیان خالص',
+              amount: income.netProfit,
+            },
+          ]
+        : []
+      : sheet
+        ? [
+            ...statementRows(sheet.assets),
+            ...statementRows(sheet.liabilities),
+            ...statementRows(sheet.equity),
+            { section: '', code: '', name: 'سود (زیان) دوره جاری', amount: sheet.currentProfit },
+            {
+              section: '',
+              code: '',
+              name: 'جمع بدهی‌ها و حقوق مالکانه',
+              amount: sheet.liabilities.total + sheet.equity.total + sheet.currentProfit,
+            },
+          ]
+        : [];
   return (
     <>
-      <PageHeader title="صورت‌های مالی" />
+      <PageHeader
+        title="صورت‌های مالی"
+        actions={
+          <>
+            {lines.length > 0 && (
+              <ExportButton<StatementExportRow>
+                name={tab === 'income' ? 'صورت سود و زیان' : 'ترازنامه'}
+                rows={lines}
+                defaults={{ totals: false }}
+                columns={[
+                  { key: 'section', header: 'بخش', value: (r) => r.section },
+                  { key: 'code', header: 'کد', value: (r) => r.code },
+                  { key: 'name', header: 'شرح', value: (r) => r.name },
+                  { key: 'amount', header: 'مبلغ', kind: 'money', value: (r) => r.amount },
+                ]}
+              />
+            )}
+            <span className="max-sm:hidden">
+              <Button variant="ghost" icon={<Printer className="size-4" />} onClick={() => window.print()}>
+                چاپ
+              </Button>
+            </span>
+          </>
+        }
+      />
       <Tabs
         value={tab}
         onChange={setTab}
@@ -1281,7 +1360,7 @@ export function StatementsPage() {
           { value: 'balance', label: 'ترازنامه' },
         ]}
       />
-      <Card padded={false} className="mb-4">
+      <Card padded={false} className="no-print mb-4">
         <PeriodToolbar value={period} onChange={setPeriod} />
       </Card>
       {tab === 'income' && income && (
@@ -1326,6 +1405,17 @@ export function StatementsPage() {
       )}
     </>
   );
+}
+
+type StatementExportRow = { section: string; code: string; name: string; amount: number };
+
+/** A statement section as file rows: its accounts, then its total (costs as negatives, as on screen). */
+function statementRows(s: StatementSection, negative = false): StatementExportRow[] {
+  const sign = negative ? -1 : 1;
+  return [
+    ...s.rows.map((r) => ({ section: s.title, code: r.code, name: r.name, amount: sign * r.amount })),
+    { section: s.title, code: '', name: `جمع ${s.title}`, amount: sign * s.total },
+  ];
 }
 
 function Section({ s, negative }: { s: StatementSection; negative?: boolean }) {

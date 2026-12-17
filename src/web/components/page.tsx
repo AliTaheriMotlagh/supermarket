@@ -37,13 +37,16 @@ export function FormSection({
   title,
   children,
   actions,
+  id,
 }: {
   title: string;
   children: ReactNode;
   actions?: ReactNode;
+  /** An anchor for a link to this section (an index at the top of a long form). */
+  id?: string;
 }) {
   return (
-    <section className="rounded-xl border border-line bg-surface p-4 shadow-card">
+    <section id={id} className="scroll-mt-24 rounded-xl border border-line bg-surface p-4 shadow-card">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-[0.9375rem] font-semibold">{title}</h2>
         {actions}

@@ -42,6 +42,7 @@ import {
 } from '#ui/index.ts';
 import { CameraScanButton } from '../components/camera-scan.tsx';
 import { EntityPage } from '../components/crud.tsx';
+import { allPages, ExportButton } from '../components/export.tsx';
 import { costOf, type DocLine, LinesEditor } from '../components/lines-editor.tsx';
 import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
 import { ProductPicker, WarehouseSelect } from '../components/pickers.tsx';
@@ -94,7 +95,33 @@ export function StockPage() {
   ];
   return (
     <>
-      <PageHeader title="موجودی کالا" subtitle="ارزش‌گذاری به روش میانگین موزون متحرک" />
+      <PageHeader
+        title="موجودی کالا"
+        subtitle="ارزش‌گذاری به روش میانگین موزون متحرک"
+        actions={
+          <ExportButton<StockRow>
+            name="موجودی کالا"
+            rows={() => allPages<StockRow>('/stock', s.query)}
+            columns={[
+              { key: 'code', header: 'کد', value: (r) => r.code },
+              { key: 'name', header: 'کالا', value: (r) => r.name },
+              { key: 'category', header: 'گروه', value: (r) => r.categoryName },
+              { key: 'qty', header: 'موجودی', kind: 'qty', value: (r) => r.qty },
+              { key: 'unit', header: 'واحد', value: (r) => r.unitName },
+              {
+                key: 'min',
+                header: 'حداقل موجودی',
+                kind: 'qty',
+                optional: true,
+                sum: false,
+                value: (r) => r.minStock,
+              },
+              { key: 'avg', header: 'میانگین بها', kind: 'money', sum: false, value: (r) => r.avgCost },
+              { key: 'value', header: 'ارزش موجودی', kind: 'money', value: (r) => r.value },
+            ]}
+          />
+        }
+      />
       <Card padded={false}>
         <Toolbar>
           <SearchBox className="w-full sm:w-64" value={s.q} onChange={s.setQ} placeholder="نام یا کد کالا…" />
@@ -170,6 +197,44 @@ export function KardexPage() {
       <PageHeader
         title="کاردکس کالا"
         subtitle={name ? `${name.name} — هر ورود و خروج با مانده تعداد و ارزش` : 'گردش یک کالا در انبار'}
+        actions={
+          data.data &&
+          name && (
+            <ExportButton<KardexRow | null>
+              name={`کاردکس ${name.name}`}
+              // The first row is the balance brought forward from before the period.
+              rows={[null, ...data.data.rows]}
+              defaults={{ totals: false }}
+              columns={[
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r?.date ?? range.from },
+                { key: 'at', header: 'زمان', kind: 'datetime', optional: true, value: (r) => r?.at ?? null },
+                {
+                  key: 'doc',
+                  header: 'سند',
+                  value: (r) => (r ? `${DOC_LABEL[r.docType] ?? r.docType} ${r.docId}` : 'مانده ابتدای دوره'),
+                },
+                { key: 'warehouse', header: 'انبار', value: (r) => r?.warehouseName ?? '' },
+                { key: 'in', header: 'وارده', kind: 'qty', value: (r) => (r && r.qty > 0 ? r.qty : null) },
+                { key: 'out', header: 'صادره', kind: 'qty', value: (r) => (r && r.qty < 0 ? -r.qty : null) },
+                { key: 'value', header: 'مبلغ', kind: 'money', value: (r) => (r ? Math.abs(r.value) : null) },
+                {
+                  key: 'balanceQty',
+                  header: 'مانده',
+                  kind: 'qty',
+                  sum: false,
+                  value: (r) => (r ? r.balanceQty : data.data!.opening.qty),
+                },
+                {
+                  key: 'balanceValue',
+                  header: 'ارزش مانده',
+                  kind: 'money',
+                  sum: false,
+                  value: (r) => (r ? r.balanceValue : data.data!.opening.value),
+                },
+              ]}
+            />
+          )
+        }
       />
       <Card padded={false}>
         <Toolbar>
@@ -251,11 +316,32 @@ export function StockDocsPage() {
       <PageHeader
         title="اسناد انبار"
         actions={
-          can('inventory.write') && (
-            <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/stock-docs/new')}>
-              سند جدید
-            </Button>
-          )
+          <>
+            <ExportButton<DocRow>
+              name="اسناد انبار"
+              rows={() => allPages<DocRow>('/stock-docs', s.query)}
+              columns={[
+                { key: 'number', header: 'شماره', kind: 'number', sum: false, value: (r) => r.number },
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+                { key: 'kind', header: 'نوع', value: (r) => STOCK_DOC_KINDS[r.kind] },
+                { key: 'warehouse', header: 'انبار', value: (r) => r.warehouseName },
+                { key: 'to', header: 'به انبار', optional: true, value: (r) => r.toWarehouseName },
+                {
+                  key: 'status',
+                  header: 'وضعیت',
+                  value: (r) => (r.status === 'draft' ? 'در جریان' : 'ثبت شده'),
+                },
+                { key: 'lines', header: 'اقلام', kind: 'number', value: (r) => r.lineCount },
+                { key: 'value', header: 'ارزش', kind: 'money', value: (r) => r.totalValue },
+                { key: 'note', header: 'یادداشت', optional: true, value: (r) => r.note },
+              ]}
+            />
+            {can('inventory.write') && (
+              <Button icon={<FilePlus2 className="size-4.5" />} onClick={() => nav('/stock-docs/new')}>
+                سند جدید
+              </Button>
+            )}
+          </>
         }
       />
       <Card padded={false}>

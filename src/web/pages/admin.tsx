@@ -9,7 +9,7 @@ import type { Page } from '#contracts/common.ts';
 import type { Warehouse } from '#contracts/inventory.ts';
 import { PERMISSION_GROUPS, PERMISSIONS, type Permission } from '#contracts/permissions.ts';
 import { CARD_READER_DRIVERS, type Register } from '#contracts/sales.ts';
-import type { Settings } from '#contracts/settings.ts';
+import { FEATURES, type Feature, type Settings } from '#contracts/settings.ts';
 import type { BankAccount, CashBox } from '#contracts/treasury.ts';
 import {
   Amount,
@@ -31,12 +31,14 @@ import {
   PercentInput,
   SearchBox,
   Select,
+  Switch,
   Tabs,
   TextArea,
   TextInput,
   useFeedback,
 } from '#ui/index.ts';
 import { EntityDialog, EntityPage } from '../components/crud.tsx';
+import { allPages, ExportButton } from '../components/export.tsx';
 import { FormSection, Toolbar } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
 import { desktop, isDesktop } from '../lib/desktop.ts';
@@ -51,14 +53,30 @@ export function SettingsPage() {
   return <SettingsForm initial={data} />;
 }
 
+/** The settings page's sections, for the index at its top. */
+const SETTINGS_SECTIONS = [
+  ['store', 'فروشگاه'],
+  ['features', 'امکانات'],
+  ['pos', 'صندوق فروش'],
+  ['tax', 'مالیات'],
+  ['moadian', 'سامانه مؤدیان'],
+  ['scale', 'ترازو و بارکد'],
+] as const;
+
 function SettingsForm({ initial }: { initial: Settings }) {
   const form = useForm<Settings>(initial);
   const v = form.values;
+  // What the server has: the save bar shows while the form differs from it.
+  const [saved, setSaved] = useState(initial);
+  const dirty = JSON.stringify(v) !== JSON.stringify(saved);
   const set = <K extends Exclude<keyof Settings, 'demo'>>(section: K, patch: Partial<Settings[K]>) =>
     form.set(section, { ...v[section], ...patch } as Settings[K]);
   const save = useAction(() => api.put<Settings>('/settings', v), {
     success: 'تنظیمات ذخیره شد',
-    onSuccess: (s) => form.reset(s),
+    onSuccess: (s) => {
+      form.reset(s);
+      setSaved(s);
+    },
     onError: form.fail,
   });
   const err = (path: string) => form.errors[path];
@@ -90,8 +108,19 @@ function SettingsForm({ initial }: { initial: Settings }) {
           </>
         }
       />
-      <div className="flex flex-col gap-4">
-        <FormSection title="مشخصات فروشگاه (در سربرگ فاکتور و رسید)">
+      <nav aria-label="بخش‌های تنظیمات" className="-mt-2 mb-4 flex gap-2 overflow-x-auto pb-1">
+        {SETTINGS_SECTIONS.map(([id, label]) => (
+          <a
+            key={id}
+            href={`#settings-${id}`}
+            className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-line bg-surface px-3 text-sm text-ink-2 hover:border-primary/40 hover:text-ink pointer-coarse:min-h-10"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+      <div className="flex flex-col gap-4 pb-20">
+        <FormSection id="settings-store" title="مشخصات فروشگاه (در سربرگ فاکتور و رسید)">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Field label="نام فروشگاه" error={err('store.name')}>
               {(id) => (
@@ -182,7 +211,30 @@ function SettingsForm({ initial }: { initial: Settings }) {
             </Field>
           </div>
         </FormSection>
-        <FormSection title="مالیات">
+        <FormSection id="settings-features" title="امکانات برنامه">
+          <p className="-mt-2 mb-3 text-sm text-ink-2">
+            بخشی را که به کارتان نمی‌آید خاموش کنید تا از منوها و فرم‌ها کنار برود؛ داده‌هایش می‌ماند و با روشن
+            کردن دوباره برمی‌گردد.
+          </p>
+          <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
+            {(Object.keys(FEATURES) as Feature[]).map((f) => (
+              <Switch
+                key={f}
+                label={FEATURES[f].label}
+                hint={FEATURES[f].hint}
+                checked={v.features[f]}
+                onChange={(c) => set('features', { [f]: c })}
+              />
+            ))}
+            <Switch
+              label="فروشگاه نمونه (آموزش)"
+              hint="صفحه ورود، ورود یک‌لمسی کاربران نمونه را نشان می‌دهد و همه صفحه‌ها برچسب «نسخه نمایشی» دارند"
+              checked={v.demo}
+              onChange={(c) => form.set('demo', c)}
+            />
+          </div>
+        </FormSection>
+        <FormSection id="settings-tax" title="مالیات">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Field
               label="نرخ پیش‌فرض مالیات بر ارزش افزوده (٪)"
@@ -207,7 +259,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
           err={err}
           economicCode={v.store.economicCode}
         />
-        <FormSection title="صندوق فروش">
+        <FormSection id="settings-pos" title="صندوق فروش">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Field
               label="گرد کردن مبلغ رسید"
@@ -264,12 +316,6 @@ function SettingsForm({ initial }: { initial: Settings }) {
               )}
             </Field>
             <Checkbox
-              label="فروشگاه نمونه (آموزش)"
-              hint="صفحه ورود، ورود یک‌لمسی کاربران نمونه را نشان می‌دهد و همه صفحه‌ها برچسب «نسخه نمایشی» دارند"
-              checked={v.demo}
-              onChange={(c) => form.set('demo', c)}
-            />
-            <Checkbox
               label="چاپ خودکار رسید پس از هر فروش"
               checked={v.pos.printReceipt}
               onChange={(c) => set('pos', { printReceipt: c })}
@@ -282,7 +328,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
             />
           </div>
         </FormSection>
-        <FormSection title="بارکد ترازو و کدینگ داخلی">
+        <FormSection id="settings-scale" title="بارکد ترازو و کدینگ داخلی">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Field
               label="پیشوند بارکد ترازو"
@@ -378,6 +424,25 @@ function SettingsForm({ initial }: { initial: Settings }) {
           </div>
         </FormSection>
       </div>
+      {dirty && (
+        <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-4 py-3 shadow-pop backdrop-blur lg:right-64">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+            <p className="text-sm text-ink-2">تغییرهای ذخیره‌نشده دارید.</p>
+            <div className="flex gap-2">
+              <Button variant="ghost" onClick={() => form.reset(saved)}>
+                لغو تغییرها
+              </Button>
+              <Button
+                icon={<Save className="size-4" />}
+                loading={save.isPending}
+                onClick={() => save.mutate(undefined)}
+              >
+                ذخیره
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -836,7 +901,30 @@ export function AuditPage() {
   const [open, setOpen] = useState<AuditEntry | null>(null);
   return (
     <>
-      <PageHeader title="رویدادنگاری" subtitle="چه کسی، چه زمانی، چه کاری کرد؛ این فهرست ویرایش‌پذیر نیست" />
+      <PageHeader
+        title="رویدادنگاری"
+        subtitle="چه کسی، چه زمانی، چه کاری کرد؛ این فهرست ویرایش‌پذیر نیست"
+        actions={
+          <ExportButton<AuditEntry>
+            name="رویدادنگاری"
+            rows={() => allPages<AuditEntry>('/audit', s.query)}
+            defaults={{ totals: false }}
+            columns={[
+              { key: 'at', header: 'زمان', kind: 'datetime', value: (r) => r.at },
+              { key: 'user', header: 'کاربر', value: (r) => r.userName ?? 'سیستم' },
+              { key: 'action', header: 'عمل', value: (r) => ACTIONS[r.action] ?? r.action },
+              { key: 'entity', header: 'رکورد', value: (r) => entityName(r.entity) },
+              { key: 'id', header: 'شناسه', value: (r) => r.entityId },
+              {
+                key: 'data',
+                header: 'جزئیات',
+                optional: true,
+                value: (r) => (r.data === null || r.data === undefined ? null : JSON.stringify(r.data)),
+              },
+            ]}
+          />
+        }
+      />
       <Card padded={false}>
         <Toolbar>
           <SearchBox className="w-full sm:w-64" value={s.q} onChange={s.setQ} placeholder="کاربر یا عمل…" />
@@ -965,6 +1053,7 @@ function MoadianSettings({
   );
   return (
     <FormSection
+      id="settings-moadian"
       title="سامانه مؤدیان (صورتحساب الکترونیکی)"
       actions={
         <Button

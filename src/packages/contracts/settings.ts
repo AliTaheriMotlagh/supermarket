@@ -81,6 +81,16 @@ export const SettingsSchema = z.object({
         .default(null),
     })
     .prefault({}),
+  /** Parts of the program a store can switch off to keep its screens simple; their data stays. */
+  features: z
+    .object({
+      staff: z.boolean().default(true),
+      wholesale: z.boolean().default(true),
+      visitors: z.boolean().default(true),
+      cheques: z.boolean().default(true),
+      credit: z.boolean().default(true),
+    })
+    .prefault({}),
   /** A demo store: the login page offers one-tap sign-in as each demo user, and every screen says so. */
   demo: z.boolean().default(false),
   /** Overrides of the default account code per posting role, e.g. { "sales": "60101" }. */
@@ -89,6 +99,33 @@ export const SettingsSchema = z.object({
 
 export type Settings = z.infer<typeof SettingsSchema>;
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
+
+export type Feature = keyof Settings['features'];
+export type Features = Settings['features'];
+
+/** Each switchable part of the program, as the settings page and the setup wizard name it. */
+export const FEATURES: Record<Feature, { label: string; hint: string }> = {
+  staff: {
+    label: 'چند نفر با برنامه کار می‌کنند',
+    hint: 'کاربران و نقش‌ها و رویدادنگاری. برای فروشگاهی که یک نفر می‌گرداند خاموش کنید.',
+  },
+  wholesale: {
+    label: 'فاکتور فروش عمده',
+    hint: 'فروش به مغازه‌ها و رستوران‌ها با فاکتور رسمی، نقد یا به حساب مشتری.',
+  },
+  visitors: {
+    label: 'ویزیتورها',
+    hint: 'ثبت سفارش مشتری با گوشی ویزیتور، و کمیسیون فروش هر ویزیتور.',
+  },
+  cheques: {
+    label: 'چک',
+    hint: 'دریافت و پرداخت با چک صیادی، با سررسید و وصول و برگشت.',
+  },
+  credit: {
+    label: 'فروش نسیه در صندوق',
+    hint: 'صندوقدار می‌تواند مبلغ را به حساب مشتری بگذارد.',
+  },
+};
 
 /**
  * The first-start steps of a new store, in order (the dashboard's «شروع کار»): store details, a bank

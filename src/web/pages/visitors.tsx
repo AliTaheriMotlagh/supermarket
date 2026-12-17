@@ -35,6 +35,7 @@ import {
   type Tone,
   useFeedback,
 } from '#ui/index.ts';
+import { allPages, ExportButton } from '../components/export.tsx';
 import { Toolbar } from '../components/page.tsx';
 import { PartyPicker, WarehouseSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
@@ -64,6 +65,28 @@ export function OrdersPage() {
       <PageHeader
         title="سفارش‌های ویزیتورها"
         subtitle="سفارش تأییدشده با انتخاب انبار به فاکتور فروش تبدیل می‌شود"
+        actions={
+          <ExportButton<OrderRow>
+            name="سفارش‌ها"
+            rows={() => allPages<OrderRow>('/orders', s.query)}
+            columns={[
+              { key: 'number', header: 'شماره', kind: 'number', sum: false, value: (r) => r.number },
+              { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+              { key: 'visitor', header: 'ویزیتور', value: (r) => r.visitorName },
+              { key: 'customer', header: 'مشتری', value: (r) => r.customerName },
+              { key: 'status', header: 'وضعیت', value: (r) => ORDER_STATUS[r.status] },
+              { key: 'items', header: 'اقلام', kind: 'number', value: (r) => r.itemCount },
+              { key: 'total', header: 'مبلغ', kind: 'money', value: (r) => r.total },
+              { key: 'note', header: 'یادداشت', optional: true, value: (r) => r.note },
+              {
+                key: 'decision',
+                header: 'یادداشت تأیید یا رد',
+                optional: true,
+                value: (r) => r.decisionNote,
+              },
+            ]}
+          />
+        }
       />
       <Tabs
         value={s.filters.status}
@@ -330,6 +353,26 @@ export function CommissionsPage() {
       <PageHeader
         title="کمیسیون ویزیتورها"
         subtitle="بر پایه فروش خالص (بدون مالیات بر ارزش افزوده و پس از کسر مرجوعی) مشتریان هر ویزیتور"
+        actions={
+          <ExportButton<CommissionRow>
+            name="کمیسیون ویزیتورها"
+            rows={rows}
+            columns={[
+              { key: 'visitor', header: 'ویزیتور', value: (r) => r.visitorName },
+              {
+                key: 'rate',
+                header: 'نرخ کمیسیون ٪',
+                kind: 'percent',
+                sum: false,
+                value: (r) => r.rateBp / 100,
+              },
+              { key: 'invoices', header: 'فاکتور', kind: 'number', value: (r) => r.invoiceCount },
+              { key: 'sales', header: 'فروش خالص', kind: 'money', value: (r) => r.netSales },
+              { key: 'commission', header: 'کمیسیون', kind: 'money', value: (r) => r.commission },
+              { key: 'posted', header: 'ثبت شده', kind: 'money', value: (r) => r.posted },
+            ]}
+          />
+        }
       />
       <Card padded={false}>
         <Toolbar>

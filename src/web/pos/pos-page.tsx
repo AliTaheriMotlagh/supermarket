@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   CloudOff,
   LogOut,
+  MonitorSmartphone,
   Pause,
   Percent,
   Play,
@@ -71,6 +72,7 @@ import { CameraScanButton, type ScanOutcome } from '../components/camera-scan.ts
 import { PartyPicker } from '../components/pickers.tsx';
 import { DemoBanner } from '../layout/app-shell.tsx';
 import { api, RequestError } from '../lib/api.ts';
+import { displayPublisher, openCustomerDisplay } from '../lib/customer-display.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { onMobile } from '../lib/device.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
@@ -342,6 +344,41 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     [cart.invoiceDiscount, roundingStep, roundingMode, maxDiscountBp],
   );
   const priced = useMemo(() => priceCart(lines, itemOf, cartOptions), [lines, itemOf, cartOptions]);
+  // The customer display (another window or monitor) follows the cart, then the sale's change.
+  const display = useRef<ReturnType<typeof displayPublisher> | null>(null);
+  useEffect(() => {
+    const d = displayPublisher();
+    display.current = d;
+    return () => {
+      d.show({ kind: 'idle' });
+      d.close();
+      display.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    display.current?.show(
+      lines.length
+        ? {
+            kind: 'cart',
+            lines: lines.map((l, i) => {
+              const item = itemOf(l.productId);
+              return {
+                key: l.key,
+                name: item.name,
+                qty: l.qty,
+                unit: soldUnit(item, l.unitId).name,
+                total: priced.lines[i]?.total ?? 0,
+              };
+            }),
+            discount: priced.discount,
+            savings: priced.savings,
+            total: priced.total,
+          }
+        : last
+          ? { kind: 'paid', total: last.total, change: last.change }
+          : { kind: 'idle' },
+    );
+  }, [lines, priced, last, itemOf]);
   // What the server would refuse (a discount over the amount or over the store's cap): shown, and no payment.
   const problem = useMemo(() => cartProblem(lines, itemOf, cartOptions), [lines, itemOf, cartOptions]);
   /** The problem the cart would have with one line changed, or with another invoice discount. */
@@ -571,6 +608,18 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             <CloudOff className="size-4.5 text-warn-ink" />
           )}
         </span>
+        <IconButton
+          label="نمایشگر مشتری"
+          className="max-sm:hidden"
+          onClick={() =>
+            void openCustomerDisplay().then(
+              (ok) =>
+                ok || toast('مرورگر پنجره را باز نکرد؛ باز شدن پنجره‌ها را برای این نشانی مجاز کنید', 'error'),
+            )
+          }
+        >
+          <MonitorSmartphone className="size-4.5" />
+        </IconButton>
         <Button size="sm" variant="secondary" onClick={() => setModal('close')}>
           بستن شیفت
         </Button>
@@ -805,7 +854,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
           itemCount={lines.length}
           customer={cart.customer}
           onCustomer={(customer) => setCart((c) => ({ ...c, customer }))}
-          canCredit={can('pos.credit')}
+          canCredit={can('pos.credit') && settings.features.credit}
           shiftId={shift.id}
           register={register}
           printDefault={settings.pos.printReceipt}

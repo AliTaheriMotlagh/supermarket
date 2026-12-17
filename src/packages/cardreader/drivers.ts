@@ -23,7 +23,11 @@ export type CardResult = {
   terminalId?: string;
   message: string;
 };
-export type CardDriver = (request: CardRequest, signal: AbortSignal) => Promise<CardResult>;
+/** Whether the reader can be reached, without charging anything. */
+export type CardProbe = { ok: boolean; message: string };
+export type CardDriver = ((request: CardRequest, signal: AbortSignal) => Promise<CardResult>) & {
+  probe?: (signal: AbortSignal) => Promise<CardProbe>;
+};
 
 const digits = (n: number) => Array.from({ length: n }, () => randomInt(10)).join('');
 
@@ -32,7 +36,7 @@ const digits = (n: number) => Array.from({ length: n }, () => randomInt(10)).joi
  * 99 are declined, so training can show both outcomes.
  */
 export function simulatorDriver({ delayMs = 800 }: { delayMs?: number } = {}): CardDriver {
-  return async (req, signal) => {
+  const pay: CardDriver = async (req, signal) => {
     await new Promise<void>((done, fail) => {
       const t = setTimeout(done, delayMs);
       signal.addEventListener('abort', () => {
@@ -51,6 +55,8 @@ export function simulatorDriver({ delayMs = 800 }: { delayMs?: number } = {}): C
       message: 'تراکنش موفق (شبیه‌ساز)',
     };
   };
+  pay.probe = async () => ({ ok: true, message: 'شبیه‌ساز کارتخوان آماده است؛ پرداختی واقعی انجام نمی‌شود' });
+  return pay;
 }
 
 /** Talks to a bridge service over HTTP, per the contract above. */
@@ -61,8 +67,9 @@ export function bridgeDriver({
   url: string;
   fetch?: typeof fetch;
 }): CardDriver {
-  const endpoint = new URL('pay', url.endsWith('/') ? url : `${url}/`);
-  return async (req, signal) => {
+  const base = url.endsWith('/') ? url : `${url}/`;
+  const endpoint = new URL('pay', base);
+  const pay: CardDriver = async (req, signal) => {
     let res: Response;
     try {
       res = await doFetch(endpoint, {
@@ -105,4 +112,17 @@ export function bridgeDriver({
       message: [body.message ?? 'تراکنش ناموفق', body.code ? `(کد ${body.code})` : ''].join(' ').trim(),
     };
   };
+  // Any HTTP answer means the bridge is up; the contract has no charge-free call to ask more.
+  pay.probe = async (signal) => {
+    try {
+      const res = await doFetch(base, { method: 'GET', signal });
+      await res.body?.cancel();
+      return { ok: true, message: 'رابط کارتخوان پاسخ داد' };
+    } catch (e) {
+      return signal.aborted
+        ? { ok: false, message: 'رابط کارتخوان در زمان مقرر پاسخ نداد' }
+        : { ok: false, message: `ارتباط با رابط کارتخوان برقرار نشد (${(e as Error).message})` };
+    }
+  };
+  return pay;
 }

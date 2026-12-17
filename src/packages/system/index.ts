@@ -72,7 +72,8 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
     /** Which first-start steps the store has done (read only; each is "is there at least one…"). */
     async setupProgress(): Promise<SetupProgress> {
       const any = async (rows: Promise<unknown[]>) => (await rows).length > 0;
-      const store = (await settings.get()).store.name !== DEFAULT_SETTINGS.store.name;
+      const current = await settings.get();
+      const store = current.store.name !== DEFAULT_SETTINGS.store.name;
       const [bank, staff, product, party, opening, purchase, sale] = await Promise.all([
         any(db.select({ id: bankAccounts.id }).from(bankAccounts).limit(1)),
         // The administrator alone is not a staff: someone else must have an account.
@@ -96,7 +97,8 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
       return {
         store,
         bank,
-        users: staff,
+        // A store one person runs has no one to add.
+        users: staff || !current.features.staff,
         products: product,
         parties: party,
         stock: opening || purchase,

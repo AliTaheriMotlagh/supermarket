@@ -28,6 +28,8 @@ describe('rows of a receipt or payment', () => {
     expect(methodsFor('receipt', 'party')).toEqual(['cash', 'bank', 'cheque']);
     expect(methodsFor('payment', 'party')).toEqual(['cash', 'bank', 'cheque', 'endorse']);
     expect(methodsFor('payment', 'account')).toEqual(['cash', 'bank']);
+    // A store that switched cheques off sees cash and bank only.
+    expect(methodsFor('payment', 'party', false)).toEqual(['cash', 'bank']);
   });
 
   it('adds up, a handed-on cheque at its own amount', () => {

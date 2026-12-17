@@ -44,9 +44,12 @@ export const METHOD_LABEL: Record<Kind, Record<Method, string>> = {
   },
 };
 
-/** Cheques are always with a person; handing on a received cheque is a payment only. */
-export function methodsFor(kind: Kind, target: Target): Method[] {
-  if (target === 'account') return ['cash', 'bank'];
+/**
+ * Cheques are always with a person; handing on a received cheque is a payment only; a store that
+ * switched cheques off pays and receives in cash and through the bank.
+ */
+export function methodsFor(kind: Kind, target: Target, cheques = true): Method[] {
+  if (target === 'account' || !cheques) return ['cash', 'bank'];
   return kind === 'receipt' ? ['cash', 'bank', 'cheque'] : ['cash', 'bank', 'cheque', 'endorse'];
 }
 

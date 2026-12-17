@@ -42,6 +42,7 @@ import {
   type Tone,
 } from '#ui/index.ts';
 import { EntityDialog } from '../components/crud.tsx';
+import { allPages, ExportButton } from '../components/export.tsx';
 import { BackLink, PrintButton, Toolbar } from '../components/page.tsx';
 import { FundSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
@@ -342,23 +343,63 @@ export function TreasuryPage() {
       <PageHeader
         title="دریافت و پرداخت"
         actions={
-          can('treasury.write') && (
-            <>
-              <Button
-                variant="secondary"
-                icon={<FilePlus2 className="size-4.5" />}
-                onClick={() => nav('/treasury/new?kind=payment')}
-              >
-                پرداخت جدید
-              </Button>
-              <Button
-                icon={<FilePlus2 className="size-4.5" />}
-                onClick={() => nav('/treasury/new?kind=receipt')}
-              >
-                دریافت جدید
-              </Button>
-            </>
-          )
+          <>
+            <ExportButton<DocRow>
+              name="دریافت و پرداخت"
+              rows={() => allPages<DocRow>('/treasury-docs', s.query)}
+              columns={[
+                { key: 'number', header: 'شماره', kind: 'number', sum: false, value: (r) => r.number },
+                { key: 'date', header: 'تاریخ', kind: 'date', value: (r) => r.date },
+                { key: 'kind', header: 'نوع', value: (r) => KIND_LABEL[r.kind] },
+                { key: 'party', header: 'طرف حساب', value: (r) => r.partyName ?? r.accountName },
+                { key: 'description', header: 'شرح', value: (r) => r.description },
+                {
+                  key: 'in',
+                  header: 'دریافت',
+                  kind: 'money',
+                  value: (r) => (r.kind === 'receipt' ? r.amount : null),
+                },
+                {
+                  key: 'out',
+                  header: 'پرداخت',
+                  kind: 'money',
+                  value: (r) => (r.kind === 'payment' ? r.amount : null),
+                },
+                {
+                  key: 'moved',
+                  header: 'انتقال',
+                  kind: 'money',
+                  optional: true,
+                  value: (r) => (r.kind === 'transfer' ? r.amount : null),
+                },
+                {
+                  key: 'voucher',
+                  header: 'سند',
+                  kind: 'number',
+                  sum: false,
+                  optional: true,
+                  value: (r) => r.voucherId,
+                },
+              ]}
+            />
+            {can('treasury.write') && (
+              <>
+                <Button
+                  variant="secondary"
+                  icon={<FilePlus2 className="size-4.5" />}
+                  onClick={() => nav('/treasury/new?kind=payment')}
+                >
+                  پرداخت جدید
+                </Button>
+                <Button
+                  icon={<FilePlus2 className="size-4.5" />}
+                  onClick={() => nav('/treasury/new?kind=receipt')}
+                >
+                  دریافت جدید
+                </Button>
+              </>
+            )}
+          </>
         }
       />
       <Card padded={false}>
@@ -615,7 +656,32 @@ export function ChequesPage() {
   ];
   return (
     <>
-      <PageHeader title="چک‌ها" subtitle="چک‌های صیادی دریافتی و پرداختی، با سررسید و وضعیت" />
+      <PageHeader
+        title="چک‌ها"
+        subtitle="چک‌های صیادی دریافتی و پرداختی، با سررسید و وضعیت"
+        actions={
+          <ExportButton<Cheque>
+            name={s.filters.direction === 'received' ? 'چک‌های دریافتی' : 'چک‌های پرداختی'}
+            rows={() => allPages<Cheque>('/cheques', s.query)}
+            columns={[
+              { key: 'due', header: 'سررسید', kind: 'date', value: (c) => c.dueDate },
+              {
+                key: 'party',
+                header: s.filters.direction === 'received' ? 'از' : 'در وجه',
+                value: (c) => c.partyName,
+              },
+              { key: 'bank', header: 'بانک', value: (c) => c.bankName },
+              { key: 'serial', header: 'سریال', value: (c) => c.serialNo },
+              { key: 'sayad', header: 'شناسه صیادی', value: (c) => c.sayadId },
+              { key: 'drawer', header: 'صادرکننده', optional: true, value: (c) => c.drawer },
+              { key: 'account', header: 'حساب بانکی', optional: true, value: (c) => c.bankAccountName },
+              { key: 'status', header: 'وضعیت', value: (c) => CHEQUE_STATUS[c.status] },
+              { key: 'amount', header: 'مبلغ', kind: 'money', value: (c) => c.amount },
+              { key: 'note', header: 'یادداشت', optional: true, value: (c) => c.note },
+            ]}
+          />
+        }
+      />
       <Tabs
         value={s.filters.direction}
         onChange={(v) => s.setFilter('direction', v)}

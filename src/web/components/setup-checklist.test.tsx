@@ -13,12 +13,14 @@ const state = vi.hoisted(() => ({
   progress: null as SetupProgress | null,
   perms: new Set<string>(),
   asked: [] as (string | null)[],
+  staff: true,
 }));
 vi.mock('../lib/hooks.ts', () => ({
   useApi: (path: string | null) => {
     state.asked.push(path);
     return { data: path ? state.progress : undefined };
   },
+  useSettings: () => ({ features: { staff: state.staff } }),
 }));
 vi.mock('../lib/session.tsx', () => ({ useSession: () => ({ can: (p: Permission) => state.perms.has(p) }) }));
 
@@ -44,6 +46,7 @@ beforeEach(() => {
   localStorage.clear();
   state.asked = [];
   state.perms = new Set(['reports.read', 'settings.manage', 'catalog.write']);
+  state.staff = true;
 });
 afterEach(cleanup);
 
@@ -66,6 +69,14 @@ describe('«شروع کار» checklist', () => {
     expect(screen.queryByRole('link', { name: /کاربران/ })).toBeNull();
     // A done step is not a link either.
     expect(screen.queryByRole('link', { name: /مشخصات فروشگاه/ })).toBeNull();
+  });
+
+  it('has no staff step in a store one person runs', () => {
+    state.progress = { ...none, store: true };
+    state.staff = false;
+    checklist();
+    expect(screen.getByText('۱ از ۶ مرحله انجام شده؛ هر مرحله با انجام دادنش تیک می‌خورد.')).toBeTruthy();
+    expect(screen.queryByText('کاربران')).toBeNull();
   });
 
   it('is gone once every step is done', () => {

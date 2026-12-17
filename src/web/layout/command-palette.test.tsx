@@ -10,6 +10,7 @@ import { CommandPalette, QuickCreate, ShortcutsDialog, useShellKeys } from './co
 
 const state = vi.hoisted(() => ({ perms: new Set<string>(), asked: [] as string[] }));
 vi.mock('../lib/session.tsx', () => ({ useSession: () => ({ can: (p: Permission) => state.perms.has(p) }) }));
+vi.mock('../lib/hooks.ts', () => ({ useSettings: () => undefined }));
 vi.mock('../lib/api.ts', () => ({
   api: {
     get: async (path: string, q: { q: string }) => {
@@ -82,8 +83,9 @@ describe('Ctrl+K', () => {
     open();
     fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toHaveLength(1);
+    expect(options).toHaveLength(2);
     expect(options[0]).toContain('صندوق فروش');
+    expect(options[1]).toContain('آزمایش دستگاه‌ها');
   });
 });
 

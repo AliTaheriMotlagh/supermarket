@@ -18,6 +18,7 @@ import { Button, cx, Dialog, fa } from '#ui/index.ts';
 import { guideAnchor, helpFor } from '../lib/help.ts';
 import { useApi } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
+import { TOUR_SEEN } from '../pages/welcome-state.ts';
 
 export function HelpButton({ onTour }: { onTour: () => void }) {
   const [open, setOpen] = useState(false);
@@ -87,7 +88,7 @@ function PageHelpDialog({ onClose, onTour }: { onClose: () => void; onTour: () =
   );
 }
 
-const SEEN = 'welcome-seen';
+const SEEN = TOUR_SEEN;
 
 type Slide = { icon: LucideIcon; title: string; text: string };
 const SLIDES: Slide[] = [

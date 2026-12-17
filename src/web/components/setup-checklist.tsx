@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import type { Permission } from '#contracts/permissions.ts';
 import { SETUP_STEPS, type SetupProgress, type SetupStep } from '#contracts/settings.ts';
 import { cx, fa, IconButton } from '#ui/index.ts';
-import { useApi } from '../lib/hooks.ts';
+import { useApi, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
 export const STEP_INFO: Record<SetupStep, { title: string; hint: string; to: string; perm: Permission }> = {
@@ -60,10 +60,13 @@ export function SetupChecklist() {
   const { can } = useSession();
   const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN) === '1');
   const progress = useApi<SetupProgress>(hidden ? null : '/system/setup').data;
+  const staff = useSettings()?.features.staff ?? true;
   if (hidden || !progress) return null;
-  const done = SETUP_STEPS.filter((s) => progress[s]).length;
-  if (done === SETUP_STEPS.length) return null;
-  const next = SETUP_STEPS.find((s) => !progress[s] && can(STEP_INFO[s].perm));
+  // A store one person runs has no staff accounts to make.
+  const steps = SETUP_STEPS.filter((s) => s !== 'users' || staff);
+  const done = steps.filter((s) => progress[s]).length;
+  if (done === steps.length) return null;
+  const next = steps.find((s) => !progress[s] && can(STEP_INFO[s].perm));
 
   return (
     <section
@@ -76,7 +79,7 @@ export function SetupChecklist() {
             شروع کار با فروشگاه
           </h2>
           <p className="mt-0.5 text-sm text-ink-2">
-            {fa(done)} از {fa(SETUP_STEPS.length)} مرحله انجام شده؛ هر مرحله با انجام دادنش تیک می‌خورد.
+            {fa(done)} از {fa(steps.length)} مرحله انجام شده؛ هر مرحله با انجام دادنش تیک می‌خورد.
           </p>
         </div>
         <IconButton
@@ -94,16 +97,16 @@ export function SetupChecklist() {
         role="progressbar"
         aria-label="پیشرفت شروع کار"
         aria-valuemin={0}
-        aria-valuemax={SETUP_STEPS.length}
+        aria-valuemax={steps.length}
         aria-valuenow={done}
       >
         <div
           className="h-full rounded-full bg-primary transition-[width] duration-500"
-          style={{ width: `${(done / SETUP_STEPS.length) * 100}%` }}
+          style={{ width: `${(done / steps.length) * 100}%` }}
         />
       </div>
       <ol className="mt-3 grid gap-1 md:grid-cols-2">
-        {SETUP_STEPS.map((step, i) => {
+        {steps.map((step, i) => {
           const info = STEP_INFO[step];
           const ok = progress[step];
           const allowed = can(info.perm);

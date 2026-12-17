@@ -2,8 +2,9 @@
 // even typed with the keyboard left on English, and only what their role may open.
 import { describe, expect, it } from 'vitest';
 import type { Permission } from '#contracts/permissions.ts';
+import { DEFAULT_SETTINGS } from '#contracts/settings.ts';
 import { ACTIONS, commandsFor, fromEnglishLayout, rankCommands } from './commands.ts';
-import { NAV } from './nav.ts';
+import { NAV, visibleNav } from './nav.ts';
 import { REPORTS } from './reports.ts';
 
 const all = commandsFor(() => true);
@@ -15,7 +16,25 @@ describe('the command palette', () => {
     const reports = REPORTS.filter((r) => !pages.has(r.to));
     expect(all.length).toBe(ACTIONS.length + pages.size + reports.length);
     const cashier = commandsFor((p: Permission) => p === 'pos.sell' || p === 'pos.shifts');
-    expect(cashier.map((c) => c.to)).toEqual(['/pos', '/shifts']);
+    expect(cashier.map((c) => c.to)).toEqual(['/pos', '/shifts', '/devices']);
+  });
+
+  it('leaves out the parts of the program the store switched off', () => {
+    const features = {
+      ...DEFAULT_SETTINGS.features,
+      wholesale: false,
+      visitors: false,
+      cheques: false,
+      staff: false,
+    };
+    const shown = commandsFor(() => true, features).map((c) => c.to);
+    for (const to of ['/sales/invoice', '/orders', '/commissions', '/cheques', '/users', '/audit'])
+      expect(shown).not.toContain(to);
+    expect(shown).toContain('/sales');
+    const menu = visibleNav(() => true, features);
+    expect(menu.map((s) => s.label)).not.toContain('ویزیتورها');
+    expect(menu.flatMap((s) => s.items.map((i) => i.to))).not.toContain('/sales/invoice');
+    expect(visibleNav(() => true, DEFAULT_SETTINGS.features).length).toBe(NAV.length);
   });
 
   it('finds every report by its name or another word for it', () => {

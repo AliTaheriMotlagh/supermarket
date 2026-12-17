@@ -1,8 +1,11 @@
 // Back-office frame: the menu (right, RTL), the top bar and the page.
 
+import { useMutationState } from '@tanstack/react-query';
 import {
   ALargeSmall,
   ChevronDown,
+  CloudOff,
+  CloudUpload,
   Download,
   GraduationCap,
   Keyboard,
@@ -19,11 +22,24 @@ import {
 } from 'lucide-react';
 import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
-import { Button, cx, Dialog, Field, IconButton, Spinner, TextInput, useFeedback } from '#ui/index.ts';
+import {
+  Badge,
+  Button,
+  cx,
+  Dialog,
+  Field,
+  fa,
+  IconButton,
+  Spinner,
+  TextInput,
+  useFeedback,
+} from '#ui/index.ts';
 import { api } from '../lib/api.ts';
+import { useConnection } from '../lib/connection.ts';
 import { desktop, isDesktop } from '../lib/desktop.ts';
 import { onMobile } from '../lib/device.ts';
 import { useSettings } from '../lib/hooks.ts';
+import { useLiveUpdates } from '../lib/live.ts';
 import { NAV, visibleNav } from '../lib/nav.ts';
 import { useSession } from '../lib/session.tsx';
 import {
@@ -49,6 +65,7 @@ export function AppShell() {
   const [shortcuts, setShortcuts] = useState(false);
   useShellKeys({ palette: () => setPalette(true), shortcuts: () => setShortcuts(true) });
   const sections = visibleNav(can, settings?.features);
+  useLiveUpdates();
 
   return (
     <div className="flex min-h-dvh">
@@ -146,6 +163,7 @@ function TopBar({
       </IconButton>
       <SearchTrigger onOpen={onSearch} />
       <div className="mr-auto flex items-center gap-1.5">
+        <ConnectionStatus />
         <QuickCreate />
         {can('pos.sell') && (
           <a
@@ -161,6 +179,30 @@ function TopBar({
         <AccountMenu onShortcuts={onShortcuts} />
       </div>
     </header>
+  );
+}
+
+/** Silent while the server answers; says so when it does not, or when writes wait to be resent. */
+export function ConnectionStatus() {
+  const connection = useConnection();
+  // Writes wait in two places: resent by the request layer when the server does not answer, and
+  // held by the query library while the browser knows it is offline (sent when it is back).
+  const paused = useMutationState({ filters: { predicate: (m) => m.state.isPaused } }).length;
+  const pending = connection.pending + paused;
+  const online = connection.online && navigator.onLine;
+  return (
+    <span role="status" className="empty:hidden">
+      {pending > 0 ? (
+        <Badge tone="info" icon={<CloudUpload className="size-3.5" />}>
+          <span className="max-sm:hidden">در صف ارسال:</span> {fa(pending)}
+        </Badge>
+      ) : !online ? (
+        <Badge tone="warn" icon={<CloudOff className="size-3.5" />}>
+          <span className="max-sm:hidden">اتصال به سرور قطع است</span>
+          <span className="sm:hidden">قطع</span>
+        </Badge>
+      ) : null}
+    </span>
   );
 }
 

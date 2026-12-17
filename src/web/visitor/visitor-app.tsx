@@ -32,6 +32,7 @@ import { CameraScanButton, type ScanOutcome } from '../components/camera-scan.ts
 import { DemoBanner } from '../layout/app-shell.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi } from '../lib/hooks.ts';
+import { useLiveUpdates } from '../lib/live.ts';
 import { useSession } from '../lib/session.tsx';
 
 type Tab = 'customers' | 'order' | 'orders';
@@ -68,6 +69,7 @@ const STATUS_TONE: Record<OrderStatus, Tone> = {
 
 export function VisitorApp() {
   const { me, logout } = useSession();
+  useLiveUpdates();
   const [tab, setTab] = useState<Tab>('customers');
   const [draft, setDraft] = useState<Draft>(readDraft);
   useEffect(() => localStorage.setItem(DRAFT, JSON.stringify(draft)), [draft]);

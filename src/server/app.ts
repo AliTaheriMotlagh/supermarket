@@ -16,6 +16,7 @@ import type { Database } from '#db/client.ts';
 import { toErrorResponse } from '#platform/errors.ts';
 import type { System } from '#system/index.ts';
 import { authenticate, body, type Env, SESSION_COOKIE } from './http.ts';
+import { createLiveHub, eventsRoute, idempotency, publishWrites } from './live.ts';
 import { accountingRoutes } from './routes/accounting.ts';
 import { authRoutes } from './routes/auth.ts';
 import { catalogRoutes } from './routes/catalog.ts';
@@ -91,6 +92,11 @@ export function createApp(system: System, opts: AppOptions = {}) {
     return c.json(await system.auth.me(me!));
   });
   api.use('*', authenticate(system.auth));
+  // Live updates for the other screens, and writes that are safe to resend (live.ts).
+  const hub = createLiveHub();
+  api.get('/events', eventsRoute(hub));
+  api.use('*', publishWrites(hub));
+  api.use('*', idempotency());
   api.use('*', async (c, next) => {
     await next();
     if (!c.res.headers.has('cache-control')) c.header('cache-control', 'no-store');

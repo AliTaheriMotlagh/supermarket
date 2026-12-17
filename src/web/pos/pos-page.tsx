@@ -76,6 +76,7 @@ import { displayPublisher, openCustomerDisplay } from '../lib/customer-display.t
 import { printDocument } from '../lib/desktop.ts';
 import { onMobile } from '../lib/device.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
+import { LIVE_CHANGE, useLiveUpdates } from '../lib/live.ts';
 import { useSession } from '../lib/session.tsx';
 import { ShiftReport } from '../pages/sales.tsx';
 import {
@@ -296,11 +297,19 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
       void sync();
     });
     const timer = setInterval(sync, 60_000);
+    // A price or product changed on another screen: the register takes it at once.
+    const changed = (e: Event) => {
+      const topic = (e as CustomEvent<string>).detail;
+      if (topic === 'products' || topic === 'settings' || topic === 'catalog') void sync();
+    };
+    window.addEventListener(LIVE_CHANGE, changed);
     return () => {
       stop = true;
       clearInterval(timer);
+      window.removeEventListener(LIVE_CHANGE, changed);
     };
   }, []);
+  useLiveUpdates();
 
   // Outbox: sales made offline go out as soon as the server answers.
   const flush = useCallback(async () => {
@@ -876,7 +885,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
               cashTendered: p.tendered || undefined,
             };
             try {
-              const sale = await api.post<SaleDetail>('/pos/sales', body);
+              const sale = await api.post<SaleDetail>('/pos/sales', body, { retry: false });
               setLast({ number: sale.number, total: sale.total, change: sale.change, id: sale.id });
               if (p.print) printReceipt(sale.id);
             } catch (e) {

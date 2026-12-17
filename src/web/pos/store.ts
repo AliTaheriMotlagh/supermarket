@@ -86,7 +86,13 @@ export async function flushOutbox(): Promise<{ left: Queued[]; sent: SaleDetail[
     }
     try {
       // The sale keeps the time it was rung up, not the time the connection came back.
-      sent.push(await api.post<SaleDetail>('/pos/sales', { ...q.body, soldAt: q.body.soldAt ?? q.at }));
+      sent.push(
+        await api.post<SaleDetail>(
+          '/pos/sales',
+          { ...q.body, soldAt: q.body.soldAt ?? q.at },
+          { retry: false },
+        ),
+      );
     } catch (e) {
       if (e instanceof RequestError && e.status === 0) offline = true;
       left.push(e instanceof RequestError && e.status !== 0 ? { ...q, error: e.message } : q);

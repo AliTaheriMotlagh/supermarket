@@ -13,7 +13,8 @@ import {
   savePrefs,
 } from './export.ts';
 import { readTableBytes } from './table-file.ts';
-import { crc32, ref, sheetName, writeXlsx } from './xlsx.ts';
+import { ref, sheetName, writeXlsx } from './xlsx.ts';
+import { crc32 } from './zip.ts';
 
 /** The files inside a zip, read with Node's own inflate (an independent check of the writer). */
 function unzip(bytes: Uint8Array): Map<string, string> {

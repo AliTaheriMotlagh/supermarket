@@ -9,6 +9,8 @@ export type DisplayState =
   | { kind: 'idle' }
   | { kind: 'cart'; lines: DisplayLine[]; discount: number; savings: number; total: number }
   | { kind: 'paid'; total: number; change: number }
+  /** A QR code the customer scans to pay the whole amount on their phone. */
+  | { kind: 'qr'; url: string; total: number }
   /** From the device check: the display shows a test card so the cashier sees it works. */
   | { kind: 'test'; at: number };
 

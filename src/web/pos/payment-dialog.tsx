@@ -1,8 +1,9 @@
 // «دریافت وجه»: taking the money for a receipt. Most sales are paid one way, so one key (F6 cash, F7
-// card reader, F8 card-to-card, F9 credit) puts the whole amount on a method and Enter finishes; a
-// split payment is one click away. Cash shows the change as it is typed; a register with a connected
-// card reader sends the card amount to it and saves the sale on approval. Touch screens get a number
-// pad, phones a sheet whose button stays under the thumb.
+// card reader, F8 card-to-card, F9 credit, F5 QR) puts the whole amount on a method and Enter
+// finishes; a split payment is one click away. Cash shows the change as it is typed; a register with a
+// connected card reader sends the card amount to it and saves the sale on approval; QR shows a code
+// the customer pays on their phone, and the sale saves itself once the gateway confirms the payment.
+// Touch screens get a number pad, phones a sheet whose button stays under the thumb.
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight,
@@ -11,11 +12,14 @@ import {
   CreditCard,
   NotebookPen,
   Printer,
+  QrCode as QrIcon,
+  RefreshCw,
   Split,
   UserRound,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import type { OnlinePayment } from '#contracts/gateway.ts';
 import type { Party } from '#contracts/parties.ts';
 import type { CardPayment, Register } from '#contracts/sales.ts';
 import { formatMoney } from '#iran/money.ts';
@@ -31,6 +35,7 @@ import {
   MoneyInput,
   NumberPad,
   type PickerOption,
+  QrCode,
   Spinner,
   TextInput,
   useFeedback,
@@ -50,6 +55,7 @@ import {
   type PayDraft,
   payAllBy,
   type Settlement,
+  type SplitMethod,
   settle,
   startSplit,
 } from './payment.ts';
@@ -59,7 +65,11 @@ const METHOD_ICON: Record<Method, ReactNode> = {
   card: <CreditCard />,
   transfer: <ArrowLeftRight />,
   credit: <NotebookPen />,
+  online: <QrIcon />,
 };
+
+/** How often the register asks whether the customer has paid the QR code. */
+const QR_POLL_MS = 1500;
 
 /** A sale ready to be saved: the register adds the cart and sends it. */
 export type PaidSale = {
@@ -85,6 +95,8 @@ export function PaymentDialog({
   shiftId,
   register,
   printDefault,
+  online,
+  onQr,
   onClose,
   onPay,
 }: {
@@ -97,6 +109,10 @@ export function PaymentDialog({
   shiftId: number;
   register: Pick<Register, 'cardReader' | 'bankAccountId'> | undefined;
   printDefault: boolean;
+  /** QR payment: null when the store takes it, the reason when it cannot now, undefined when not set up. */
+  online?: string | null;
+  /** The QR code being paid, for the customer display (null when it goes). */
+  onQr?: (qr: { url: string; total: number } | null) => void;
   onClose: () => void;
   onPay: (sale: PaidSale) => Promise<void>;
 }) {
@@ -110,15 +126,22 @@ export function PaymentDialog({
   const [charging, setCharging] = useState(false);
   const [approval, setApproval] = useState<CardPayment | null>(null);
   const [manualCard, setManualCard] = useState(false);
+  // QR payment: none → waiting for the customer → paid (the sale saves itself) or over (start again).
+  const [qr, setQr] = useState<OnlinePayment | null>(null);
+  const [qrStarting, setQrStarting] = useState(false);
+  const onQrRef = useRef(onQr);
+  onQrRef.current = onQr;
   const clientUuid = useRef(crypto.randomUUID()).current;
   const inflight = useRef(false);
   const body = useRef<HTMLDivElement>(null);
 
-  const ctx = { canCredit, hasCustomer: !!customer, bankLinked: !!register?.bankAccountId };
+  const ctx = { canCredit, hasCustomer: !!customer, bankLinked: !!register?.bankAccountId, online };
   const s = settle(total, draft, ctx);
   const reader = !!register?.cardReader;
   const needsCharge = reader && s.card > 0 && !approval && !manualCard;
-  const locked = !!approval; // an approved card amount is fixed
+  const waitingQr = qr?.status === 'pending' || qr?.status === 'paid';
+  // An approved card amount is fixed; so is the method while a QR code waits for the customer.
+  const locked = !!approval || waitingQr;
   const touch = coarse();
 
   const update = (next: PayDraft) => {
@@ -126,7 +149,7 @@ export function PaymentDialog({
     setError(null);
   };
   const choose = (m: Method) => {
-    if (locked && m !== 'card') return;
+    if (waitingQr || (locked && m !== 'card')) return;
     update(payAllBy(draft, m));
   };
 
@@ -138,14 +161,18 @@ export function PaymentDialog({
     if (el instanceof HTMLInputElement) el.select();
   }, [draft.method, draft.split]);
 
-  const save = async (cardReference?: string) => {
+  const save = async (cardReference?: string, paidQr?: OnlinePayment) => {
     if (inflight.current) return;
     inflight.current = true;
     setBusy(true);
     setError(null);
-    const payments = cardReference
-      ? s.payments.map((p) => (p.method === 'card' ? { ...p, reference: cardReference } : p))
-      : s.payments;
+    const payments = s.payments.map((p) =>
+      p.method === 'card' && cardReference
+        ? { ...p, reference: cardReference }
+        : p.method === 'online' && paidQr
+          ? { ...p, onlinePaymentId: paidQr.id }
+          : p,
+    );
     try {
       await onPay({ clientUuid, payments, tendered: s.tendered, change: s.change, print });
     } catch (e) {
@@ -179,13 +206,79 @@ export function PaymentDialog({
     setCharging(false);
   };
 
+  /** Asks the gateway for a payment of the whole amount and shows its QR code. */
+  const startQr = async () => {
+    if (qrStarting || inflight.current) return;
+    setQrStarting(true);
+    setError(null);
+    try {
+      const p = await api.post<OnlinePayment>(
+        '/pos/online-payments',
+        { clientUuid: crypto.randomUUID(), shiftId, amount: s.online },
+        { retry: false },
+      );
+      setQr(p);
+      if (p.payUrl) onQrRef.current?.({ url: p.payUrl, total: p.amount });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setQrStarting(false);
+  };
+
+  /** The register stops waiting; a payment the customer already made is kept and the sale saved. */
+  const cancelQr = async (): Promise<boolean> => {
+    if (qr?.status !== 'pending') return true;
+    try {
+      const p = await api.post<OnlinePayment>(`/pos/online-payments/${qr.id}/cancel`, {});
+      setQr(p);
+      if (p.status === 'paid') return false;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    }
+    onQrRef.current?.(null);
+    return true;
+  };
+
+  // While the QR code waits, ask the server (which asks the gateway) whether the customer has paid.
+  useEffect(() => {
+    if (qr?.status !== 'pending') return;
+    const id = qr.id;
+    const timer = setInterval(async () => {
+      try {
+        const p = await api.get<OnlinePayment>(`/pos/online-payments/${id}`);
+        setQr((q) => (q?.id === id && q.status === 'pending' ? p : q));
+      } catch {
+        // The network will be back; the next tick asks again.
+      }
+    }, QR_POLL_MS);
+    return () => clearInterval(timer);
+  }, [qr?.id, qr?.status]);
+
+  // Paid: the sale saves itself, with the payment the gateway verified.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the payment turning paid is the trigger
+  useEffect(() => {
+    if (qr?.status === 'paid') {
+      onQrRef.current?.(null);
+      void save(undefined, qr);
+    } else if (qr && qr.status !== 'pending') onQrRef.current?.(null);
+  }, [qr?.status]);
+
+  // A dialog that goes away (the sale saved, or closed) takes its code off the customer display.
+  useEffect(() => () => onQrRef.current?.(null), []);
+
   const go = () => {
     if (s.problem || busy || charging) return;
+    if (draft.method === 'online' && !draft.split) {
+      if (!waitingQr) void startQr();
+      return;
+    }
     void (needsCharge ? charge() : save(approval?.rrn ?? undefined));
   };
 
   const requestClose = async () => {
     if (busy || charging) return;
+    if (qr?.status === 'pending' && !(await cancelQr())) return;
     if (
       approval &&
       !(await confirm({
@@ -201,10 +294,16 @@ export function PaymentDialog({
   };
 
   // F6–F9 put the whole amount on one method (in a split, the rest); F10 finishes, like the register.
-  const keys = useRef({ choose, go, split: draft.split, canCredit });
-  keys.current = { choose, go, split: draft.split, canCredit };
+  const keys = useRef({ choose, go, split: draft.split, canCredit, online });
+  keys.current = { choose, go, split: draft.split, canCredit, online };
   useEffect(() => {
-    const byKey: Record<string, Method> = { F6: 'cash', F7: 'card', F8: 'transfer', F9: 'credit' };
+    const byKey: Record<string, Method> = {
+      F5: 'online',
+      F6: 'cash',
+      F7: 'card',
+      F8: 'transfer',
+      F9: 'credit',
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F10') {
         e.preventDefault();
@@ -212,17 +311,30 @@ export function PaymentDialog({
         return;
       }
       const m = byKey[e.key];
-      if (!m || (m === 'credit' && !keys.current.canCredit)) return;
+      if (!m) return;
+      // Inside the dialog F5 never reloads the page, even where QR payment is not set up.
       e.preventDefault();
-      if (keys.current.split && m !== 'cash')
-        setDraft((d) => fillRest(total, d, m as Exclude<Method, 'cash'>));
+      if (
+        (m === 'credit' && !keys.current.canCredit) ||
+        (m === 'online' && keys.current.online === undefined)
+      )
+        return;
+      if (keys.current.split && m !== 'cash' && m !== 'online')
+        setDraft((d) => fillRest(total, d, m as SplitMethod));
       else keys.current.choose(m);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [total]);
 
-  const label = needsCharge ? `ارسال ${formatMoney(s.card)} به کارتخوان` : 'ثبت فروش';
+  const qrMode = draft.method === 'online' && !draft.split;
+  const label = qrMode
+    ? waitingQr
+      ? 'در انتظار پرداخت مشتری…'
+      : 'نمایش QR پرداخت'
+    : needsCharge
+      ? `ارسال ${formatMoney(s.card)} به کارتخوان`
+      : 'ثبت فروش';
   return (
     <Dialog
       open
@@ -256,9 +368,9 @@ export function PaymentDialog({
             form={formId}
             size="lg"
             className="min-w-44 max-sm:grow"
-            loading={busy || charging}
+            loading={busy || charging || qrStarting || waitingQr}
             disabled={!!s.problem}
-            icon={needsCharge ? <CreditCard /> : <CheckCircle2 />}
+            icon={qrMode ? <QrIcon /> : needsCharge ? <CreditCard /> : <CheckCircle2 />}
             kbd="Enter"
           >
             {label}
@@ -329,6 +441,18 @@ export function PaymentDialog({
               {draft.method === 'credit' && (
                 <CreditIn customer={customer} amount={s.credit} onCustomer={onCustomer} />
               )}
+              {draft.method === 'online' && (
+                <QrIn
+                  amount={s.online}
+                  payment={qr}
+                  starting={qrStarting}
+                  onAgain={() => {
+                    setQr(null);
+                    void startQr();
+                  }}
+                  onCancel={() => void cancelQr()}
+                />
+              )}
             </>
           )}
           {!locked && (
@@ -398,12 +522,17 @@ function MethodTiles({
   locked: boolean;
   onChoose: (m: Method) => void;
 }) {
-  const shown = METHODS.filter((m) => m !== 'credit' || ctx.canCredit);
+  const shown = METHODS.filter(
+    (m) => (m !== 'credit' || ctx.canCredit) && (m !== 'online' || ctx.online !== undefined),
+  );
   return (
     <div
       role="radiogroup"
       aria-label="روش پرداخت"
-      className={cx('grid gap-2', shown.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}
+      className={cx(
+        'grid gap-2',
+        { 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5' }[shown.length] ?? 'grid-cols-3',
+      )}
     >
       {shown.map((m) => {
         const on = m === value;
@@ -415,7 +544,7 @@ function MethodTiles({
             type="button"
             role="radio"
             aria-checked={on}
-            disabled={!!blocked || (locked && m !== 'card')}
+            disabled={!!blocked || (locked && m !== value)}
             title={blocked ?? undefined}
             onClick={() => onChoose(m)}
             className={cx(
@@ -715,4 +844,105 @@ function SplitRows({
       </div>
     </div>
   );
+}
+
+/**
+ * The QR code the customer scans with their phone's camera to pay the whole amount on the gateway's
+ * page; how long it still waits; and what happened when it is over.
+ */
+function QrIn({
+  amount,
+  payment,
+  starting,
+  onAgain,
+  onCancel,
+}: {
+  amount: number;
+  payment: OnlinePayment | null;
+  starting: boolean;
+  onAgain: () => void;
+  onCancel: () => void;
+}) {
+  const left = useCountdown(payment?.status === 'pending' ? payment.expiresAt : null);
+  if (!payment)
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-dashed border-line-strong bg-surface-2 p-4 text-sm text-ink-2">
+        <QrIcon className="size-8 shrink-0 text-primary" aria-hidden />
+        <p className="leading-7">
+          با «نمایش QR پرداخت» کدی نمایش داده می‌شود که مشتری با دوربین گوشی اسکن می‌کند و{' '}
+          <b className="text-ink">{formatMoney(amount)}</b> را در درگاه بانکی می‌پردازد. فروش پس از پرداخت خودش
+          ثبت می‌شود.
+          {starting && <Spinner className="ms-2 inline size-4" />}
+        </p>
+      </div>
+    );
+  if (payment.status === 'pending' || payment.status === 'paid')
+    return (
+      <div className="flex flex-col items-center gap-3 rounded-2xl bg-surface-2 p-4 sm:flex-row sm:items-center sm:gap-5">
+        <div className="rounded-xl bg-white p-2 shadow-card">
+          {payment.payUrl && (
+            <QrCode value={payment.payUrl} size={196} label={`پرداخت ${formatMoney(payment.amount)} با QR`} />
+          )}
+        </div>
+        <div className="flex min-w-0 grow flex-col gap-2 text-center sm:text-start">
+          <p className="text-lg font-bold">مشتری این کد را با دوربین گوشی اسکن کند</p>
+          <p className="text-sm text-ink-2">
+            مبلغ <b className="text-ink">{formatMoney(payment.amount)}</b> در درگاه بانکی پرداخت می‌شود.
+          </p>
+          <p
+            role="status"
+            className="flex items-center justify-center gap-2 text-sm font-medium text-primary sm:justify-start"
+          >
+            {payment.status === 'paid' ? (
+              <>
+                <CheckCircle2 className="size-4" /> پرداخت شد؛ فروش ثبت می‌شود…
+              </>
+            ) : (
+              <>
+                <Spinner className="size-4" /> در انتظار پرداخت مشتری
+                {left !== null && <span className="num text-ink-3">({left})</span>}
+              </>
+            )}
+          </p>
+          {payment.status === 'pending' && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="self-center sm:self-start"
+              icon={<X className="size-4" />}
+              onClick={onCancel}
+            >
+              لغو QR
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  return (
+    <Alert
+      tone="warn"
+      title={payment.status === 'expired' ? 'زمان پرداخت تمام شد' : 'پرداخت انجام نشد'}
+      action={
+        <Button size="sm" variant="secondary" icon={<RefreshCw className="size-4" />} onClick={onAgain}>
+          QR تازه
+        </Button>
+      }
+    >
+      {payment.message ?? 'مشتری پرداخت نکرد.'} اگر پولی از حساب مشتری کم شده، درگاه آن را به کارتش
+      برمی‌گرداند.
+    </Alert>
+  );
+}
+
+/** «۹:۴۲»: minutes and seconds until `until`, updated every second; null without a deadline. */
+function useCountdown(until: string | null): string | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!until) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [until]);
+  if (!until) return null;
+  const sec = Math.max(0, Math.round((new Date(until).getTime() - now) / 1000));
+  return fa(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
 }

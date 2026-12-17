@@ -11,9 +11,9 @@ const PACKAGE_INTERNALS = `^${R}/[^/]+/[^/]+/`;
 // Layers (see docs/architecture.md)
 const SHARED = '(iran|barcode|pricing|contracts)'; // pure TS, runs in browser and server
 const SERVER =
-  '(db|platform|settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|system)';
+  '(db|platform|settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|gateway|system)';
 const MODULES =
-  '(settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|system)';
+  '(settings|auth|accounting|catalog|parties|inventory|treasury|sales|purchasing|visitors|reports|moadian|cardreader|gateway|system)';
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {

@@ -2,7 +2,7 @@
 // every item as it is scanned with the amount to pay in large type, and the change once paid.
 import { Check, Maximize, ShoppingBasket } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Amount, cx, fa, Qty } from '#ui/index.ts';
+import { Amount, cx, fa, QrCode, Qty } from '#ui/index.ts';
 import { type DisplayState, subscribeDisplay } from '../lib/customer-display.ts';
 import { useSettings } from '../lib/hooks.ts';
 
@@ -99,6 +99,16 @@ export function CustomerDisplayPage() {
               <span className="text-[0.6em] font-medium">تومان</span>
             </p>
           )}
+        </Center>
+      ) : state.kind === 'qr' ? (
+        <Center>
+          <p className="text-3xl font-bold">برای پرداخت، این کد را با دوربین گوشی اسکن کنید</p>
+          <div className="rounded-3xl bg-white p-4 shadow-pop">
+            <QrCode value={state.url} size={340} label="کد پرداخت با QR" />
+          </div>
+          <p className="text-2xl text-ink-2">
+            مبلغ قابل پرداخت: <Amount rial={state.total} label />
+          </p>
         </Center>
       ) : state.kind === 'test' ? (
         <Center>

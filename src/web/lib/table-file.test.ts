@@ -2,7 +2,14 @@
 // Files as other programs save them: Excel, and text in the encodings Iranian software uses.
 import { crc32, deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { decodeText, parseDelimited, parseNumber, parseYesNo, readTableBytes } from './table-file.ts';
+import {
+  decodeText,
+  parseDelimited,
+  parseNumber,
+  parseYesNo,
+  readBookBytes,
+  readTableBytes,
+} from './table-file.ts';
 
 /** A minimal zip (deflated entries) as Excel writes one. */
 function zip(files: Record<string, string>): Uint8Array {
@@ -119,5 +126,35 @@ describe('values', () => {
       true,
       null,
     ]);
+  });
+});
+
+describe('files for the viewer', () => {
+  it('a text table keeps codes as text and turns columns of amounts into numbers', async () => {
+    const csv =
+      'کد,نام,بارکد,قیمت,موبایل\r\n01010001,شیر,6260100079199,"52,000",09121234567\r\n2,ماست,,12.5,\r\n';
+    const book = await readBookBytes(new TextEncoder().encode(csv), 'فهرست کالا.csv');
+    expect(book.encoding).toBe('utf-8');
+    expect(book.sheets).toEqual([
+      {
+        name: 'فهرست کالا',
+        rows: [
+          ['کد', 'نام', 'بارکد', 'قیمت', 'موبایل'],
+          ['01010001', 'شیر', '6260100079199', 52_000, '09121234567'],
+          ['2', 'ماست', null, 12.5, null],
+        ],
+      },
+    ]);
+  });
+
+  it('a column with any word in it stays text', async () => {
+    const book = await readBookBytes(new TextEncoder().encode('مبلغ\n12\nندارد\n'), 'x.csv');
+    expect(book.sheets[0]!.rows).toEqual([['مبلغ'], ['12'], ['ندارد']]);
+  });
+
+  it('an old .xls is refused with what to do', async () => {
+    await expect(readBookBytes(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'old.xls')).rejects.toThrow(
+      /xlsx یا CSV/,
+    );
   });
 });

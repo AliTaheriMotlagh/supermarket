@@ -3,8 +3,9 @@
 import { Hono } from 'hono';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
+import { publicBase } from '../network.ts';
 
-export function salesRoutes({ sales, quotes, catalog, settings, cardReader }: System) {
+export function salesRoutes({ sales, quotes, catalog, settings, cardReader, gateway }: System) {
   return (
     new Hono<Env>()
       .get('/registers', async (c) => c.json(await sales.listRegisters()))
@@ -42,6 +43,20 @@ export function salesRoutes({ sales, quotes, catalog, settings, cardReader }: Sy
       )
       .get('/pos/card-payments', perm('pos.sell'), async (c) =>
         c.json(await cardReader.forShift(Number(c.req.query('shiftId')) || 0)),
+      )
+      // Payment by QR code: start, follow (verifies once paid), cancel; a shift's QR payments.
+      .get('/pos/online-payments/ready', perm('pos.sell'), async (c) => c.json(await gateway.ready()))
+      .post('/pos/online-payments', perm('pos.sell'), async (c) =>
+        c.json(await gateway.start(actor(c), await body(c), publicBase(c.req.url))),
+      )
+      .get('/pos/online-payments', perm('pos.sell'), async (c) =>
+        c.json(await gateway.forShift(Number(c.req.query('shiftId')) || 0)),
+      )
+      .get('/pos/online-payments/:id', perm('pos.sell'), async (c) =>
+        c.json(await gateway.status(Number(c.req.param('id')) || 0, publicBase(c.req.url))),
+      )
+      .post('/pos/online-payments/:id/cancel', perm('pos.sell'), async (c) =>
+        c.json(await gateway.cancel(Number(c.req.param('id')) || 0, publicBase(c.req.url))),
       )
       .get('/pos/card-reader/check', perm('pos.sell'), async (c) =>
         c.json(await cardReader.check(Number(c.req.query('registerId')) || 0)),

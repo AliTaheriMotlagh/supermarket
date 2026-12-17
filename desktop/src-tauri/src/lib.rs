@@ -174,16 +174,33 @@ fn show_setup(app: &AppHandle, error: Option<&str>) {
     show(app, setup_url(error));
 }
 
+/// Saves every download in the Downloads folder, next to (never over) a file of the same name:
+/// «کالاها.xlsx», then «کالاها (2).xlsx».
 fn downloads_handler(app: AppHandle) -> impl Fn(tauri::Webview, DownloadEvent<'_>) -> bool + Send + Sync + 'static {
     move |_webview, event| {
         if let DownloadEvent::Requested { destination, .. } = event {
             if let Ok(dir) = app.path().download_dir() {
                 let name = destination.file_name().map(|n| n.to_owned()).unwrap_or_else(|| "download".into());
-                *destination = dir.join(name);
+                *destination = unique_path(&dir, &name.to_string_lossy());
             }
         }
         true
     }
+}
+
+fn unique_path(dir: &std::path::Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    (2..10_000)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 /// The webview's HTTP cache (files only: sign-ins, settings and local storage live elsewhere).
@@ -223,6 +240,8 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .min_inner_size(1000.0, 640.0)
         .on_navigation(move |url| may_navigate(&nav, url))
         .on_download(downloads_handler(app.clone()))
+        // Files dropped on the window go to the page (the file viewer, imports), not to Tauri.
+        .disable_drag_drop_handler()
         .build()?;
     // Back where it was when the app closed, if that monitor is still there; maximized the first time.
     let monitors: Vec<(i32, i32, u32, u32)> = app
@@ -522,6 +541,7 @@ fn show_demo_window(app: &AppHandle) -> Result<(), String> {
         .min_inner_size(360.0, 600.0)
         .on_navigation(move |u| origin_of(u) == origin)
         .on_download(downloads_handler(app.clone()))
+        .disable_drag_drop_handler()
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -1128,6 +1148,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downloads_never_overwrite_a_file() {
+        let dir = std::env::temp_dir().join(format!("sm-dl-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(unique_path(&dir, "کالاها.xlsx"), dir.join("کالاها.xlsx"));
+        fs::write(dir.join("کالاها.xlsx"), b"").unwrap();
+        assert_eq!(unique_path(&dir, "کالاها.xlsx"), dir.join("کالاها (2).xlsx"));
+        fs::write(dir.join("کالاها (2).xlsx"), b"").unwrap();
+        assert_eq!(unique_path(&dir, "کالاها.xlsx"), dir.join("کالاها (3).xlsx"));
+        fs::write(dir.join("README"), b"").unwrap();
+        assert_eq!(unique_path(&dir, "README"), dir.join("README (2)"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn server_addresses_are_normalized() {

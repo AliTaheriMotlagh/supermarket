@@ -61,4 +61,5 @@ export {
   QtyInput,
 } from './lib/iran.tsx';
 export { Dialog, FeedbackProvider, useFeedback } from './lib/overlay.tsx';
+export { QrCode } from './lib/qr.tsx';
 export { Select } from './lib/select.tsx';

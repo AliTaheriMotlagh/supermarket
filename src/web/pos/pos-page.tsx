@@ -31,6 +31,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { PosItem } from '#contracts/catalog.ts';
+import type { OnlinePayment } from '#contracts/gateway.ts';
 import type { CardPayment, Register, SaleDetail, ShiftSummary } from '#contracts/sales.ts';
 import { DEFAULT_SETTINGS } from '#contracts/settings.ts';
 import { formatJalaliDateTime } from '#iran/jalali.ts';
@@ -255,6 +256,12 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   const { me, can, logout } = useSession();
   const { toast } = useFeedback();
   const settings = useSettings() ?? DEFAULT_SETTINGS;
+  // Whether QR payment works now (asked only when the store has turned it on).
+  const qrReady = useApi<{ ok: boolean; message: string | null }>(
+    settings.gateway.provider === 'none' ? null : '/pos/online-payments/ready',
+    undefined,
+    { staleTime: 60_000 },
+  ).data;
   const register = useApi<Register[]>('/registers', undefined, { staleTime: 5 * 60_000 }).data?.find(
     (r) => r.id === shift.registerId,
   );
@@ -355,6 +362,8 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   const priced = useMemo(() => priceCart(lines, itemOf, cartOptions), [lines, itemOf, cartOptions]);
   // The customer display (another window or monitor) follows the cart, then the sale's change.
   const display = useRef<ReturnType<typeof displayPublisher> | null>(null);
+  // A QR code being paid shows on the customer display, big enough to scan from there.
+  const [qr, setQr] = useState<{ url: string; total: number } | null>(null);
   useEffect(() => {
     const d = displayPublisher();
     display.current = d;
@@ -366,28 +375,30 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   }, []);
   useEffect(() => {
     display.current?.show(
-      lines.length
-        ? {
-            kind: 'cart',
-            lines: lines.map((l, i) => {
-              const item = itemOf(l.productId);
-              return {
-                key: l.key,
-                name: item.name,
-                qty: l.qty,
-                unit: soldUnit(item, l.unitId).name,
-                total: priced.lines[i]?.total ?? 0,
-              };
-            }),
-            discount: priced.discount,
-            savings: priced.savings,
-            total: priced.total,
-          }
-        : last
-          ? { kind: 'paid', total: last.total, change: last.change }
-          : { kind: 'idle' },
+      qr
+        ? { kind: 'qr', url: qr.url, total: qr.total }
+        : lines.length
+          ? {
+              kind: 'cart',
+              lines: lines.map((l, i) => {
+                const item = itemOf(l.productId);
+                return {
+                  key: l.key,
+                  name: item.name,
+                  qty: l.qty,
+                  unit: soldUnit(item, l.unitId).name,
+                  total: priced.lines[i]?.total ?? 0,
+                };
+              }),
+              discount: priced.discount,
+              savings: priced.savings,
+              total: priced.total,
+            }
+          : last
+            ? { kind: 'paid', total: last.total, change: last.change }
+            : { kind: 'idle' },
     );
-  }, [lines, priced, last, itemOf]);
+  }, [lines, priced, last, itemOf, qr]);
   // What the server would refuse (a discount over the amount or over the store's cap): shown, and no payment.
   const problem = useMemo(() => cartProblem(lines, itemOf, cartOptions), [lines, itemOf, cartOptions]);
   /** The problem the cart would have with one line changed, or with another invoice discount. */
@@ -867,6 +878,8 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
           shiftId={shift.id}
           register={register}
           printDefault={settings.pos.printReceipt}
+          online={settings.gateway.provider === 'none' ? undefined : (qrReady?.message ?? null)}
+          onQr={setQr}
           onClose={closeModal}
           onPay={async (p) => {
             const body = {
@@ -1792,6 +1805,9 @@ function CloseShiftDialog({
   const unmatched = (useApi<CardPayment[]>('/pos/card-payments', { shiftId }).data ?? []).filter(
     (c) => c.unmatched,
   );
+  const unmatchedQr = (useApi<OnlinePayment[]>('/pos/online-payments', { shiftId }).data ?? []).filter(
+    (p) => p.unmatched,
+  );
   const [counted, setCounted] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [closed, setClosed] = useState<ShiftSummary | null>(null);
@@ -1858,6 +1874,25 @@ function CloseShiftDialog({
           {pending > 0 && (
             <Alert tone="warn">
               {fa(pending)} فروش آفلاین هنوز ارسال نشده است. پیش از بستن شیفت، ارتباط با سرور را برقرار کنید.
+            </Alert>
+          )}
+          {unmatchedQr.length > 0 && (
+            <Alert tone="bad" title="پرداخت با QR بدون رسید فروش">
+              <ul className="mt-1 list-disc ps-5">
+                {unmatchedQr.map((p) => (
+                  <li key={p.id}>
+                    <Amount rial={p.amount} label /> — شماره پیگیری{' '}
+                    <bdi className="num" dir="ltr">
+                      {p.refId}
+                    </bdi>{' '}
+                    — {formatJalaliDateTime(p.paidAt ?? p.createdAt)}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1">
+                مشتری پرداخت کرده ولی فروشی با این پرداخت ثبت نشده است؛ فروش را ثبت کنید یا مبلغ را به مشتری
+                برگردانید.
+              </p>
             </Alert>
           )}
           {unmatched.length > 0 && (

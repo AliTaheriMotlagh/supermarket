@@ -17,8 +17,17 @@ import {
 import type { Permission } from '#contracts/permissions.ts';
 import type { Feature, Features } from '#contracts/settings.ts';
 
-/** A menu entry: the permission it needs, and the switchable part of the program it belongs to. */
-export type NavItem = { to: string; label: string; perm: Permission; feature?: Feature };
+/**
+ * A menu entry: the permission it needs (none for a tool that works on this computer only, as the
+ * file viewer), the switchable part of the program it belongs to, and other words people look for it by.
+ */
+export type NavItem = {
+  to: string;
+  label: string;
+  perm?: Permission;
+  feature?: Feature;
+  keywords?: string[];
+};
 export type NavSection = { label: string; icon: LucideIcon; items: NavItem[] };
 
 export const NAV: NavSection[] = [
@@ -113,6 +122,11 @@ export const NAV: NavSection[] = [
       { to: '/reports/pnl', label: 'سود و زیان ماه به ماه', perm: 'reports.read' },
       { to: '/reports/aging', label: 'سن مطالبات و بدهی‌ها', perm: 'reports.read' },
       { to: '/reports/vat', label: 'مالیات بر ارزش افزوده', perm: 'reports.read' },
+      {
+        to: '/files',
+        label: 'باز کردن فایل اکسل',
+        keywords: ['اکسل', 'excel', 'xlsx', 'csv', 'فایل', 'نمایش فایل', 'ویرایش فایل', 'جدول'],
+      },
     ],
   },
   {
@@ -120,6 +134,12 @@ export const NAV: NavSection[] = [
     icon: Settings2,
     items: [
       { to: '/settings', label: 'تنظیمات فروشگاه', perm: 'settings.manage' },
+      {
+        to: '/print-settings',
+        label: 'قالب چاپ',
+        perm: 'settings.manage',
+        keywords: ['چاپ', 'لوگو', 'مهر', 'رسید', 'فاکتور', 'A5', 'سربرگ'],
+      },
       { to: '/registers', label: 'صندوق‌های فروش', perm: 'settings.manage' },
       { to: '/devices', label: 'آزمایش دستگاه‌ها', perm: 'pos.sell' },
       { to: '/users', label: 'کاربران و نقش‌ها', perm: 'users.manage', feature: 'staff' },
@@ -130,8 +150,8 @@ export const NAV: NavSection[] = [
 
 /** Whether a menu entry or command shows: the user may use it and the store has its part switched on. */
 export const shows =
-  (can: (p: Permission) => boolean, features?: Features) => (x: { perm: Permission; feature?: Feature }) =>
-    can(x.perm) && (!x.feature || !features || features[x.feature]);
+  (can: (p: Permission) => boolean, features?: Features) => (x: { perm?: Permission; feature?: Feature }) =>
+    (!x.perm || can(x.perm)) && (!x.feature || !features || features[x.feature]);
 
 /** The menu as this user sees it: sections with nothing left in them drop out. */
 export function visibleNav(can: (p: Permission) => boolean, features?: Features): NavSection[] {
@@ -144,6 +164,6 @@ export function homeFor(can: (p: Permission) => boolean): string {
   if (can('reports.read')) return '/dashboard';
   if (can('pos.sell')) return '/pos';
   if (can('visitor.orders') && !can('visitor.manage')) return '/visitor';
-  for (const s of NAV) for (const i of s.items) if (can(i.perm)) return i.to;
+  for (const s of NAV) for (const i of s.items) if (i.perm && can(i.perm)) return i.to;
   return '/no-access';
 }

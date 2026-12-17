@@ -140,14 +140,24 @@ export function qtyProblem(item: PosItem, unitId: number | null, qty: number): s
 }
 
 /** Splits what the customer pays into the request's payments; cash change is computed by the server. */
-export type Tender = { cash: number; card: number; transfer: number; credit: number; tendered: number };
+export type Tender = {
+  cash: number;
+  card: number;
+  transfer: number;
+  credit: number;
+  /** Paid by QR code through the gateway (always the whole amount at the register). */
+  online?: number;
+  tendered: number;
+};
 export function paymentsOf(total: number, t: Omit<Tender, 'cash'>) {
-  const cash = total - t.card - t.transfer - t.credit;
+  const online = t.online ?? 0;
+  const cash = total - t.card - t.transfer - t.credit - online;
   const payments = [
     { method: 'cash' as const, amount: cash },
     { method: 'card' as const, amount: t.card },
     { method: 'transfer' as const, amount: t.transfer },
     { method: 'credit' as const, amount: t.credit },
+    { method: 'online' as const, amount: online },
   ].filter((p) => p.amount > 0);
   const problem =
     cash < 0

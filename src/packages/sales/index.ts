@@ -29,6 +29,7 @@ import {
 } from '#contracts/sales.ts';
 import { type Db, isoTs, nextNumber, numberOrWords, pgErrorOf, rows } from '#db/client.ts';
 import { registers, saleLines, salePayments, sales, shifts } from '#db/schema.ts';
+import type { GatewayModule } from '#gateway/index.ts';
 import type { InventoryModule } from '#inventory/index.ts';
 import { todayIso } from '#iran/jalali.ts';
 import { formatMoney, mulDiv, roundTo } from '#iran/money.ts';
@@ -49,9 +50,10 @@ type Deps = {
   catalog: CatalogModule;
   inventory: InventoryModule;
   parties: PartiesModule;
+  gateway: GatewayModule;
 };
 
-export function createSales({ db, settings, accounting, catalog, inventory, parties }: Deps) {
+export function createSales({ db, settings, accounting, catalog, inventory, parties, gateway }: Deps) {
   accounting.addClosingGuard(async (tx) => {
     const [open] = await rows<{ n: number }>(
       tx,
@@ -485,14 +487,29 @@ export function createSales({ db, settings, accounting, catalog, inventory, part
             date,
             lines.map((l, i) => ({ ...l, ...priced.lines[i]! })),
           );
+          // A QR payment is taken by this receipt once; its gateway reference goes on the receipt.
+          const references: (string | null)[] = [];
+          for (const x of paid)
+            references.push(
+              x.method === 'online'
+                ? (
+                    await gateway.claim(tx, {
+                      id: x.onlinePaymentId!,
+                      shiftId: shift.id,
+                      amount: x.amount,
+                      saleId: sale.id,
+                    })
+                  ).refId
+                : (x.reference ?? null),
+            );
           // A fully discounted receipt (total 0 after rounding) has nothing to pay.
           if (paid.length)
             await tx.insert(salePayments).values(
-              paid.map((x) => ({
+              paid.map((x, i) => ({
                 saleId: sale.id,
                 method: x.method,
                 amount: x.amount,
-                reference: x.reference ?? null,
+                reference: references[i] ?? null,
               })),
             );
           return sale.id;

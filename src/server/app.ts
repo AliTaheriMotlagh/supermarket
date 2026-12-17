@@ -17,6 +17,7 @@ import { toErrorResponse } from '#platform/errors.ts';
 import type { System } from '#system/index.ts';
 import { authenticate, body, type Env, SESSION_COOKIE } from './http.ts';
 import { createLiveHub, eventsRoute, idempotency, publishWrites } from './live.ts';
+import { payPages } from './pay-pages.ts';
 import { accountingRoutes } from './routes/accounting.ts';
 import { authRoutes } from './routes/auth.ts';
 import { catalogRoutes } from './routes/catalog.ts';
@@ -118,6 +119,8 @@ export function createApp(system: System, opts: AppOptions = {}) {
     api.route('/', routes);
   api.all('*', (c) => c.json({ error: { code: 'NOT_FOUND', message: 'مسیر درخواست‌شده وجود ندارد' } }, 404));
   app.route('/api', api);
+  // Pages a customer's phone opens for a QR payment, without signing in.
+  app.route('/', payPages(system));
 
   // The built web app; its assets are gzipped at build time (vite.config.ts), never per request.
   // Only the hashed files under /assets may be cached: every other file, the pages above all, is

@@ -75,6 +75,19 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/web/components/sheet-grid.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noRedundantRoles": "off",
+            "useSemanticElements": "off",
+            "useFocusableInteractive": "off",
+            "noNoninteractiveElementToInteractiveRole": "off"
+          }
+        }
+      }
     }
   ]
 }

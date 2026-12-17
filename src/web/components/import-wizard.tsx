@@ -2,7 +2,7 @@
 // which (guessed from headings, then from what the cells hold; the user corrects any guess), and a
 // check that writes nothing before the real import. Products and parties use it.
 import { CircleCheck, FileSpreadsheet, TriangleAlert, Upload } from 'lucide-react';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { searchKey, toEnDigits } from '#iran/text.ts';
 import {
@@ -20,6 +20,7 @@ import {
 } from '#ui/index.ts';
 import { api } from '../lib/api.ts';
 import { downloadCsv } from '../lib/csv.ts';
+import { takeFile } from '../lib/handoff.ts';
 import { ENCODINGS, parseNumber, parseYesNo, readTableFile, type TextEncoding } from '../lib/table-file.ts';
 import { BackLink } from './page.tsx';
 
@@ -163,6 +164,13 @@ export function ImportWizard<R extends ImportResult>({
       toast((e as Error).message, 'error');
     }
   };
+
+  // A sheet sent from the file viewer («ورود کالا» there) opens here at once.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, on arrival
+  useEffect(() => {
+    const handed = takeFile();
+    if (handed) void open(handed);
+  }, []);
 
   const { rows, problems } = useMemo(() => {
     const rows: ImportRow[] = [];

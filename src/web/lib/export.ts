@@ -3,8 +3,11 @@
 // per list in this browser, so the next export of the same list starts from them.
 
 import { formatJalali, formatJalaliDateTime, todayIso } from '#iran/jalali.ts';
-import { toCsv } from './csv.ts';
-import { writeXlsx, type XlsxCell, type XlsxColumn } from './xlsx.ts';
+import { formatNumber, toFaDigits } from '#iran/text.ts';
+import { type CsvCell, toCsv } from './csv.ts';
+import { orientationFor, type TableJob } from './print-job.ts';
+import type { Book } from './sheet.ts';
+import { sheetName, writeXlsx, type XlsxColumn } from './xlsx.ts';
 
 /**
  * How a column's values are given and written: `money` in Rial, `qty` in thousandths, `date` an ISO
@@ -31,7 +34,10 @@ export type ExportPrefs = {
   money: 'toman' | 'rial';
   dates: 'jalali' | 'gregorian';
   totals: boolean;
-  format: 'xlsx' | 'csv';
+  /** A file to download, the print dialog (which also saves a PDF), or the file viewer. */
+  format: 'xlsx' | 'csv' | 'print' | 'view';
+  /** How a print lies on the page; unset, wide tables print across. */
+  orientation?: 'portrait' | 'landscape';
 };
 
 export const DEFAULT_PREFS: Omit<ExportPrefs, 'order' | 'off'> = {
@@ -66,7 +72,7 @@ export function exportTable<T>(columns: ExportColumn<T>[], rows: T[], prefs: Exp
     header: c.kind === 'money' ? `${c.header} (${unit})` : c.header,
     kind: NUMERIC.includes(c.kind ?? 'text') ? 'number' : 'text',
   }));
-  const cell = (c: ExportColumn<T>, row: T): XlsxCell => {
+  const cell = (c: ExportColumn<T>, row: T): string | number | null => {
     const v = c.value(row);
     if (v === null || v === undefined || v === '') return null;
     if (typeof v === 'boolean') return v ? 'بله' : 'خیر';
@@ -105,17 +111,8 @@ export async function exportFile<T>(
 ): Promise<{ name: string; type: string; bytes: Uint8Array }> {
   const t = exportTable(columns, rows, prefs);
   if (prefs.format === 'csv') {
-    const body: XlsxCell[][] = [t.columns.map((c) => c.header), ...t.rows];
-    if (t.totals) {
-      const sums = t.summed.map((on, i) =>
-        on
-          ? Math.round(
-              t.rows.reduce((a, r) => a + (typeof r[i] === 'number' ? (r[i] as number) : 0), 0) * 1000,
-            ) / 1000
-          : null,
-      );
-      body.push(sums.map((v, i) => (i === 0 && v === null ? 'جمع' : v)));
-    }
+    const body: CsvCell[][] = [t.columns.map((c) => c.header), ...t.rows];
+    if (t.totals) body.push(totalsRow(t));
     const text = new TextEncoder().encode(`﻿${toCsv(body)}`);
     return { name: `${name}.csv`, type: 'text/csv;charset=utf-8', bytes: text };
   }
@@ -129,6 +126,47 @@ export async function exportFile<T>(
     name: `${name}.xlsx`,
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     bytes,
+  };
+}
+
+/** Sums of the summed columns (null for the rest), with the first empty cell saying «جمع». */
+function totalsRow(t: ReturnType<typeof exportTable>): (string | number | null)[] {
+  return t.summed.map((on, i) =>
+    on
+      ? Math.round(t.rows.reduce((a, r) => a + (typeof r[i] === 'number' ? (r[i] as number) : 0), 0) * 1000) /
+        1000
+      : i === 0
+        ? 'جمع'
+        : null,
+  );
+}
+
+/** The list as it prints: Persian digits, grouped amounts, its totals once at the end. */
+export function printTable<T>(
+  title: string,
+  columns: ExportColumn<T>[],
+  rows: T[],
+  prefs: ExportPrefs,
+): TableJob {
+  const t = exportTable(columns, rows, prefs);
+  const show = (v: string | number | null) =>
+    v === null ? '' : typeof v === 'number' ? formatNumber(v, { maxDecimals: 3 }) : toFaDigits(v);
+  return {
+    title,
+    subtitle: `${toFaDigits(rows.length)} ردیف`,
+    columns: t.columns.map((c) => ({ header: c.header, numeric: c.kind === 'number' })),
+    rows: t.rows.map((r) => r.map(show)),
+    totals: t.totals ? totalsRow(t).map(show) : null,
+    orientation: prefs.orientation ?? orientationFor(t.columns.length),
+  };
+}
+
+/** The list as a workbook for the file viewer: its header row, then the rows as the file would hold them. */
+export function viewBook<T>(name: string, columns: ExportColumn<T>[], rows: T[], prefs: ExportPrefs): Book {
+  const t = exportTable(columns, rows, prefs);
+  return {
+    name: fileName(name),
+    sheets: [{ name: sheetName(name), header: true, rows: [t.columns.map((c) => c.header), ...t.rows] }],
   };
 }
 

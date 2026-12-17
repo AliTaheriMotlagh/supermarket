@@ -83,9 +83,11 @@ describe('Ctrl+K', () => {
     open();
     fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toHaveLength(2);
+    // The file viewer needs no permission: it never touches the server.
+    expect(options).toHaveLength(3);
     expect(options[0]).toContain('صندوق فروش');
-    expect(options[1]).toContain('آزمایش دستگاه‌ها');
+    expect(options[1]).toContain('باز کردن فایل اکسل');
+    expect(options[2]).toContain('آزمایش دستگاه‌ها');
   });
 });
 

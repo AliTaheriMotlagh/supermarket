@@ -156,3 +156,91 @@ describe('paying a receipt', () => {
     expect(onPay.mock.calls[0]![0].print).toBe(false);
   });
 });
+
+describe('paying by QR code', () => {
+  const pending = {
+    id: 7,
+    clientUuid: 'x',
+    amount: 1_500_000,
+    status: 'pending',
+    provider: 'simulator',
+    payUrl: 'http://192.168.1.20:3000/pay/sim/SIMABC',
+    refId: null,
+    cardPan: null,
+    message: null,
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    paidAt: null,
+    saleId: null,
+  };
+  const calls: string[] = [];
+  let answers: Record<string, unknown>[] = [];
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    calls.length = 0;
+  });
+
+  const serve = (...statusAnswers: Record<string, unknown>[]) => {
+    answers = statusAnswers;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const call = `${init?.method ?? 'GET'} ${url}`;
+        calls.push(call);
+        const body =
+          call === 'POST /api/pos/online-payments'
+            ? pending
+            : call.endsWith('/cancel')
+              ? { ...pending, status: 'cancelled' }
+              : (answers.shift() ?? pending);
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+  };
+
+  it('is not offered when the store has not set it up', () => {
+    open();
+    expect(screen.queryByRole('radio', { name: /QR/ })).toBeNull();
+  });
+
+  it('F5 picks it; the code shows, here and on the customer display, and the paid payment saves the sale', async () => {
+    serve(pending, { ...pending, status: 'paid', refId: '201', paidAt: new Date().toISOString() });
+    const onQr = vi.fn();
+    const { onPay } = open({ online: null, onQr });
+    fireEvent.keyDown(window, { key: 'F5' });
+    expect(screen.getByRole('radio', { name: /QR/ }).getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: /نمایش QR پرداخت/ }));
+    expect(await screen.findByRole('img', { name: /پرداخت ۱۵۰,۰۰۰ تومان با QR/ })).toBeTruthy();
+    expect(onQr).toHaveBeenCalledWith({ url: pending.payUrl, total: 1_500_000 });
+    // While it waits, another method cannot be picked.
+    expect((screen.getByRole('radio', { name: /نقد/ }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(onPay).toHaveBeenCalledTimes(1), { timeout: 6000 });
+    expect(onPay.mock.calls[0]![0].payments).toEqual([
+      { method: 'online', amount: 1_500_000, onlinePaymentId: 7 },
+    ]);
+    expect(onQr).toHaveBeenLastCalledWith(null);
+    expect(calls.filter((c) => c === 'GET /api/pos/online-payments/7').length).toBeGreaterThanOrEqual(2);
+  }, 10_000);
+
+  it('the reason shows when the store cannot take it now', async () => {
+    open({ online: 'حساب بانکی درگاه پرداخت در تنظیمات انتخاب نشده است' });
+    const tile = screen.getByRole('radio', { name: /QR/ }) as HTMLButtonElement;
+    expect(tile.disabled).toBe(true);
+    expect(tile.title).toMatch(/حساب بانکی درگاه/);
+  });
+
+  it('closing while it waits cancels the payment on the server first', async () => {
+    serve();
+    const { onClose } = open({ online: null });
+    fireEvent.keyDown(window, { key: 'F5' });
+    await userEvent.click(screen.getByRole('button', { name: /نمایش QR پرداخت/ }));
+    await screen.findByRole('img', { name: /با QR/ });
+    await userEvent.click(screen.getByRole('button', { name: 'لغو QR' }));
+    await waitFor(() => expect(calls).toContain('POST /api/pos/online-payments/7/cancel'));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

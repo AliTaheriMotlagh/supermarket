@@ -16,7 +16,14 @@ type Totals = {
   rounding: number;
   cost: number;
 };
-type Money = { kind: 'sale' | 'return'; method: PaymentMethod; customerId: number | null; amount: number };
+type Money = {
+  kind: 'sale' | 'return';
+  method: PaymentMethod;
+  customerId: number | null;
+  /** For QR payments: the account the gateway settled into. */
+  bankAccountId: number | null;
+  amount: number;
+};
 
 export type ShiftFigures = { sales: Totals; returns: Totals; money: Money[] };
 
@@ -31,9 +38,11 @@ export async function shiftFigures(tx: Db, shiftId: number): Promise<ShiftFigure
   );
   const money = await rows<Money>(
     tx,
-    sql`select s.kind, p.method, s.customer_id as "customerId", sum(p.amount) as amount
+    sql`select s.kind, p.method, s.customer_id as "customerId", o.bank_account_id as "bankAccountId",
+          sum(p.amount) as amount
         from sale_payments p join sales s on s.id = p.sale_id
-        where s.shift_id = ${shiftId} group by s.kind, p.method, s.customer_id`,
+        left join online_payments o on o.sale_id = s.id and p.method = 'online'
+        where s.shift_id = ${shiftId} group by s.kind, p.method, s.customer_id, o.bank_account_id`,
   );
   return {
     sales: totals.find((t) => t.kind === 'sale') ?? ZERO,
@@ -44,7 +53,7 @@ export async function shiftFigures(tx: Db, shiftId: number): Promise<ShiftFigure
 
 /** Net amount per payment method (sales minus refunds). */
 export function byMethod(f: ShiftFigures): Record<PaymentMethod, number> {
-  const out: Record<PaymentMethod, number> = { cash: 0, card: 0, transfer: 0, credit: 0 };
+  const out: Record<PaymentMethod, number> = { cash: 0, card: 0, transfer: 0, credit: 0, online: 0 };
   for (const m of f.money) out[m.method] += m.kind === 'sale' ? m.amount : -m.amount;
   return out;
 }
@@ -71,6 +80,8 @@ export function shiftEntries(
       entries.push({ account: 'cash', detail: { kind: 'cash_box', refId: funds.cashBoxId }, amount });
     else if (m.method === 'credit')
       entries.push({ account: 'receivable', detail: { kind: 'party', refId: m.customerId! }, amount });
+    else if (m.method === 'online')
+      entries.push({ account: 'bank', detail: { kind: 'bank', refId: m.bankAccountId! }, amount });
     else entries.push({ account: 'bank', detail: { kind: 'bank', refId: funds.bankAccountId! }, amount });
   }
   if (variance)

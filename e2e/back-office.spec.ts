@@ -296,7 +296,7 @@ for (const role of ['cashier', 'manager', 'accountant', 'warehouse', 'purchaser'
     const me = (await (await page.request.get('/api/auth/me')).json()) as { permissions: string[] };
     const may = new Set(me.permissions);
     const menu = NAV.flatMap((s) => s.items)
-      .filter((i) => may.has(i.perm))
+      .filter((i) => !i.perm || may.has(i.perm))
       .map((i) => i.to);
     if (role !== 'cashier' && role !== 'visitor') expect(menu.length, role).toBeGreaterThan(3);
     for (const path of [home, ...menu]) {

@@ -184,6 +184,107 @@ describe('preferences', () => {
   });
 });
 
+describe('store pictures', () => {
+  // The smallest PNG there is: one transparent pixel.
+  const png = Uint8Array.from(
+    atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='),
+    (ch) => ch.charCodeAt(0),
+  );
+  const put = (cookie: string, kind: string, bytes: Uint8Array, type = 'image/png') =>
+    app.request(`/api/settings/images/${kind}`, {
+      method: 'PUT',
+      headers: { cookie, 'content-type': type },
+      body: bytes as Uint8Array<ArrayBuffer>,
+    });
+
+  test('the manager uploads a logo; every screen can show it; removing it leaves none', async () => {
+    const admin = await login('admin', 'admin1234');
+    const cashier = await createUser(admin, 'pics1', 'cashier');
+    expect((await call('GET', '/api/settings/images', { cookie: cashier })).json).toEqual({
+      logo: null,
+      stamp: null,
+    });
+
+    expect((await put(cashier, 'logo', png)).status).toBe(403);
+    const res = await put(admin, 'logo', png);
+    expect(res.status).toBe(200);
+    const versions = (await res.json()) as { logo: string | null };
+    expect(versions.logo).toEqual(expect.any(String));
+
+    const got = await app.request('/api/settings/images/logo', { headers: { cookie: cashier } });
+    expect(got.status).toBe(200);
+    expect(got.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(png);
+    const again = await app.request('/api/settings/images/logo', {
+      headers: { cookie: cashier, 'if-none-match': got.headers.get('etag')! },
+    });
+    expect(again.status).toBe(304);
+
+    const del = await call('DELETE', '/api/settings/images/logo', {
+      cookie: admin,
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(del.json.logo).toBeNull();
+    expect((await call('GET', '/api/settings/images/logo', { cookie: cashier })).status).toBe(404);
+  });
+
+  test('refuses what is not a picture, a picture too big, and an unknown kind, in Persian', async () => {
+    const admin = await login('admin', 'admin1234');
+    const text = await put(admin, 'logo', new TextEncoder().encode('<svg onload=alert(1)>'), 'image/svg+xml');
+    expect(text.status).toBe(422);
+    expect(((await text.json()) as { error: { message: string } }).error.message).toMatch(/PNG یا JPEG/);
+    const big = new Uint8Array(400 * 1024);
+    big.set(png.subarray(0, 8));
+    const tooBig = await put(admin, 'stamp', big);
+    expect(tooBig.status).toBe(422);
+    expect(((await tooBig.json()) as { error: { message: string } }).error.message).toMatch(/۳۰۰ کیلوبایت/);
+    expect((await put(admin, 'cover', png)).status).toBe(404);
+  });
+});
+
+describe('QR payment pages a customer opens', () => {
+  test('the return page needs no sign-in and escapes the store name', async () => {
+    const admin = await login('admin', 'admin1234');
+    const settings = (await call('GET', '/api/settings', { cookie: admin })).json;
+    await call('PUT', '/api/settings', {
+      cookie: admin,
+      body: { ...settings, store: { ...settings.store, name: '<script>alert(1)</script> شیراز' } },
+    });
+    const ok = await app.request('/pay/return?Authority=A1&Status=OK');
+    expect(ok.status).toBe(200);
+    const html = await ok.text();
+    expect(html).toContain('پرداخت انجام شد');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; شیراز');
+    expect(html).not.toContain('<script>');
+    expect(await (await app.request('/pay/return?Status=NOK')).text()).toContain('پرداخت انجام نشد');
+    await call('PUT', '/api/settings', { cookie: admin, body: settings });
+  });
+
+  test('the training gateway shows the amount, and an unknown payment is a 404', async () => {
+    const { simulatorDriver } = await import('#gateway/index.ts');
+    const started = await simulatorDriver({ base: 'http://shop.local' }).start({
+      amount: 1_250_000,
+      description: 'خرید از <b>فروشگاه</b>',
+      callbackUrl: 'http://shop.local/pay/return',
+      orderId: 'POS-1',
+    });
+    const path = new URL(started.payUrl).pathname;
+    const page = await (await app.request(path)).text();
+    expect(page).toContain('۱۲۵,۰۰۰ تومان');
+    expect(page).toContain('&lt;b&gt;فروشگاه&lt;/b&gt;');
+    const paid = await app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'pay=1',
+    });
+    expect(paid.status).toBe(303);
+    expect(paid.headers.get('location')).toMatch(
+      /^http:\/\/shop\.local\/pay\/return\?Authority=SIM\w+&Status=OK$/,
+    );
+    expect((await app.request('/pay/sim/NOPE')).status).toBe(404);
+  });
+});
+
 describe('errors and protection', () => {
   test('validation errors are Persian, with field details', async () => {
     const admin = await login('admin', 'admin1234');

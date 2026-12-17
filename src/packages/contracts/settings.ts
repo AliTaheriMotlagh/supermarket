@@ -62,6 +62,50 @@ export const SettingsSchema = z.object({
         .default('200'),
     })
     .prefault({}),
+  /** How receipts and A4/A5 documents print (قالب چاپ); the logo and stamp images are kept apart. */
+  print: z
+    .object({
+      /** Paper of invoices, quotes, purchases and vouchers. */
+      paper: z.enum(['a4', 'a5']).default('a4'),
+      textSize: z.enum(['small', 'normal', 'large']).default('normal'),
+      /** The store's logo at the head of receipts and documents, once one is uploaded. */
+      logo: z.boolean().default(true),
+      /** The store's stamp image over the seller's signature box, once one is uploaded. */
+      stamp: z.boolean().default(true),
+      productCode: z.boolean().default(true),
+      amountInWords: z.boolean().default(true),
+      signatures: z.boolean().default(true),
+      /** Printed under every invoice and quote: terms of sale, returns, bank account for payment. */
+      terms: z.string().trim().max(600, 'متن پایین فاکتور حداکثر ۶۰۰ حرف است').default(''),
+      /** A line under the store's name on receipts: an Instagram page, a website, opening hours. */
+      receiptHeader: z.string().trim().max(120, 'متن زیر نام فروشگاه حداکثر ۱۲۰ حرف است').default(''),
+      /** The receipt number as a barcode, for a quick return at the register. */
+      receiptBarcode: z.boolean().default(true),
+      /** Each line's code on the receipt. */
+      receiptProductCode: z.boolean().default(false),
+    })
+    .prefault({}),
+  /** Payment by QR code through an internet payment gateway (درگاه پرداخت شاپرک). */
+  gateway: z
+    .object({
+      provider: z.enum(['none', 'zarinpal', 'simulator']).default('none'),
+      /** مرچنت کد: the 36-character code the gateway gave the store. */
+      merchantId: z
+        .string()
+        .trim()
+        .regex(
+          /^([0-9a-fA-F-]{36})?$/,
+          'مرچنت کد ۳۶ حرف و رقم انگلیسی است (مثل xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)',
+        )
+        .default(''),
+      /** The gateway's test environment: nothing is really charged. */
+      sandbox: z.boolean().default(false),
+      /** The bank account the gateway settles into. */
+      bankAccountId: z.number().int().positive().nullable().default(null),
+      /** Where the payer lands after paying: a page on the website registered with the gateway. */
+      returnUrl: z.union([z.url('نشانی بازگشت نامعتبر است'), z.literal('')]).default(''),
+    })
+    .prefault({}),
   /** Electronic invoices to سامانه مؤدیان. The signing key and certificate are files on the server. */
   moadian: z
     .object({
@@ -126,6 +170,15 @@ export const FEATURES: Record<Feature, { label: string; hint: string }> = {
     hint: 'صندوقدار می‌تواند مبلغ را به حساب مشتری بگذارد.',
   },
 };
+
+/** Pictures a store uploads for its prints (and its page on the marketplace). */
+export const STORE_IMAGES = ['logo', 'stamp'] as const;
+export type StoreImageKind = (typeof STORE_IMAGES)[number];
+/** When each picture last changed (a version for its URL), or null when there is none. */
+export type StoreImages = Record<StoreImageKind, string | null>;
+/** A picture is stored as sent; the browser shrinks it first. */
+export const MAX_STORE_IMAGE_BYTES = 300 * 1024;
+export const STORE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 
 /**
  * The first-start steps of a new store, in order (the dashboard's «شروع کار»): store details, a bank

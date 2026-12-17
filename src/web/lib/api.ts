@@ -68,11 +68,11 @@ async function send(
         method === 'GET'
           ? undefined
           : {
-              'content-type': 'application/json',
+              'content-type': body instanceof Blob ? body.type : 'application/json',
               'x-client-id': CLIENT_ID,
               ...(key ? { 'idempotency-key': key } : {}),
             },
-      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+      body: method === 'GET' ? undefined : body instanceof Blob ? body : JSON.stringify(body ?? {}),
     });
     connection.online(true);
     return res;
@@ -123,5 +123,7 @@ export const api = {
     request<T>('POST', path, body, undefined, opts),
   put: <T>(path: string, body: unknown, opts?: WriteOptions) =>
     request<T>('PUT', path, body, undefined, opts),
+  /** Sends a file's bytes as they are (a picture), with its own content type. */
+  upload: <T>(path: string, file: Blob) => request<T>('PUT', path, file),
   del: <T>(path: string, opts?: WriteOptions) => request<T>('DELETE', path, undefined, undefined, opts),
 };

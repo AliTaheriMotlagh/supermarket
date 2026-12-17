@@ -15,7 +15,8 @@ export type Command = {
   /** Shown beside the label: the menu section, or «ثبت سریع» for a new document. */
   group: string;
   to: string;
-  perm: Permission;
+  /** None for a tool that needs nothing from the server. */
+  perm?: Permission;
   /** The switchable part of the program it belongs to. */
   feature?: Feature;
   /** Other words people look for it by. */
@@ -140,6 +141,7 @@ export function commandsFor(can: (p: Permission) => boolean, features?: Features
       to: i.to,
       perm: i.perm,
       feature: i.feature,
+      keywords: i.keywords,
     })),
   );
   const seen = new Set(pages.map((p) => p.to));

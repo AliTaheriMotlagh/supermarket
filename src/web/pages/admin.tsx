@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { AuditEntry, Role, User } from '#contracts/auth.ts';
 import type { Page } from '#contracts/common.ts';
+import { GATEWAY_PROVIDERS } from '#contracts/gateway.ts';
 import type { Warehouse } from '#contracts/inventory.ts';
 import { PERMISSION_GROUPS, PERMISSIONS, type Permission } from '#contracts/permissions.ts';
 import { CARD_READER_DRIVERS, type Register } from '#contracts/sales.ts';
@@ -58,6 +59,7 @@ const SETTINGS_SECTIONS = [
   ['store', 'فروشگاه'],
   ['features', 'امکانات'],
   ['pos', 'صندوق فروش'],
+  ['gateway', 'پرداخت با QR'],
   ['tax', 'مالیات'],
   ['moadian', 'سامانه مؤدیان'],
   ['scale', 'ترازو و بارکد'],
@@ -234,6 +236,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
             />
           </div>
         </FormSection>
+        <GatewaySection value={v.gateway} onChange={(patch) => set('gateway', patch)} err={err} />
         <FormSection id="settings-tax" title="مالیات">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Field
@@ -1186,6 +1189,119 @@ function DesktopBackups() {
       <p className="mt-2 text-xs text-ink-3">
         تغییر پوشه و بازگردانی، سرور را دوباره راه‌اندازی می‌کند و صندوق‌ها چند ثانیه منتظر می‌مانند.
       </p>
+    </FormSection>
+  );
+}
+
+/**
+ * «پرداخت با QR»: the store's internet payment gateway. The customer scans a code at the register and
+ * pays on their phone; the money settles into the chosen bank account.
+ */
+function GatewaySection({
+  value,
+  onChange,
+  err,
+}: {
+  value: Settings['gateway'];
+  onChange: (patch: Partial<Settings['gateway']>) => void;
+  err: (path: string) => string | undefined;
+}) {
+  const banks = (useApi<BankAccount[]>('/bank-accounts').data ?? []).filter((b) => b.isActive);
+  const on = value.provider !== 'none';
+  return (
+    <FormSection id="settings-gateway" title="پرداخت با QR (درگاه پرداخت اینترنتی)">
+      <div className="flex flex-col gap-4">
+        <p className="text-sm leading-7 text-ink-2">
+          مشتری کدی را که صندوق نشان می‌دهد با دوربین گوشی اسکن می‌کند و مبلغ را در درگاه بانکی (شاپرک)
+          می‌پردازد؛ فروش پس از تأیید پرداخت خودش ثبت می‌شود. برای درگاه واقعی، از زرین‌پال مرچنت کد بگیرید.
+        </p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Field label="درگاه">
+            {(id) => (
+              <Select
+                id={id}
+                value={value.provider}
+                onChange={(e) => onChange({ provider: e.target.value as Settings['gateway']['provider'] })}
+              >
+                {Object.entries(GATEWAY_PROVIDERS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          {on && (
+            <Field
+              label="حساب بانکی درگاه"
+              error={err('gateway.bankAccountId')}
+              hint="پول پرداخت‌های QR به این حساب واریز می‌شود."
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  value={value.bankAccountId ?? ''}
+                  onChange={(e) =>
+                    onChange({ bankAccountId: e.target.value ? Number(e.target.value) : null })
+                  }
+                >
+                  <option value="">انتخاب کنید…</option>
+                  {banks.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.bankName})
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          )}
+          {value.provider === 'zarinpal' && (
+            <Field label="مرچنت کد" error={err('gateway.merchantId')}>
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  value={value.merchantId}
+                  onChange={(e) => onChange({ merchantId: e.target.value })}
+                />
+              )}
+            </Field>
+          )}
+          {value.provider === 'zarinpal' && (
+            <Field
+              label="نشانی بازگشت پس از پرداخت"
+              className="md:col-span-2"
+              error={err('gateway.returnUrl')}
+              hint="صفحه‌ای روی دامنه‌ای که در زرین‌پال ثبت کرده‌اید (مثلاً https://shop.ir/pay). خالی: صفحه همین برنامه، که فقط با دامنه ثبت‌شده کار می‌کند."
+            >
+              {(id) => (
+                <TextInput
+                  id={id}
+                  dir="ltr"
+                  placeholder="https://"
+                  value={value.returnUrl}
+                  onChange={(e) => onChange({ returnUrl: e.target.value })}
+                />
+              )}
+            </Field>
+          )}
+        </div>
+        {value.provider === 'zarinpal' && (
+          <Switch
+            label="محیط آزمایشی زرین‌پال (sandbox)"
+            hint="پولی جابه‌جا نمی‌شود؛ برای آزمودن پیش از راه‌اندازی."
+            checked={value.sandbox}
+            onChange={(sandbox) => onChange({ sandbox })}
+          />
+        )}
+        {value.provider === 'simulator' && (
+          <p className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn-soft-ink">
+            شبیه‌ساز برای آموزش است: صفحه پرداخت روی همین سرور باز می‌شود و پولی جابه‌جا نمی‌شود. گوشی باید به
+            شبکه فروشگاه وصل باشد.
+          </p>
+        )}
+      </div>
     </FormSection>
   );
 }

@@ -39,6 +39,19 @@ export const settings = pgTable('settings', {
   updatedAt: now(),
 });
 
+/** The store's pictures (logo, stamp): small images, sent as stored. Owned by #settings. */
+export const storeImages = pgTable(
+  'store_images',
+  {
+    kind: text().primaryKey(),
+    mime: text().notNull(),
+    /** Base64 of the image's bytes. */
+    data: text().notNull(),
+    updatedAt: now(),
+  },
+  (t) => [check('store_images_mime', sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp')`)],
+);
+
 /** Gapless per-key counters for document numbers (row-locked inside the posting transaction). */
 export const docSequences = pgTable('doc_sequences', {
   key: text().primaryKey(),
@@ -766,7 +779,7 @@ export const salePayments = pgTable(
     saleId: ref()
       .notNull()
       .references(() => sales.id, { onDelete: 'cascade' }),
-    method: text({ enum: ['cash', 'card', 'transfer', 'credit'] }).notNull(),
+    method: text({ enum: ['cash', 'card', 'transfer', 'credit', 'online'] }).notNull(),
     amount: amount(),
     reference: text(),
   },
@@ -988,6 +1001,51 @@ export const taxInvoices = pgTable(
 );
 
 /** Every request sent to a register's card reader, approved or not: the trail for disputes. */
+/**
+ * Payments by QR code through the internet gateway (#gateway). A row is the store's request; it is
+ * verified with the gateway only while the register still wants it, and a receipt claims it once.
+ */
+export const onlinePayments = pgTable(
+  'online_payments',
+  {
+    id: pk(),
+    clientUuid: text().notNull().unique(),
+    provider: text({ enum: ['zarinpal', 'simulator'] }).notNull(),
+    sandbox: boolean().notNull().default(false),
+    registerId: ref().references(() => registers.id),
+    shiftId: ref().references(() => shifts.id),
+    /** The account the gateway settles into, as set when the payment started. */
+    bankAccountId: ref()
+      .notNull()
+      .references(() => bankAccounts.id),
+    amount: amount(),
+    status: text({ enum: ['pending', 'paid', 'failed', 'expired', 'cancelled'] })
+      .notNull()
+      .default('pending'),
+    /** The gateway's id of the request (Authority). */
+    authority: text().unique(),
+    payUrl: text(),
+    refId: text(),
+    cardPan: text(),
+    message: text(),
+    createdBy: ref().references(() => users.id),
+    createdAt: now(),
+    expiresAt: instant().notNull(),
+    checkedAt: instant(),
+    paidAt: instant(),
+    /** The receipt that took this payment; one receipt per payment. */
+    saleId: ref()
+      .unique()
+      .references(() => sales.id),
+  },
+  (t) => [
+    index().on(t.shiftId),
+    index().on(t.status),
+    check('online_payments_amount', sql`${t.amount} > 0`),
+    check('online_payments_paid', sql`${t.status} <> 'paid' or ${t.refId} is not null`),
+  ],
+);
+
 export const cardTransactions = pgTable(
   'card_transactions',
   {

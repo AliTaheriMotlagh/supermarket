@@ -20,6 +20,7 @@ import {
   stockDocs,
   users,
 } from '#db/schema.ts';
+import { createGateway, type DriverFor } from '#gateway/index.ts';
 import { createInventory } from '#inventory/index.ts';
 import { todayIso } from '#iran/jalali.ts';
 import { createMoadian, type MoadianConnection } from '#moadian/index.ts';
@@ -37,6 +38,10 @@ export type SystemOptions = {
   moadian?: MoadianConnection | null;
   /** Replaces the card reader drivers (tests). */
   cardDriver?: (config: CardReaderConfig) => CardDriver;
+  /** Replaces the payment gateway drivers (tests). */
+  gatewayDriver?: DriverFor;
+  /** The gateway's clock (tests move time on: checks, expiry). */
+  clock?: () => Date;
 };
 
 export function createSystem(db: Db, opts: SystemOptions = {}) {
@@ -47,7 +52,8 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
   const catalog = createCatalog({ db, settings });
   const inventory = createInventory({ db, settings, accounting });
   const treasury = createTreasury({ db, accounting });
-  const sales = createSales({ db, settings, accounting, catalog, inventory, parties });
+  const gateway = createGateway({ db, settings, driverFor: opts.gatewayDriver, now: opts.clock });
+  const sales = createSales({ db, settings, accounting, catalog, inventory, parties, gateway });
   const purchasing = createPurchasing({ db, settings, accounting, catalog, inventory, parties });
   const quotes = createQuotes({ db, settings, catalog, parties, sales });
   const visitors = createVisitors({ db, accounting, catalog, parties, sales });
@@ -71,6 +77,7 @@ export function createSystem(db: Db, opts: SystemOptions = {}) {
     reports,
     moadian,
     cardReader,
+    gateway,
 
     /** Which first-start steps the store has done (read only; each is "is there at least one…"). */
     async setupProgress(): Promise<SetupProgress> {

@@ -215,6 +215,23 @@ _Avoid_: driver, middleware
 The number a **Card reader** returns for an approved charge (شماره مرجع، RRN), recorded on the **Receipt**'s card payment.
 _Avoid_: tracking code, transaction id
 
+## QR payments
+
+**Payment gateway**:
+A bank's internet payment page (درگاه پرداخت، IPG) the store opens a payment on; the customer pays there on their own phone, and the money settles into the store's **Bank account** for the gateway.
+_Avoid_: IPG (in screens), PSP (that is the company behind it)
+
+**QR payment**:
+Paying a whole **Receipt** by scanning the code the **Register** shows (پرداخت با QR): the code opens the **Payment gateway**'s page for that amount.
+_Avoid_: online payment, mobile payment
+
+**Verify**:
+The step that keeps a **QR payment**'s money: the store confirms it with the **Payment gateway**. A payment never verified goes back to the payer, so the store verifies only while the **Register** still waits for it.
+_Avoid_: confirm, settle
+
+**Tracking number**:
+The number the **Payment gateway** gives a verified **QR payment** (شماره پیگیری), recorded on the **Receipt**'s payment.
+
 ## Books
 
 **Account**:

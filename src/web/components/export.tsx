@@ -1,9 +1,11 @@
 // «خروجی اکسل» on every list and report: a button that opens a short dialog (which columns, in what
-// order, Toman or Rial, Jalali or Gregorian dates, a totals row, .xlsx or .csv, the file's name) and
-// downloads the file. The choices stay with the list in this browser for next time.
+// order, Toman or Rial, Jalali or Gregorian dates, a totals row) and sends the list on: an Excel or
+// CSV file, the print dialog (which also saves a PDF), or the file viewer, for a computer without
+// Excel. The choices stay with the list in this browser for next time.
 
-import { ArrowDown, ArrowUp, Download } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Eye, Printer } from 'lucide-react';
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Button,
   Checkbox,
@@ -17,6 +19,7 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { api, type Query } from '../lib/api.ts';
+import { isDesktop, printDocument } from '../lib/desktop.ts';
 import {
   arrange,
   download,
@@ -25,8 +28,12 @@ import {
   exportFile,
   fileName,
   loadPrefs,
+  printTable,
   savePrefs,
+  viewBook,
 } from '../lib/export.ts';
+import { handOff } from '../lib/handoff.ts';
+import { orientationFor, saveTableJob } from '../lib/print-job.ts';
 
 export type { ExportColumn } from '../lib/export.ts';
 
@@ -91,12 +98,14 @@ function ExportDialog<T>({
   onClose: () => void;
 }) {
   const { toast } = useFeedback();
+  const navigate = useNavigate();
   const [prefs, setPrefs] = useState<ExportPrefs>(() => loadPrefs(name, columns, defaults));
   const [file, setFile] = useState(() => fileName(name));
   const [busy, setBusy] = useState(false);
   const list = arrange(columns, prefs);
   const kinds = new Set(columns.map((c) => c.kind ?? 'text'));
   const chosen = list.filter((c) => c.on).length;
+  const toFile = prefs.format === 'xlsx' || prefs.format === 'csv';
   const set = (patch: Partial<ExportPrefs>) => setPrefs((p) => ({ ...p, ...patch }));
   const move = (key: string, by: -1 | 1) => {
     const keys = list.map((c) => c.column.key);
@@ -117,10 +126,24 @@ function ExportDialog<T>({
     setBusy(true);
     try {
       const data = typeof rows === 'function' ? await rows() : rows;
-      const out = await exportFile(file.trim() || fileName(name), columns, data, prefs);
-      download(out);
       savePrefs(name, prefs);
-      toast(`فایل با ${fa(data.length)} ردیف آماده شد`);
+      if (prefs.format === 'print') {
+        saveTableJob(printTable(name, columns, data, prefs));
+        printDocument('/print/table');
+      } else if (prefs.format === 'view') {
+        handOff({ to: 'viewer', book: viewBook(name, columns, data, prefs) });
+        onClose();
+        navigate('/files');
+        return;
+      } else {
+        const out = await exportFile(file.trim() || fileName(name), columns, data, prefs);
+        download(out);
+        toast(
+          isDesktop()
+            ? `«${out.name}» با ${fa(data.length)} ردیف در پوشه Downloads ذخیره شد`
+            : `فایل با ${fa(data.length)} ردیف آماده شد`,
+        );
+      }
       onClose();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -145,8 +168,21 @@ function ExportDialog<T>({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             انصراف
           </Button>
-          <Button onClick={run} loading={busy} disabled={chosen === 0} icon={<Download className="size-4" />}>
-            دریافت فایل
+          <Button
+            onClick={run}
+            loading={busy}
+            disabled={chosen === 0}
+            icon={
+              prefs.format === 'print' ? (
+                <Printer className="size-4" />
+              ) : prefs.format === 'view' ? (
+                <Eye className="size-4" />
+              ) : (
+                <Download className="size-4" />
+              )
+            }
+          >
+            {prefs.format === 'print' ? 'چاپ' : prefs.format === 'view' ? 'نمایش' : 'دریافت فایل'}
           </Button>
         </>
       }
@@ -197,6 +233,22 @@ function ExportDialog<T>({
         </section>
 
         <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Choice label="خروجی به">
+              <Segmented
+                label="خروجی به"
+                fill
+                value={prefs.format}
+                onChange={(format) => set({ format })}
+                options={[
+                  { value: 'xlsx', label: 'اکسل' },
+                  { value: 'csv', label: 'CSV' },
+                  { value: 'print', label: 'چاپ یا PDF' },
+                  { value: 'view', label: 'نمایش در برنامه' },
+                ]}
+              />
+            </Choice>
+          </div>
           {kinds.has('money') && (
             <Choice label="مبالغ">
               {
@@ -229,24 +281,31 @@ function ExportDialog<T>({
               }
             </Choice>
           )}
-          <Choice label="قالب فایل">
-            {
+          {prefs.format === 'print' && (
+            <Choice label="برگه">
               <Segmented
-                label="قالب فایل"
+                label="برگه"
                 fill
-                value={prefs.format}
-                onChange={(format) => set({ format })}
+                value={prefs.orientation ?? orientationFor(chosen)}
+                onChange={(orientation) => set({ orientation })}
                 options={[
-                  { value: 'xlsx', label: 'اکسل (xlsx)' },
-                  { value: 'csv', label: 'CSV' },
+                  { value: 'portrait', label: 'ایستاده' },
+                  { value: 'landscape', label: 'خوابیده' },
                 ]}
               />
-            }
-          </Choice>
-          <Field label="نام فایل">
-            {(id) => <TextInput id={id} value={file} onChange={(e) => setFile(e.target.value)} />}
-          </Field>
+            </Choice>
+          )}
+          {toFile && (
+            <Field label="نام فایل">
+              {(id) => <TextInput id={id} value={file} onChange={(e) => setFile(e.target.value)} />}
+            </Field>
+          )}
         </div>
+        {prefs.format === 'print' && (
+          <p className="text-sm text-ink-3">
+            برای PDF، در پنجره چاپ «ذخیره به‌صورت PDF» (Save as PDF) را به‌جای چاپگر انتخاب کنید.
+          </p>
+        )}
         {(kinds.has('money') || kinds.has('qty') || kinds.has('number')) && (
           <Switch label="سطر جمع در پایان" checked={prefs.totals} onChange={(totals) => set({ totals })} />
         )}

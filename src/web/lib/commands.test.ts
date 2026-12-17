@@ -16,7 +16,7 @@ describe('the command palette', () => {
     const reports = REPORTS.filter((r) => !pages.has(r.to));
     expect(all.length).toBe(ACTIONS.length + pages.size + reports.length);
     const cashier = commandsFor((p: Permission) => p === 'pos.sell' || p === 'pos.shifts');
-    expect(cashier.map((c) => c.to)).toEqual(['/pos', '/shifts', '/devices']);
+    expect(cashier.map((c) => c.to)).toEqual(['/pos', '/shifts', '/files', '/devices']);
   });
 
   it('leaves out the parts of the program the store switched off', () => {

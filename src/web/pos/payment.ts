@@ -6,15 +6,22 @@
 import { formatMoney } from '#iran/money.ts';
 import { paymentsOf } from './cart.ts';
 
-export type Method = 'cash' | 'card' | 'transfer' | 'credit';
-export const METHODS: readonly Method[] = ['cash', 'card', 'transfer', 'credit'];
+export type Method = 'cash' | 'card' | 'transfer' | 'credit' | 'online';
+export const METHODS: readonly Method[] = ['cash', 'card', 'transfer', 'credit', 'online'];
 /** The register's keys for «all of it by …». */
-export const METHOD_KEYS: Record<Method, string> = { cash: 'F6', card: 'F7', transfer: 'F8', credit: 'F9' };
+export const METHOD_KEYS: Record<Method, string> = {
+  cash: 'F6',
+  card: 'F7',
+  transfer: 'F8',
+  credit: 'F9',
+  online: 'F5',
+};
 export const METHOD_LABEL: Record<Method, string> = {
   cash: 'نقد',
   card: 'کارتخوان',
   transfer: 'کارت به کارت',
   credit: 'نسیه',
+  online: 'QR',
 };
 
 export type PayDraft = {
@@ -48,6 +55,8 @@ export type PayContext = {
   hasCustomer: boolean;
   /** The register settles card and card-to-card payments into a bank account. */
   bankLinked: boolean;
+  /** The store takes QR payments (null: on, or why not; undefined: not set up, so not shown). */
+  online?: string | null;
 };
 
 export const NO_BANK =
@@ -58,24 +67,33 @@ export const NEEDS_CUSTOMER = 'برای فروش نسیه، مشتری را ان
 export function methodBlocked(m: Method, ctx: PayContext): string | null {
   if ((m === 'card' || m === 'transfer') && !ctx.bankLinked) return NO_BANK;
   if (m === 'credit' && !ctx.canCredit) return 'اجازه فروش نسیه ندارید';
+  if (m === 'online' && ctx.online !== null) return ctx.online ?? 'پرداخت با QR روشن نشده است';
   return null;
 }
 
-/** The non-cash amounts of a draft; in a single-method draft that method takes the total. */
-export function amountsOf(total: number, d: PayDraft): { card: number; transfer: number; credit: number } {
+/**
+ * The non-cash amounts of a draft; in a single-method draft that method takes the total. QR payment
+ * is single-method only: the customer pays the whole receipt on their phone.
+ */
+export function amountsOf(
+  total: number,
+  d: PayDraft,
+): { card: number; transfer: number; credit: number; online: number } {
   if (!d.split)
     return {
       card: d.method === 'card' ? total : 0,
       transfer: d.method === 'transfer' ? total : 0,
       credit: d.method === 'credit' ? total : 0,
+      online: d.method === 'online' ? total : 0,
     };
-  return { card: d.card, transfer: d.transfer, credit: d.credit };
+  return { card: d.card, transfer: d.transfer, credit: d.credit, online: 0 };
 }
 
 export type Settlement = {
   card: number;
   transfer: number;
   credit: number;
+  online: number;
   /** The cash share: the total less the other methods. */
   cash: number;
   /** Cash handed over (the cash share when none was typed). */
@@ -83,13 +101,13 @@ export type Settlement = {
   change: number;
   /** Cash still missing from what was handed over. */
   shortfall: number;
-  payments: { method: Method; amount: number; reference?: string }[];
+  payments: { method: Method; amount: number; reference?: string; onlinePaymentId?: number }[];
   problem: string | null;
 };
 
 export function settle(total: number, d: PayDraft, ctx: PayContext): Settlement {
   const amounts = amountsOf(total, d);
-  const cash = total - amounts.card - amounts.transfer - amounts.credit;
+  const cash = total - amounts.card - amounts.transfer - amounts.credit - amounts.online;
   const tendered = d.tendered ?? Math.max(cash, 0);
   const base = paymentsOf(total, { ...amounts, tendered });
   const ref = { card: d.cardRef.trim(), transfer: d.transferRef.trim() } as Partial<Record<Method, string>>;
@@ -115,11 +133,15 @@ export function payAllBy(d: PayDraft, m: Method): PayDraft {
 /** Starts a split from the current choice: the single method's share becomes its typed amount. */
 export function startSplit(total: number, d: PayDraft): PayDraft {
   if (d.split) return d;
-  return { ...d, split: true, ...amountsOf(total, d), tendered: null };
+  const { card, transfer, credit } = amountsOf(total, d);
+  return { ...d, split: true, card, transfer, credit, tendered: null };
 }
 
+/** The methods a split payment combines with cash. */
+export type SplitMethod = 'card' | 'transfer' | 'credit';
+
 /** Puts what cash would take on method m instead (the «باقی‌مانده» button of a split row). */
-export function fillRest(total: number, d: PayDraft, m: Exclude<Method, 'cash'>): PayDraft {
+export function fillRest(total: number, d: PayDraft, m: SplitMethod): PayDraft {
   const s = startSplit(total, d);
   const rest = total - s.card - s.transfer - s.credit;
   if (rest <= 0) return s;

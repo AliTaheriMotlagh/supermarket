@@ -2,6 +2,9 @@
 // of the encodings Iranian accounting programs use (UTF-8, UTF-16, Windows-1256 «عربی ویندوز»).
 // Everything happens in the browser; only the rows the user maps are sent to the server.
 
+import { type ReadCell, readWorkbook } from './xlsx.ts';
+import { isZip } from './zip.ts';
+
 export type TextEncoding = 'auto' | 'utf-8' | 'windows-1256' | 'utf-16le' | 'utf-16be';
 
 export const ENCODINGS: { value: TextEncoding; label: string }[] = [
@@ -17,21 +20,72 @@ export async function readTableFile(file: File, encoding: TextEncoding = 'auto')
   return readTableBytes(new Uint8Array(await file.arrayBuffer()), file.name, encoding);
 }
 
+/** A whole file for the file viewer: every sheet with its cells' types. */
+export type BookFile = { sheets: { name: string; rows: ReadCell[][] }[]; encoding: TextEncoding | 'xlsx' };
+
+/**
+ * Reads a file for the viewer: an Excel file's sheets as they are, or a text table whose columns of
+ * numbers hold numbers (codes, phones and barcodes stay text, as their zeros and digits matter).
+ */
+export async function readBookBytes(
+  bytes: Uint8Array,
+  name: string,
+  encoding: TextEncoding = 'auto',
+): Promise<BookFile> {
+  refuseOldExcel(bytes, name);
+  if (isZip(bytes)) return { sheets: await readWorkbook(bytes), encoding: 'xlsx' };
+  const text = decodeText(bytes, encoding);
+  const title = name.replace(/\.[^.]+$/, '') || 'برگه ۱';
+  return { sheets: [{ name: title, rows: typeColumns(parseDelimited(text.text)) }], encoding: text.encoding };
+}
+
+/** Headers that name codes rather than amounts: their numbers stay text. */
+const CODE_HEADER =
+  /کد|بارکد|شناسه|شماره|تلفن|موبایل|همراه|پستی|ملی|کارت|شبا|حساب|code|barcode|sku|\bid\b|phone|mobile|tel|zip|card|iban|account/i;
+const PLAIN_NUMBER = /^-?(0|[1-9]\d{0,14})(\.\d{1,10})?$/;
+const GROUPED_NUMBER = /^-?[1-9]\d{0,2}(,\d{3})+(\.\d{1,10})?$/;
+
+function typeColumns(rows: string[][]): ReadCell[][] {
+  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+  const isNumber = (v: string) => PLAIN_NUMBER.test(v) || GROUPED_NUMBER.test(v);
+  const header = rows.length > 1 && rows[0]!.some((c) => c.trim() && !isNumber(c.trim())) ? 1 : 0;
+  const numeric = Array.from({ length: width }, (_, c) => {
+    if (header && CODE_HEADER.test(rows[0]![c] ?? '')) return false;
+    let any = false;
+    for (let r = header; r < rows.length; r++) {
+      const v = (rows[r]![c] ?? '').trim();
+      if (!v) continue;
+      if (!isNumber(v)) return false;
+      any = true;
+    }
+    return any;
+  });
+  return rows.map((row, r) =>
+    row.map((v, c) => {
+      const t = v.trim();
+      if (!t) return null;
+      return r >= header && numeric[c] ? Number(t.replace(/,/g, '')) : v;
+    }),
+  );
+}
+
+function refuseOldExcel(bytes: Uint8Array, name: string) {
+  if (/\.xls$/i.test(name) && !isZip(bytes))
+    throw new Error(
+      'فایل اکسل قدیمی (xls) خوانده نمی‌شود. در اکسل «ذخیره با نام» را بزنید و قالب xlsx یا CSV را انتخاب کنید.',
+    );
+}
+
 export async function readTableBytes(
   bytes: Uint8Array,
   name: string,
   encoding: TextEncoding = 'auto',
 ): Promise<TableFile> {
-  if (/\.xls$/i.test(name) && !isZip(bytes))
-    throw new Error(
-      'فایل اکسل قدیمی (xls) خوانده نمی‌شود. در اکسل «ذخیره با نام» را بزنید و قالب xlsx یا CSV را انتخاب کنید.',
-    );
+  refuseOldExcel(bytes, name);
   if (isZip(bytes)) return { rows: trimTable(await readXlsx(bytes)), encoding: 'xlsx' };
   const text = decodeText(bytes, encoding);
   return { rows: trimTable(parseDelimited(text.text)), encoding: text.encoding };
 }
-
-const isZip = (b: Uint8Array) => b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
 
 /** Text from bytes: a byte-order mark decides; else valid UTF-8 is UTF-8, and anything else is Windows-1256. */
 export function decodeText(
@@ -124,108 +178,22 @@ function trimTable(rows: string[][]): string[][] {
   return clean.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
 }
 
-// ── Excel (.xlsx): a zip of XML files ───────────────────────────────────────────────────
+// ── Excel (.xlsx) ─────────────────────────────────────────────────────────────────────
 
+/** The first sheet as text: numbers in full (Excel shows a long barcode as 6.2601E+12), dates as ISO. */
 async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
-  const files = await unzip(bytes, (name) =>
-    /^xl\/(sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/.test(name),
-  );
-  const xml = (name: string) => {
-    const b = files.get(name);
-    return b ? new DOMParser().parseFromString(new TextDecoder().decode(b), 'application/xml') : null;
-  };
-  const shared = [...(xml('xl/sharedStrings.xml')?.getElementsByTagName('si') ?? [])].map((si) =>
-    [...si.getElementsByTagName('t')].map((t) => t.textContent ?? '').join(''),
-  );
-  const sheet = xml(firstSheet(xml('xl/workbook.xml'), xml('xl/_rels/workbook.xml.rels'), files));
-  if (!sheet) throw new Error('برگه‌ای در فایل اکسل پیدا نشد');
-  const rows: string[][] = [];
-  for (const r of sheet.getElementsByTagName('row')) {
-    const row: string[] = [];
-    let next = 0;
-    for (const c of r.getElementsByTagName('c')) {
-      const ref = c.getAttribute('r');
-      const col = ref ? columnIndex(ref) : next;
-      next = col + 1;
-      const type = c.getAttribute('t');
-      const v = c.getElementsByTagName('v')[0]?.textContent ?? '';
-      row[col] =
-        type === 's'
-          ? (shared[Number(v)] ?? '')
-          : type === 'inlineStr'
-            ? [...c.getElementsByTagName('t')].map((t) => t.textContent ?? '').join('')
-            : type === 'b'
-              ? v === '1'
-                ? 'TRUE'
-                : 'FALSE'
-              : type === 'str' || type === 'e'
-                ? v
-                : excelNumber(v);
-    }
-    rows[Number(r.getAttribute('r') ?? rows.length + 1) - 1] = Array.from(row, (x) => x ?? '');
-  }
-  return Array.from(rows, (r) => r ?? []);
+  const [first] = await readWorkbook(bytes);
+  return (first?.rows ?? []).map((r) => r.map(cellText));
 }
 
-/** The first sheet in the workbook's order (not necessarily sheet1.xml). */
-function firstSheet(book: Document | null, rels: Document | null, files: Map<string, Uint8Array>): string {
-  const id = book?.getElementsByTagName('sheet')[0]?.getAttribute('r:id');
-  const target = id
-    ? [...(rels?.getElementsByTagName('Relationship') ?? [])]
-        .find((r) => r.getAttribute('Id') === id)
-        ?.getAttribute('Target')
-    : null;
-  if (target) return target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-  return [...files.keys()].filter((n) => n.startsWith('xl/worksheets/')).sort()[0] ?? '';
-}
-
-const columnIndex = (ref: string) =>
-  [...ref.replace(/\d+$/, '')].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
-
-/** Excel keeps long numbers such as barcodes as 6.2601E+12; written out in full here. */
-function excelNumber(v: string): string {
-  if (!/e/i.test(v)) return v;
-  const n = Number(v);
-  return Number.isFinite(n)
-    ? n.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 10 })
-    : v;
-}
-
-async function unzip(bytes: Uint8Array, want: (name: string) => boolean): Promise<Map<string, Uint8Array>> {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65_557); i--)
-    if (view.getUint32(i, true) === 0x06054b50) {
-      end = i;
-      break;
-    }
-  if (end < 0) throw new Error('فایل اکسل خراب است یا کامل ذخیره نشده');
-  const count = view.getUint16(end + 10, true);
-  let at = view.getUint32(end + 16, true);
-  const out = new Map<string, Uint8Array>();
-  for (let n = 0; n < count; n++) {
-    if (view.getUint32(at, true) !== 0x02014b50) break;
-    const method = view.getUint16(at + 10, true);
-    const size = view.getUint32(at + 20, true);
-    const nameLength = view.getUint16(at + 28, true);
-    const skip = nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-    const local = view.getUint32(at + 42, true);
-    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    at += 46 + skip;
-    if (!want(name)) continue;
-    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-    const data = bytes.subarray(start, start + size);
-    if (method === 0) out.set(name, data);
-    else if (method === 8) out.set(name, await inflate(data));
-  }
-  return out;
-}
-
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined')
-    throw new Error('این مرورگر فایل اکسل را باز نمی‌کند؛ فایل را در قالب CSV ذخیره کنید.');
-  const stream = new Response(data as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+/** A cell as the import reads it. */
+export function cellText(v: ReadCell): string {
+  if (v === null) return '';
+  if (typeof v === 'number')
+    return v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 10 });
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  if (typeof v === 'object') return v.date;
+  return v;
 }
 
 // ── Values ───────────────────────────────────────────────────────────────────────────

@@ -26,6 +26,7 @@ const sales = () => import('./pages/sales.tsx');
 const quotes = () => import('./pages/quotes.tsx');
 const recurring = () => import('./pages/recurring.tsx');
 const reconcile = () => import('./pages/reconcile.tsx');
+const files = () => import('./pages/files.tsx');
 const visitors = () => import('./pages/visitors.tsx');
 const catalog = () => import('./pages/catalog.tsx');
 const inventory = () => import('./pages/inventory.tsx');
@@ -36,6 +37,7 @@ const accounting = () => import('./pages/accounting.tsx');
 const reports = () => import('./pages/reports.tsx');
 const finance = () => import('./pages/reports-finance.tsx');
 const admin = () => import('./pages/admin.tsx');
+const printSettings = () => import('./pages/print-settings.tsx');
 const moadian = () => import('./pages/moadian.tsx');
 const print = () => import('./print/print-pages.tsx');
 
@@ -68,6 +70,8 @@ const router = createBrowserRouter([
       { path: '/print/shift/:id', lazy: page(print, 'ShiftPrint') },
       { path: '/print/treasury/:id', lazy: page(print, 'TreasuryPrint') },
       { path: '/print/test/:kind', lazy: page(print, 'TestPrint') },
+      { path: '/print/table', lazy: page(print, 'TablePrint') },
+      { path: '/print/sample/:kind', lazy: page(print, 'SamplePrint') },
       {
         path: '/',
         Component: AppShell,
@@ -114,6 +118,7 @@ const router = createBrowserRouter([
           { path: 'cheques', lazy: page(treasury, 'ChequesPage') },
           { path: 'recurring-expenses', lazy: page(recurring, 'RecurringExpensesPage') },
           { path: 'bank-reconciliation', lazy: page(reconcile, 'BankReconciliationPage') },
+          { path: 'files', lazy: page(files, 'FilesPage') },
           { path: 'vouchers', lazy: page(accounting, 'VouchersPage') },
           { path: 'vouchers/:id', lazy: page(accounting, 'VoucherPage') },
           { path: 'accounts', lazy: page(accounting, 'AccountsPage') },
@@ -135,6 +140,7 @@ const router = createBrowserRouter([
           { path: 'reports/expenses', lazy: page(finance, 'ExpensesReportPage') },
           { path: 'reports/journal', lazy: page(finance, 'JournalPage') },
           { path: 'settings', lazy: page(admin, 'SettingsPage') },
+          { path: 'print-settings', lazy: page(printSettings, 'PrintSettingsPage') },
           { path: 'registers', lazy: page(admin, 'RegistersPage') },
           { path: 'users', lazy: page(admin, 'UsersPage') },
           { path: 'audit', lazy: page(admin, 'AuditPage') },

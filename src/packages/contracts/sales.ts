@@ -16,9 +16,10 @@ export const PAYMENT_METHODS = {
   card: 'کارتخوان',
   transfer: 'کارت به کارت',
   credit: 'نسیه',
+  online: 'پرداخت با QR',
 } as const;
 export type PaymentMethod = keyof typeof PAYMENT_METHODS;
-const paymentMethod = z.enum(['cash', 'card', 'transfer', 'credit']);
+const paymentMethod = z.enum(['cash', 'card', 'transfer', 'credit', 'online']);
 
 export const CARD_READER_DRIVERS = {
   simulator: 'شبیه‌ساز (آموزش و آزمایش)',
@@ -94,7 +95,20 @@ export const PosSaleInput = z.object({
   lines: z.array(saleLine).min(1, 'سبد خرید خالی است').max(500),
   invoiceDiscount: rial.optional(),
   payments: z
-    .array(z.object({ method: paymentMethod, amount: rial, reference: z.string().trim().max(40).optional() }))
+    .array(
+      z
+        .object({
+          method: paymentMethod,
+          amount: rial,
+          reference: z.string().trim().max(40).optional(),
+          /** The verified QR payment (#gateway) an «online» payment is. */
+          onlinePaymentId: optionalId,
+        })
+        .refine((p) => p.method !== 'online' || !!p.onlinePaymentId, {
+          message: 'پرداخت با QR بدون شناسه پرداخت ثبت نمی‌شود',
+          path: ['onlinePaymentId'],
+        }),
+    )
     .max(10),
   /** Cash handed over by the customer; the excess over the cash share is change. */
   cashTendered: rial.optional(),

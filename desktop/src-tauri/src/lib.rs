@@ -31,7 +31,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::webview::DownloadEvent;
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
+};
 use tauri_plugin_autostart::{ManagerExt, MacosLauncher};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
@@ -55,6 +58,31 @@ struct DesktopConfig {
     server_store: Option<String>,
     /// Server mode: a second folder for copies of the daily backups.
     backup_copy_dir: Option<String>,
+    /// Where the main window was when the app last closed.
+    window: Option<WindowPlace>,
+}
+
+/// The main window's place on screen, in physical pixels; `maximized` keeps the size it returns to.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct WindowPlace {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
+/// Whether a saved place still shows on one of the monitors connected now (a monitor may be
+/// gone): enough of the window's top, where its title bar is, must lie on one of them.
+fn fits(place: &WindowPlace, monitors: &[(i32, i32, u32, u32)]) -> bool {
+    const GRIP: i32 = 120;
+    place.width >= 400
+        && place.height >= 300
+        && monitors.iter().any(|&(x, y, w, h)| {
+            let (right, bottom) = (x + w as i32, y + h as i32);
+            place.x + GRIP <= right && place.x + place.width as i32 - GRIP >= x && place.y >= y && place.y + 40 <= bottom
+        })
 }
 
 #[derive(Default)]
@@ -66,6 +94,8 @@ struct AppState {
     origin: Mutex<Option<String>>,
     /// Print windows that print without a dialog (receipts), by window label.
     quiet_prints: Mutex<HashMap<String, bool>>,
+    /// The main window's place as it moves, saved when the app closes.
+    place: Mutex<Option<WindowPlace>>,
 }
 
 static PRINT_JOBS: AtomicU64 = AtomicU64::new(0);
@@ -194,8 +224,66 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .on_navigation(move |url| may_navigate(&nav, url))
         .on_download(downloads_handler(app.clone()))
         .build()?;
-    let _ = window.maximize();
+    // Back where it was when the app closed, if that monitor is still there; maximized the first time.
+    let monitors: Vec<(i32, i32, u32, u32)> = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
+        .collect();
+    match load_config(app).window.filter(|p| fits(p, &monitors)) {
+        Some(p) => {
+            let _ = window.set_size(PhysicalSize::new(p.width, p.height));
+            let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
+            if p.maximized {
+                let _ = window.maximize();
+            }
+            *app.state::<AppState>().place.lock().unwrap() = Some(p);
+        }
+        None => {
+            let _ = window.maximize();
+        }
+    }
+    let watcher = app.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => remember_place(&watcher),
+        WindowEvent::CloseRequested { .. } => save_place(&watcher),
+        _ => {}
+    });
     Ok(window)
+}
+
+/// Notes the main window's place; a maximized or minimized window keeps the size it returns to.
+fn remember_place(app: &AppHandle) {
+    let Some(w) = main_window(app) else { return };
+    if w.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let maximized = w.is_maximized().unwrap_or(false);
+    let state = app.state::<AppState>();
+    let mut place = state.place.lock().unwrap();
+    if maximized {
+        if let Some(p) = place.as_mut() {
+            p.maximized = true;
+        } else if let (Ok(pos), Ok(size)) = (w.outer_position(), w.inner_size()) {
+            *place = Some(WindowPlace { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: true });
+        }
+        return;
+    }
+    if let (Ok(pos), Ok(size)) = (w.outer_position(), w.inner_size()) {
+        *place = Some(WindowPlace { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false });
+    }
+}
+
+fn save_place(app: &AppHandle) {
+    let place = *app.state::<AppState>().place.lock().unwrap();
+    if let Some(p) = place {
+        let mut config = load_config(app);
+        if config.window != Some(p) {
+            config.window = Some(p);
+            let _ = save_config(app, &config);
+        }
+    }
 }
 
 // ———————————————————————————————— The store server (server mode)
@@ -1030,6 +1118,7 @@ pub fn run() {
         .expect("failed to build the app")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                save_place(app);
                 stop_demo(app);
                 stop_server(app);
             }
@@ -1047,6 +1136,23 @@ mod tests {
         assert_eq!(normalize_server("http://server.local").unwrap(), "http://server.local:3000");
         assert!(normalize_server("ftp://x").is_err());
         assert!(normalize_server("").is_err());
+    }
+
+    #[test]
+    fn a_saved_window_place_is_used_only_on_a_monitor_still_there() {
+        let place = |x, y| WindowPlace { x, y, width: 1280, height: 800, maximized: false };
+        let one = [(0, 0, 1920, 1080)];
+        let two = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)];
+        assert!(fits(&place(100, 50), &one));
+        assert!(fits(&place(2100, 50), &two));
+        // Its monitor was unplugged: the window would open off screen.
+        assert!(!fits(&place(2100, 50), &one));
+        // Title bar above the screen, or a window too small to use.
+        assert!(!fits(&place(100, -500), &one));
+        assert!(!fits(&WindowPlace { width: 200, ..place(100, 50) }, &one));
+        // An old settings file without a place still reads.
+        let old: DesktopConfig = serde_json::from_str(r#"{"mode":"client","serverUrl":"http://10.0.0.2:3000"}"#).unwrap();
+        assert_eq!(old.window, None);
     }
 
     #[test]

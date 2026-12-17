@@ -54,6 +54,8 @@ import { type Clock, digits, sameSecret, sha256, slugify, token, withinHours } f
 export const STORE_SILENT_MS = 2 * 60_000;
 /** An order not paid by then is cancelled and its cart is free again. */
 export const UNPAID_MINUTES = 20;
+/** Why an order nobody paid for in time was cancelled. */
+const TIMED_OUT = 'پرداخت در مهلت انجام نشد';
 const SESSION_DAYS = 60;
 const CODE_MINUTES = 3;
 /** Tries at one login code, the right one included. */
@@ -491,12 +493,19 @@ export function createMarket(deps: MarketDeps) {
     payable: o.status === 'unpaid',
   });
 
+  /**
+   * An order still waiting for its money: unpaid, or cancelled only because its time ran out (the
+   * payer may come back from the bank a little late; a payment the gateway verifies still places it).
+   */
+  const awaitsPayment = (o: OrderRow) =>
+    o.status === 'unpaid' || (o.status === 'cancelled' && o.reason === TIMED_OUT && !o.doneAt);
+
   /** Unpaid orders past their time are cancelled (lazily, whenever orders are read). */
   const expireUnpaid = async () => {
     const before = new Date(now().getTime() - UNPAID_MINUTES * 60_000);
     await db
       .update(orders)
-      .set({ status: 'cancelled', reason: 'پرداخت در مهلت انجام نشد', updatedAt: now() })
+      .set({ status: 'cancelled', reason: TIMED_OUT, updatedAt: now() })
       .where(and(eq(orders.status, 'unpaid'), lt(orders.createdAt, before)));
   };
 
@@ -1328,14 +1337,19 @@ export function createMarket(deps: MarketDeps) {
     async paymentReturn(id: string, authority: string, status: string): Promise<OrderView> {
       const [o] = await db.select().from(orders).where(eq(orders.id, id));
       if (!o || o.authority !== authority) throw notFound('سفارش');
-      if (o.status !== 'unpaid' || status !== 'OK') return market.order(id);
+      if (!awaitsPayment(o) || status !== 'OK') return market.order(id);
       const s = await storeById(db, o.storeId);
       const result = await driverFor(s.profile!.gateway!, base).verify(authority, o.total);
       if (!result.ok) return market.order(id);
       const done = await db.transaction(async (tx) => {
         const [locked] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
-        if (locked?.status !== 'unpaid') return null;
-        return announce(tx, locked, s, { paid: true, refId: result.refId, cardPan: result.cardPan });
+        if (!locked || !awaitsPayment(locked)) return null;
+        return announce(tx, locked, s, {
+          paid: true,
+          refId: result.refId,
+          cardPan: result.cardPan,
+          reason: null,
+        });
       });
       done?.();
       return market.order(id);
@@ -1384,12 +1398,13 @@ export function createMarket(deps: MarketDeps) {
             reason: 'لغو به درخواست مشتری',
             doneAt: now(),
             updatedAt: now(),
-            seq: await nextSeq(tx),
+            // The store hears of it only if it ever saw the order (an unpaid one never reached it).
+            ...(o.status === 'new' ? { seq: await nextSeq(tx) } : {}),
           })
           .where(eq(orders.id, id));
-        return o.storeId;
+        return o.status === 'new' ? o.storeId : null;
       });
-      wake(storeId);
+      if (storeId) wake(storeId);
       return market.order(id);
     },
 

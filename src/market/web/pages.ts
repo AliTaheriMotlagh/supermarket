@@ -756,7 +756,7 @@ export function orderPage(
     },
     h`<div class="wrap narrow">
   ${data.message ? notice('good', data.message) : ''}
-  ${data.justPaid && o.payable ? notice('bad', 'پرداخت انجام نشد. اگر مبلغی از حساب شما کم شده، تا ۷۲ ساعت به همان کارت برمی‌گردد.') : ''}
+  ${data.justPaid && !o.payment.paid ? notice('bad', 'پرداخت انجام نشد. اگر مبلغی از حساب شما کم شده، تا ۷۲ ساعت به همان کارت برمی‌گردد.') : ''}
   <section class="order-head panel">
     <p class="muted">سفارش ${fa(o.number)} از <a href="/s/${o.storeSlug}">${o.storeName}</a></p>
     <h1>${headline}</h1>

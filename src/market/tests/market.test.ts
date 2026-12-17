@@ -438,6 +438,56 @@ describe('ordering', () => {
     expect(order!.payment.refId).toBeTruthy();
   });
 
+  it('a payment that comes back after the order ran out of time still places it', async () => {
+    const { storeId, store } = await connectedStore('سوپرمارکت دیرکرد');
+    const b = browser();
+    await signIn(b, '09120000012');
+    await b.post('/cart', { store: String(storeId), ref: '2', delta: '1', back: '/' });
+    const placed = await b.post(`/checkout/${storeId}`, {
+      intent: 'place',
+      name: 'لیلا',
+      addressId: 'new',
+      area: 'آزادی',
+      line: 'کوچه سوم، پلاک ۹',
+      payMethod: 'online',
+    });
+    const simPath = new URL(placed.headers.get('location')!).pathname;
+    later(21);
+    const customerId = (await market.customerOf(b.jar.get('msid')!))!.id;
+    expect((await market.myOrders(customerId))[0]).toMatchObject({ state: 'cancelled' });
+    // The bank took the money at the last minute; the payer comes back late.
+    const back = await b.post(simPath, { pay: '1' });
+    const returned = new URL(back.headers.get('location')!);
+    await b.get(returned.pathname + returned.search);
+    expect((await market.myOrders(customerId))[0]).toMatchObject({ state: 'new', reason: null });
+    const [order] = (await store.feed(0)).orders;
+    expect(order).toMatchObject({ status: 'new', payment: { method: 'online', paid: true } });
+  });
+
+  it('tells a payer coming back to an order they cancelled that the money returns to their card', async () => {
+    const { storeId, store } = await connectedStore('سوپرمارکت لغو و پرداخت');
+    const b = browser();
+    await signIn(b, '09120000013');
+    await b.post('/cart', { store: String(storeId), ref: '2', delta: '1', back: '/' });
+    const placed = await b.post(`/checkout/${storeId}`, {
+      intent: 'place',
+      name: 'نیما',
+      addressId: 'new',
+      area: 'آزادی',
+      line: 'کوچه چهارم، پلاک ۳',
+      payMethod: 'online',
+    });
+    const simPath = new URL(placed.headers.get('location')!).pathname;
+    const customerId = (await market.customerOf(b.jar.get('msid')!))!.id;
+    const [mine] = await market.myOrders(customerId);
+    await b.post(`/orders/${mine!.id}/cancel`, {});
+    const back = await b.post(simPath, { pay: '1' });
+    const returned = new URL(back.headers.get('location')!);
+    const done = await b.get(returned.pathname + returned.search);
+    expect(await (await b.get(done.headers.get('location')!)).text()).toContain('۷۲ ساعت');
+    expect((await store.feed(0)).orders).toHaveLength(0);
+  });
+
   it('an order left unpaid is cancelled after its time; a cancelled order cannot be accepted', async () => {
     const { storeId, store } = await connectedStore('سوپرمارکت مهلت');
     const b = browser();

@@ -13,6 +13,10 @@ let shiftId: number;
 let milk: number;
 let uuid = 0;
 let day = todayIso();
+const monthDay = (iso: string) => {
+  const j = isoToJalali(iso);
+  return `${String(j.jm).padStart(2, '0')}-${String(j.jd).padStart(2, '0')}`;
+};
 const texts: { mobile: string; text: string }[] = [];
 
 const failure = (p: Promise<unknown>) =>
@@ -273,6 +277,52 @@ describe('expiry and birthdays', () => {
     expect((await s.loyalty.daily()).birthdays).toBe(0);
     expect(await points(partyId)).toBe(250);
   });
+
+  it('gives those born on 30 Esfand their gift on the last day of a year without one', async () => {
+    const start = day;
+    const { partyId } = await s.loyalty.join(cashier, {
+      name: 'اسفندی',
+      mobile: '09129990001',
+      birthday: '12-30',
+    });
+    try {
+      day = '2027-03-20'; // 29 Esfand 1405; 1405 is not a leap year
+      expect((await s.loyalty.daily()).birthdays).toBe(1);
+      expect(await points(partyId)).toBe(50 + 200);
+    } finally {
+      day = start;
+    }
+  });
+
+  it('gives a birthday gift missed while the store was closed, up to a week late', async () => {
+    const start = day;
+    const birthday = addDays(start, 30);
+    const { partyId } = await s.loyalty.join(cashier, {
+      name: 'تعطیلی',
+      mobile: '09129990002',
+      birthday: monthDay(birthday),
+    });
+    try {
+      day = addDays(birthday, -1);
+      expect((await s.loyalty.daily()).birthdays).toBe(0);
+      day = addDays(birthday, 3); // closed on the day itself and the two after
+      expect((await s.loyalty.daily()).birthdays).toBe(1);
+      day = addDays(birthday, 4);
+      expect((await s.loyalty.daily()).birthdays).toBe(0);
+      expect(await points(partyId)).toBe(50 + 200);
+    } finally {
+      day = start;
+    }
+  });
+
+  it('gives no gift for a birthday that passed before joining', async () => {
+    await s.loyalty.join(cashier, {
+      name: 'تازه‌وارد',
+      mobile: '09129990003',
+      birthday: monthDay(addDays(day, -3)),
+    });
+    expect((await s.loyalty.daily()).birthdays).toBe(0);
+  });
 });
 
 describe('managing the club', () => {
@@ -373,6 +423,16 @@ describe('texts to members', () => {
     await sell(sara.partyId, 2, [{ method: 'cash', amount: 1_000_000 }]);
     await expect.poll(() => texts.length).toBe(1);
     expect(texts[0]!.text).toMatch(/۱۰ امتیاز گرفتید/);
+  });
+
+  it('texts a resent receipt once', async () => {
+    texts.length = 0;
+    const sara = (await s.loyalty.findByMobile('09120000001'))!;
+    await sell(sara.partyId, 1, [{ method: 'cash', amount: 500_000 }], 'club-texted-once');
+    await sell(sara.partyId, 1, [{ method: 'cash', amount: 500_000 }], 'club-texted-once');
+    await expect.poll(() => texts.length).toBe(1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(texts).toHaveLength(1);
   });
 });
 

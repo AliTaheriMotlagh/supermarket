@@ -433,8 +433,9 @@ export function createSales({
     async posSale(actor: Actor, input: z.input<typeof PosSaleInput>): Promise<SaleDetail> {
       requirePermission(actor, 'pos.sell');
       const p = PosSaleInput.parse(input);
-      const detail = await idempotent(p.clientUuid, () =>
-        db.transaction(async (tx) => {
+      let recorded = false;
+      const detail = await idempotent(p.clientUuid, async () => {
+        const id = await db.transaction(async (tx) => {
           const { shift, register } = await openShiftFor(tx, actor, p.shiftId);
           const s = await settings.get(tx);
           const products = await catalog.forDocument(
@@ -539,10 +540,13 @@ export function createSales({
               })),
             );
           return sale.id;
-        }),
-      );
-      // The member hears of their points; a text that fails never touches the sale.
-      if (p.customerId) void loyalty.afterSale(detail.id).catch(() => {});
+        });
+        recorded = true;
+        return id;
+      });
+      // The member hears of their points once, not again for a resent receipt; a text that fails never
+      // touches the sale.
+      if (recorded && p.customerId) void loyalty.afterSale(detail.id).catch(() => {});
       return detail;
     },
 

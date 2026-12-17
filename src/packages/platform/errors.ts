@@ -67,6 +67,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   sale_lines_qty: 'مقدار مرجوعی از مقدار فروخته‌شده بیشتر است',
   product_units_product_id_unit_id_index: 'هر واحد فقط یک بار برای کالا تعریف می‌شود',
   stock_doc_lines_doc_id_product_id_index: 'هر کالا فقط یک بار در سند می‌آید',
+  club_members_pkey: 'این مشتری از پیش عضو باشگاه است',
 };
 
 /** Maps any thrown value to a status and an ApiError body. Unknown errors become a generic 500. */

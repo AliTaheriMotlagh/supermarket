@@ -616,7 +616,7 @@ function RulesForm({ initial }: { initial: ClubRules }) {
           <Field label="هدیه عضویت (امتیاز)">
             {(id) => <IntInput id={id} value={r.welcomePoints} onChange={(v) => set('welcomePoints', v)} />}
           </Field>
-          <Field label="هدیه تولد (امتیاز)">
+          <Field label="هدیه تولد (امتیاز)" hint="در روز تولد؛ اگر آن روز برنامه باز نبود، تا یک هفته بعد">
             {(id) => <IntInput id={id} value={r.birthdayPoints} onChange={(v) => set('birthdayPoints', v)} />}
           </Field>
         </div>

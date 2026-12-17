@@ -40,7 +40,7 @@ import {
 } from '#contracts/loyalty.ts';
 import { type Db, isoTs, rows, searchWords } from '#db/client.ts';
 import { clubCampaigns, clubMembers, clubPoints, clubSms } from '#db/schema.ts';
-import { addDays, addJalaliMonths, isoToJalali, todayIso } from '#iran/jalali.ts';
+import { addDays, addJalaliMonths, isLeapJalaliYear, isoToJalali, TEHRAN, todayIso } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
 import { toEnDigits, toFaDigits } from '#iran/text.ts';
 import { normalizeMobile } from '#iran/validators.ts';
@@ -64,6 +64,8 @@ type Deps = {
   today?: () => string;
 };
 
+/** How many days late a birthday gift may still come, for days the daily job did not run. */
+const BIRTHDAY_LATE_DAYS = 7;
 /** Kinds that grant points (they may expire) and kinds that use them up. */
 const GRANTS = sql`(kind in ('earn', 'welcome', 'birthday') or (kind = 'adjust' and points > 0))`;
 const USES = sql`(kind in ('redeem', 'refund', 'reverse') or (kind = 'adjust' and points < 0))`;
@@ -104,26 +106,40 @@ export function createLoyalty({ db, settings, parties, sms = kavenegarSend(), to
   const expiryFor = (rules: ClubRules, day: string) =>
     rules.expiryMonths ? addJalaliMonths(day, rules.expiryMonths) : null;
 
-  /** Writes the expiry of points due by `day`, for one member or all. Returns the points expired. */
+  /**
+   * A member's points are written by one transaction at a time (registers, returns, corrections and
+   * the daily run), so a balance checked or an expiry computed is still true when written.
+   */
+  const lockMember = (tx: Db, partyId: number) =>
+    rows(tx, sql`select pg_advisory_xact_lock(7311, ${partyId}::int)`);
+
+  /** Over a member's ledger rows: points due to expire by `day` and not written yet. */
+  const dueExpiry = (day: string) =>
+    sql`greatest(0, sum(points) filter (where ${GRANTS} and expires_on <= ${day})
+          + coalesce(sum(points) filter (where ${USES}), 0))
+        + coalesce(sum(points) filter (where kind = 'expire'), 0)`;
+
+  /** Writes the expiry due by `day` for one member, or for every member with some due. Returns the points expired. */
   async function expireIn(tx: Db, day: string, partyId?: number): Promise<number> {
-    const due = await rows<{ partyId: number; expire: number }>(
-      tx,
-      sql`select party_id as "partyId",
-            greatest(0, sum(points) filter (where ${GRANTS} and expires_on <= ${day})
-              + coalesce(sum(points) filter (where ${USES}), 0))
-            + coalesce(sum(points) filter (where kind = 'expire'), 0) as expire
-          from club_points ${partyId ? sql`where party_id = ${partyId}` : sql``}
-          group by party_id
-          having bool_or(${GRANTS} and expires_on <= ${day})`,
-    );
-    let total = 0;
-    for (const d of due) {
-      const n = Number(d.expire);
-      if (n <= 0) continue;
-      await tx.insert(clubPoints).values({ partyId: d.partyId, kind: 'expire', points: -n });
-      total += n;
+    if (partyId === undefined) {
+      const due = await rows<{ partyId: number }>(
+        tx,
+        sql`select party_id as "partyId" from club_points group by party_id
+            having ${dueExpiry(day)} > 0 order by party_id`,
+      );
+      let total = 0;
+      for (const d of due) total += await expireIn(tx, day, Number(d.partyId));
+      return total;
     }
-    return total;
+    await lockMember(tx, partyId);
+    const [d] = await rows<{ expire: number | string | null }>(
+      tx,
+      sql`select ${dueExpiry(day)} as expire from club_points where party_id = ${partyId}`,
+    );
+    const n = Number(d?.expire ?? 0);
+    if (n <= 0) return 0;
+    await tx.insert(clubPoints).values({ partyId, kind: 'expire', points: -n });
+    return n;
   }
 
   async function grant(
@@ -276,7 +292,7 @@ export function createLoyalty({ db, settings, parties, sms = kavenegarSend(), to
         `مبلغ پرداخت با امتیاز باید مضربی از ارزش هر امتیاز (${formatMoney(rules.pointValue)}) باشد`,
       );
       // Two registers may spend one member's points at once: one waits for the other here.
-      await rows(tx, sql`select pg_advisory_xact_lock(7311, ${x.customerId}::int)`);
+      await lockMember(tx, x.customerId);
       await expireIn(tx, today(), x.customerId);
       const points = x.amount / rules.pointValue;
       const can = redeemable(rules, await balanceOf(tx, x.customerId), x.total);
@@ -323,6 +339,7 @@ export function createLoyalty({ db, settings, parties, sms = kavenegarSend(), to
       );
       if (!lines.length) return 0;
       const partyId = Number(lines[0]!.partyId);
+      await lockMember(tx, partyId);
       // Earlier returns against the same receipt already took their share.
       const [done] = await rows<{ reversed: number; refunded: number }>(
         tx,
@@ -425,6 +442,7 @@ export function createLoyalty({ db, settings, parties, sms = kavenegarSend(), to
       const { rules } = await rulesOf();
       await db.transaction(async (tx) => {
         ensure(await isMember(tx, partyId), 'این مشتری عضو باشگاه نیست');
+        await lockMember(tx, partyId);
         if (a.points < 0)
           ensure((await balanceOf(tx, partyId)) + a.points >= 0, 'بیش از موجودی امتیاز مشتری نمی‌شود کم کرد');
         await grant(tx, actor, partyId, 'adjust', a.points, {
@@ -567,13 +585,22 @@ export function createLoyalty({ db, settings, parties, sms = kavenegarSend(), to
       return db.transaction(async (tx) => {
         const expired = await expireIn(tx, day);
         let birthdays = 0;
-        if (on && rules.birthdayPoints > 0) {
-          const j = isoToJalali(day);
-          const md = `${String(j.jm).padStart(2, '0')}-${String(j.jd).padStart(2, '0')}`;
+        // A birthday on a day this job did not run (the store was closed) gets its gift up to a week late,
+        // when it came while they were a member.
+        for (let late = BIRTHDAY_LATE_DAYS; on && rules.birthdayPoints > 0 && late >= 0; late--) {
+          const date = addDays(day, -late);
+          const j = isoToJalali(date);
+          const mds = [`${String(j.jm).padStart(2, '0')}-${String(j.jd).padStart(2, '0')}`];
+          // Born on 30 Esfand: in a year without one, the gift comes on the 29th.
+          if (j.jm === 12 && j.jd === 29 && !isLeapJalaliYear(j.jy)) mds.push('12-30');
           const due = await rows<{ partyId: number }>(
             tx,
             sql`select party_id as "partyId" from club_members
-                where birthday = ${md} and coalesce(birthday_year, 0) < ${j.jy}`,
+                where birthday in (${sql.join(
+                  mds.map((m) => sql`${m}`),
+                  sql`, `,
+                )}) and coalesce(birthday_year, 0) < ${j.jy}
+                  and (joined_at at time zone ${TEHRAN})::date <= ${date}::date`,
           );
           for (const m of due) {
             await grant(tx, null, Number(m.partyId), 'birthday', rules.birthdayPoints, {

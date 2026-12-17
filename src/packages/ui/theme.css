@@ -338,6 +338,16 @@ dialog[open]::backdrop {
   font-size: 112.5%;
 }
 /* Phones and tablets have no F-keys: keyboard hints are hidden there. */
+/* A link in a table cell is the row's way in: on a touch screen it gets a finger-sized target. */
+@media (pointer: coarse) {
+  td a[href] {
+    display: inline-flex;
+    min-height: 2.25rem;
+    min-width: 2.25rem;
+    align-items: center;
+  }
+}
+
 :root[data-device="mobile"] .kbd {
   display: none;
 }

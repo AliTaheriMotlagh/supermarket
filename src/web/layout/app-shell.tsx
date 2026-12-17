@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Download,
   GraduationCap,
+  Keyboard,
   KeyRound,
   LogOut,
   Menu,
@@ -21,9 +22,17 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { Button, cx, Dialog, Field, IconButton, Spinner, TextInput, useFeedback } from '#ui/index.ts';
 import { api } from '../lib/api.ts';
 import { desktop, isDesktop } from '../lib/desktop.ts';
+import { onMobile } from '../lib/device.ts';
 import { useSettings } from '../lib/hooks.ts';
 import { NAV } from '../lib/nav.ts';
 import { useSession } from '../lib/session.tsx';
+import {
+  CommandPalette,
+  QuickCreate,
+  SearchTrigger,
+  ShortcutsDialog,
+  useShellKeys,
+} from './command-palette.tsx';
 import { HelpButton, useFirstVisitTour, WelcomeTour } from './page-help.tsx';
 import { UpdateDialog } from './update-dialog.tsx';
 
@@ -36,6 +45,9 @@ export function AppShell() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the pathname is the trigger, not an input
   useEffect(() => setOpen(false), [location.pathname]);
   const [tour, setTour] = useFirstVisitTour();
+  const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  useShellKeys({ palette: () => setPalette(true), shortcuts: () => setShortcuts(true) });
   const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => can(i.perm)) })).filter(
     (s) => s.items.length,
   );
@@ -72,7 +84,12 @@ export function AppShell() {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <DemoBanner />
-        <TopBar onMenu={() => setOpen(true)} onTour={() => setTour(true)} />
+        <TopBar
+          onMenu={() => setOpen(true)}
+          onTour={() => setTour(true)}
+          onSearch={() => setPalette(true)}
+          onShortcuts={() => setShortcuts(true)}
+        />
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 lg:p-6">
           <Suspense
             fallback={
@@ -89,6 +106,8 @@ export function AppShell() {
         </main>
       </div>
       {tour && <WelcomeTour onClose={() => setTour(false)} />}
+      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} />
     </div>
   );
 }
@@ -110,32 +129,45 @@ export function DemoBanner({ floating = false }: { floating?: boolean }) {
   );
 }
 
-function TopBar({ onMenu, onTour }: { onMenu: () => void; onTour: () => void }) {
+function TopBar({
+  onMenu,
+  onTour,
+  onSearch,
+  onShortcuts,
+}: {
+  onMenu: () => void;
+  onTour: () => void;
+  onSearch: () => void;
+  onShortcuts: () => void;
+}) {
   const { can } = useSession();
   return (
-    <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-surface px-3 lg:px-6">
+    <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur-md lg:px-6">
       <IconButton label="منو" className="lg:hidden" onClick={onMenu}>
         <Menu className="size-5" />
       </IconButton>
+      <SearchTrigger onOpen={onSearch} />
       <div className="mr-auto flex items-center gap-1.5">
+        <QuickCreate />
         {can('pos.sell') && (
           <a
             href="/pos"
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-ink hover:bg-primary-hover"
+            aria-label="صندوق فروش"
+            className="inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-primary-ink shadow-xs hover:bg-primary-hover max-sm:size-10 max-sm:justify-center max-sm:px-0 pointer-coarse:h-11"
           >
             <ScanBarcode className="size-4.5" />
-            صندوق فروش
+            <span className="max-sm:hidden">صندوق فروش</span>
           </a>
         )}
         <HelpButton onTour={onTour} />
-        <AccountMenu />
+        <AccountMenu onShortcuts={onShortcuts} />
       </div>
     </header>
   );
 }
 
 /** Everything about the person and this computer, in one place: the top bar stays quiet. */
-function AccountMenu() {
+function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const { me, can, logout } = useSession();
   const settings = useSettings();
   const { confirm, toast } = useFeedback();
@@ -241,6 +273,12 @@ function AccountMenu() {
             <KeyRound />
             تغییر رمز عبور
           </button>
+          {!onMobile() && (
+            <button type="button" role="menuitem" className={item} onClick={run(onShortcuts)}>
+              <Keyboard />
+              میانبرهای صفحه‌کلید
+            </button>
+          )}
           <button type="button" role="menuitem" className={item} onClick={run(toggleSize)}>
             <ALargeSmall />
             {large ? 'متن معمولی' : 'متن درشت'}

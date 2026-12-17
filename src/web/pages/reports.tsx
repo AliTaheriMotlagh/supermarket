@@ -10,6 +10,7 @@ import {
   Amount,
   AreaChart,
   Badge,
+  Button,
   Card,
   ChartCard,
   type Column,
@@ -344,24 +345,16 @@ export function VatReportPage() {
       <Card padded={false} className="mb-4">
         <Toolbar>
           <DateRange from={range.from} to={range.to} onChange={setRange} />
-          <button
-            type="button"
-            className="rounded-md px-2 py-1 text-sm text-primary hover:bg-primary-soft"
-            onClick={() => setRange(quarter())}
-          >
+          <Button size="sm" variant="soft" onClick={() => setRange(quarter())}>
             فصل جاری
-          </button>
-          <button
-            type="button"
-            className="rounded-md px-2 py-1 text-sm text-primary hover:bg-primary-soft"
-            onClick={() => setRange(quarter(-1))}
-          >
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setRange(quarter(-1))}>
             فصل قبل
-          </button>
+          </Button>
         </Toolbar>
       </Card>
       {v && (
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Card title="فروش">
             <VatLine label="مبلغ فروش بدون مالیات" rial={v.salesBase} />
             <VatLine label="مالیات و عوارض فروش" rial={v.salesVat} strong />
@@ -371,7 +364,7 @@ export function VatReportPage() {
             <VatLine label="اعتبار مالیاتی خرید" rial={v.purchasesVat} strong />
           </Card>
           <Card title={v.payable >= 0 ? 'مالیات قابل پرداخت' : 'اعتبار مالیاتی قابل انتقال'}>
-            <div className="py-3 text-3xl font-bold">
+            <div className="py-3 text-2xl font-bold xl:text-3xl">
               <Amount rial={Math.abs(v.payable)} label />
             </div>
             <p className="text-xs text-ink-3">

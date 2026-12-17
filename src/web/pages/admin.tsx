@@ -12,12 +12,14 @@ import { CARD_READER_DRIVERS, type Register } from '#contracts/sales.ts';
 import type { Settings } from '#contracts/settings.ts';
 import type { BankAccount, CashBox } from '#contracts/treasury.ts';
 import {
+  Amount,
   Badge,
   Button,
   Card,
   Checkbox,
   DataTable,
   DateInput,
+  DescriptionList,
   Dialog,
   EmptyState,
   Field,
@@ -780,6 +782,54 @@ const ACTIONS: Record<string, string> = {
   change_password: 'تغییر رمز',
 };
 
+/** What each kind of record is called on screen. */
+export const ENTITY_LABEL: Record<string, string> = {
+  account: 'حساب',
+  bank_account: 'حساب بانکی',
+  brand: 'برند',
+  cash_box: 'صندوق',
+  category: 'گروه کالا',
+  cheque: 'چک',
+  commission: 'کمیسیون',
+  detail: 'حساب تفصیلی',
+  fiscal_year: 'سال مالی',
+  invoice: 'فاکتور فروش',
+  invoice_return: 'برگشت از فروش',
+  order: 'سفارش ویزیتور',
+  party: 'شخص',
+  payment: 'پرداخت وجه',
+  product: 'کالا',
+  purchase: 'فاکتور خرید',
+  purchase_return: 'برگشت از خرید',
+  receipt: 'دریافت وجه',
+  register: 'صندوق فروش',
+  role: 'نقش',
+  sale_return: 'مرجوعی',
+  settings: 'تنظیمات',
+  shift: 'شیفت',
+  stock_doc: 'سند انبار',
+  stocktake: 'انبارگردانی',
+  tax_invoice: 'صورتحساب مؤدیان',
+  transfer: 'انتقال وجه',
+  unit: 'واحد',
+  user: 'کاربر',
+  voucher: 'سند حسابداری',
+  warehouse: 'انبار',
+};
+const entityName = (e: string) => ENTITY_LABEL[e] ?? e;
+
+/** What an audit entry recorded, in words (the raw data stays one click away). */
+const DATA_LABEL: Record<string, string> = {
+  amount: 'مبلغ',
+  number: 'شماره',
+  name: 'نام',
+  code: 'کد',
+  total: 'جمع',
+  status: 'وضعیت',
+  username: 'نام کاربری',
+  reason: 'دلیل',
+};
+
 export function AuditPage() {
   const s = useListState({ entity: '' });
   const list = useApi<Page<AuditEntry>>('/audit', s.query);
@@ -789,19 +839,22 @@ export function AuditPage() {
       <PageHeader title="رویدادنگاری" subtitle="چه کسی، چه زمانی، چه کاری کرد؛ این فهرست ویرایش‌پذیر نیست" />
       <Card padded={false}>
         <Toolbar>
-          <SearchBox
-            className="w-full sm:w-64"
-            value={s.q}
-            onChange={s.setQ}
-            placeholder="کاربر، عمل یا موجودیت…"
-          />
-          <TextInput
-            className="w-40"
-            dir="ltr"
-            placeholder="entity"
+          <SearchBox className="w-full sm:w-64" value={s.q} onChange={s.setQ} placeholder="کاربر یا عمل…" />
+          <Select
+            className="w-auto"
+            aria-label="نوع رکورد"
             value={s.filters.entity}
             onChange={(e) => s.setFilter('entity', e.target.value)}
-          />
+          >
+            <option value="">همه رکوردها</option>
+            {Object.entries(ENTITY_LABEL)
+              .sort((a, b) => a[1].localeCompare(b[1], 'fa'))
+              .map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+          </Select>
         </Toolbar>
         <DataTable
           rows={list.data?.rows}
@@ -819,11 +872,11 @@ export function AuditPage() {
             { key: 'a', header: 'عمل', cell: (r) => <Badge>{ACTIONS[r.action] ?? r.action}</Badge> },
             {
               key: 'e',
-              header: 'موجودیت',
+              header: 'رکورد',
               cell: (r) => (
-                <span dir="ltr" className="num text-ink-2">
-                  {r.entity}
-                  {r.entityId ? ` #${r.entityId}` : ''}
+                <span className="text-ink-2">
+                  {entityName(r.entity)}
+                  {r.entityId ? <span className="num"> {fa(r.entityId)}</span> : ''}
                 </span>
               ),
             },
@@ -835,11 +888,30 @@ export function AuditPage() {
         <Dialog
           open
           onClose={() => setOpen(null)}
-          title={`${ACTIONS[open.action] ?? open.action} — ${open.entity}`}
+          title={`${ACTIONS[open.action] ?? open.action} — ${entityName(open.entity)}`}
         >
-          <pre dir="ltr" className="max-h-96 overflow-auto rounded-lg bg-surface-2 p-3 text-xs">
-            {JSON.stringify(open.data, null, 2) ?? '—'}
-          </pre>
+          <DescriptionList
+            columns={2}
+            items={[
+              { label: 'زمان', value: <JDateTime at={open.at} /> },
+              { label: 'کاربر', value: open.userName ?? 'سیستم' },
+              ...(open.entityId ? [{ label: 'شناسه', value: fa(open.entityId) }] : []),
+              ...Object.entries((open.data ?? {}) as Record<string, unknown>)
+                .filter(([k, v]) => DATA_LABEL[k] && (typeof v === 'string' || typeof v === 'number'))
+                .map(([k, v]) => ({
+                  label: DATA_LABEL[k]!,
+                  value: k === 'amount' || k === 'total' ? <Amount rial={Number(v)} label /> : fa(String(v)),
+                })),
+            ]}
+          />
+          {open.data != null && (
+            <details className="mt-4 text-sm">
+              <summary className="cursor-pointer text-ink-3">جزئیات فنی</summary>
+              <pre dir="ltr" className="mt-2 max-h-72 overflow-auto rounded-lg bg-surface-2 p-3 text-xs">
+                {JSON.stringify(open.data, null, 2)}
+              </pre>
+            </details>
+          )}
         </Dialog>
       )}
     </>

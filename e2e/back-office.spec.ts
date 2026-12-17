@@ -1,55 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { NAV } from '../src/web/lib/nav.ts';
-import { login, watchErrors } from './helpers.ts';
-
-// Every back-office screen renders for the administrator, without script errors or server failures.
-const PAGES = [
-  '/dashboard',
-  '/sales',
-  '/sales/invoice',
-  '/shifts',
-  '/orders',
-  '/commissions',
-  '/products',
-  '/products/new',
-  '/products/import',
-  '/parties/import',
-  '/categories',
-  '/catalog-setup',
-  '/bulk-price',
-  '/labels',
-  '/stock',
-  '/kardex',
-  '/stock-docs',
-  '/stock-docs/new',
-  '/stocktakes',
-  '/warehouses',
-  '/purchases',
-  '/purchases/new',
-  '/parties',
-  '/parties/new',
-  '/funds',
-  '/treasury',
-  '/treasury/new?kind=receipt',
-  '/treasury/new?kind=payment',
-  '/cheques',
-  '/vouchers',
-  '/vouchers/new',
-  '/accounts',
-  '/trial-balance',
-  '/ledger',
-  '/statements',
-  '/fiscal-years',
-  '/moadian',
-  '/reports/sales',
-  '/reports/vat',
-  '/reports/valuation',
-  '/settings',
-  '/registers',
-  '/users',
-  '/audit',
-];
+import { login, PAGES, watchErrors } from './helpers.ts';
 
 test('admin sees every back-office page', async ({ page }) => {
   const errors = watchErrors(page);

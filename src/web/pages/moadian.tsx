@@ -100,7 +100,7 @@ export function MoadianPage() {
               {!ready && (
                 <p className="text-xs text-ink-3">
                   شناسه حافظه و شماره اقتصادی را در{' '}
-                  <Link className="text-primary" to="/settings">
+                  <Link className="text-primary underline underline-offset-2" to="/settings">
                     تنظیمات
                   </Link>{' '}
                   وارد و ارسال را فعال کنید؛ کلید خصوصی و گواهی امضا را مدیر سرور با متغیرهای

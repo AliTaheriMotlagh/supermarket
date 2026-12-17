@@ -208,6 +208,7 @@ export function EntityPage<T extends { id: number; isActive?: boolean }>({
   toInput = (v) => v,
   canWrite = true,
   extra,
+  section = false,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -221,6 +222,8 @@ export function EntityPage<T extends { id: number; isActive?: boolean }>({
   toInput?: (values: Values) => Values;
   canWrite?: boolean;
   extra?: ReactNode;
+  /** One of several on a page: a section heading under the page's own title, not a page title. */
+  section?: boolean;
 }) {
   const list = useApi<T[]>(path);
   const [editing, setEditing] = useState<T | 'new' | null>(null);
@@ -257,19 +260,38 @@ export function EntityPage<T extends { id: number; isActive?: boolean }>({
   ];
   return (
     <>
-      <PageHeader
-        title={title}
-        subtitle={subtitle}
+      {!section && (
+        <PageHeader
+          title={title}
+          subtitle={subtitle}
+          actions={
+            canWrite && (
+              <Button icon={<Plus className="size-4.5" />} onClick={() => setEditing('new')}>
+                {noun} جدید
+              </Button>
+            )
+          }
+        />
+      )}
+      {extra}
+      <Card
+        padded={false}
+        title={section ? title : undefined}
+        subtitle={section ? subtitle : undefined}
         actions={
+          section &&
           canWrite && (
-            <Button icon={<Plus className="size-4.5" />} onClick={() => setEditing('new')}>
+            <Button
+              size="sm"
+              variant="soft"
+              icon={<Plus className="size-4" />}
+              onClick={() => setEditing('new')}
+            >
               {noun} جدید
             </Button>
           )
         }
-      />
-      {extra}
-      <Card padded={false}>
+      >
         <DataTable columns={cols} rows={list.data} rowKey={(r) => r.id} loading={list.isFetching} />
       </Card>
       {editing && (

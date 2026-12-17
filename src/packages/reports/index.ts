@@ -8,9 +8,13 @@ import { type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { AccountingModule } from '#accounting/index.ts';
 import {
+  AgingQuery,
+  BreakdownQuery,
   type Dashboard,
   type DayFigures,
+  DeadStockQuery,
   type GroupSalesRow,
+  JournalQuery,
   type ProductSalesRow,
   SalesReportQuery,
   type ValuationRow,
@@ -18,6 +22,7 @@ import {
 import { type Db, rows } from '#db/client.ts';
 import { addDays, formatJalali, isoToJalali, jalaliMonthBounds, todayIso } from '#iran/jalali.ts';
 import { divRound } from '#iran/money.ts';
+import { createAnalytics } from './lib/analytics.ts';
 
 type Range = { from?: string; to?: string };
 const NET = sql`case when s.kind = 'sale' then 1 else -1 end`;
@@ -28,7 +33,18 @@ function range(q: Range) {
   return { from: q.from ?? jalaliMonthBounds(month.jy, month.jm).start, to: q.to ?? today };
 }
 
+/** The longest period one analytics request covers: three years of days. */
+const MAX_DAYS = 3 * 366;
+
+/** A period from a query, this Jalali month by default, never longer than three years. */
+export function period(q: Range): { from: string; to: string } {
+  const r = range(q);
+  if (r.from > r.to) return { from: r.to, to: r.from };
+  return r.from < addDays(r.to, -MAX_DAYS) ? { from: addDays(r.to, -MAX_DAYS), to: r.to } : r;
+}
+
 export function createReports({ db, accounting }: { db: Db; accounting: AccountingModule }) {
+  const analytics = createAnalytics({ db, accounting });
   async function dayFigures(date: string): Promise<DayFigures> {
     const [r] = await rows<{
       sales: number;
@@ -68,6 +84,25 @@ export function createReports({ db, accounting }: { db: Db; accounting: Accounti
   }
 
   return {
+    daily: async (q: Range = {}) => analytics.daily(period(q)),
+    async breakdown(q: z.input<typeof BreakdownQuery>) {
+      const b = BreakdownQuery.parse(q);
+      return analytics.breakdown(b.by, period(b), b.limit);
+    },
+    async aging(q: z.input<typeof AgingQuery> = {}) {
+      const a = AgingQuery.parse(q);
+      return analytics.aging(a.side, a.asOf);
+    },
+    cashFlow: async (q: Range = {}) => analytics.cashFlow(period(q)),
+    monthlyPnl: async (q: Range = {}) => analytics.monthlyPnl(period(q)),
+    expenses: async (q: Range = {}) => analytics.expenses(period(q)),
+    deadStock: async (q: z.input<typeof DeadStockQuery> = {}) =>
+      analytics.deadStock(DeadStockQuery.parse(q).days),
+    async journal(q: z.input<typeof JournalQuery> = {}) {
+      const j = JournalQuery.parse(q);
+      return analytics.journal(period(j), j.page, j.pageSize);
+    },
+
     async dashboard(date = todayIso()): Promise<Dashboard> {
       const since = addDays(date, -29);
       const [

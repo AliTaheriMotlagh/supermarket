@@ -9,6 +9,9 @@ import {
   jalaliMonthLength,
   jalaliToIso,
   jalaliYearBounds,
+  monthKey,
+  monthLabel,
+  monthsBetween,
   parseJalali,
   todayIso,
   weekdayOf,
@@ -89,5 +92,35 @@ describe('Jalali calendar', () => {
   test('weekday and fiscal year bounds', () => {
     expect(weekdayOf('2026-12-16')).toBe(4); // چهارشنبه
     expect(jalaliYearBounds(1404)).toEqual({ start: '2025-03-21', end: '2026-03-20' });
+  });
+});
+
+describe('Jalali months', () => {
+  test('a month key sorts in calendar order and reads in Persian', () => {
+    expect(monthKey('2026-12-17')).toBe('1405-09');
+    expect(monthKey('2026-03-21')).toBe('1405-01');
+    expect(monthLabel('1405-09')).toBe('آذر ۱۴۰۵');
+  });
+
+  test('months between two dates, each once, empty ones too', () => {
+    // 1 Farvardin to 1 Tir 1405 is four months; 31 Khordad (21 June) is still the third.
+    expect(monthsBetween('2026-03-21', '2026-06-22')).toEqual(['1405-01', '1405-02', '1405-03', '1405-04']);
+    expect(monthsBetween('2026-03-21', '2026-06-21')).toEqual(['1405-01', '1405-02', '1405-03']);
+    expect(monthsBetween('2026-12-17', '2026-12-17')).toEqual(['1405-09']);
+    expect(monthsBetween('2026-12-18', '2026-12-17')).toEqual([]);
+  });
+
+  test('agrees with walking day by day over any range', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 3000 }), fc.integer({ min: 0, max: 800 }), (start, length) => {
+        const from = addDays('2020-01-01', start);
+        const to = addDays(from, length);
+        const slow: string[] = [];
+        for (let d = from; d <= to; d = addDays(d, 1))
+          if (slow.at(-1) !== monthKey(d)) slow.push(monthKey(d));
+        expect(monthsBetween(from, to)).toEqual(slow);
+      }),
+      { numRuns: 60 },
+    );
   });
 });

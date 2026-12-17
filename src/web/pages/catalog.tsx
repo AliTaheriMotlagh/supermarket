@@ -530,7 +530,11 @@ function ProductEditor({ product }: { product: Product | null }) {
                   checked={v.isWeighable}
                   onChange={(x) => form.set('isWeighable', x)}
                 />
-                <Field label="کد PLU ترازو" error={e.scaleCode} hint="همان کدی که روی ترازو تعریف شده">
+                <Field
+                  label="شماره کالا در ترازو"
+                  error={e.scaleCode}
+                  hint="همان شماره‌ای که روی ترازوی بارکدزن برای این کالا تعریف شده"
+                >
                   {(id) => (
                     <TextInput
                       id={id}
@@ -945,53 +949,58 @@ function SimpleDialog({
 
 export function CatalogSetupPage() {
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-      <div>
-        <EntityPage<Brand & { isActive?: boolean }>
-          title="برندها"
-          path="/brands"
-          noun="برند"
-          columns={[
-            { key: 'name', header: 'نام برند', cell: (b) => b.name },
-            { key: 'isActive', header: '', cell: () => null },
-          ]}
-          fields={[{ name: 'name', label: 'نام برند', required: true }]}
-          blank={{ name: '' }}
-        />
+    <>
+      <PageHeader title="برندها و واحدها" subtitle="برند کالاها و واحدهای اندازه‌گیری (عدد، کیلوگرم، بسته…)" />
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div>
+          <EntityPage<Brand & { isActive?: boolean }>
+            section
+            title="برندها"
+            path="/brands"
+            noun="برند"
+            columns={[
+              { key: 'name', header: 'نام برند', cell: (b) => b.name },
+              { key: 'isActive', header: '', cell: () => null },
+            ]}
+            fields={[{ name: 'name', label: 'نام برند', required: true }]}
+            blank={{ name: '' }}
+          />
+        </div>
+        <div>
+          <EntityPage<Unit & { isActive?: boolean }>
+            section
+            title="واحدهای اندازه‌گیری"
+            path="/units"
+            noun="واحد"
+            columns={[
+              { key: 'name', header: 'نام واحد', cell: (u) => u.name },
+              {
+                key: 'isActive',
+                header: 'نوع',
+                cell: (u) =>
+                  u.isDecimal ? <Badge tone="info">اعشاری (وزن، حجم)</Badge> : <Badge>شمارشی</Badge>,
+              },
+              {
+                key: 'tax',
+                header: 'کد مؤدیان',
+                cell: (u) => <span className="num text-ink-2">{u.taxCode ? fa(u.taxCode) : '—'}</span>,
+              },
+            ]}
+            fields={[
+              { name: 'name', label: 'نام واحد', required: true },
+              {
+                name: 'taxCode',
+                label: 'کد واحد در سامانه مؤدیان',
+                type: 'ltr',
+                hint: 'از جدول واحدهای اندازه‌گیری سامانه؛ مثلاً ۱۶۲۷ برای عدد',
+              },
+              { name: 'isDecimal', label: 'اعشاری (کیلوگرم، لیتر، متر)', type: 'checkbox' },
+            ]}
+            blank={{ name: '', isDecimal: false, taxCode: '' }}
+          />
+        </div>
       </div>
-      <div>
-        <EntityPage<Unit & { isActive?: boolean }>
-          title="واحدهای اندازه‌گیری"
-          path="/units"
-          noun="واحد"
-          columns={[
-            { key: 'name', header: 'نام واحد', cell: (u) => u.name },
-            {
-              key: 'isActive',
-              header: 'نوع',
-              cell: (u) =>
-                u.isDecimal ? <Badge tone="info">اعشاری (وزن، حجم)</Badge> : <Badge>شمارشی</Badge>,
-            },
-            {
-              key: 'tax',
-              header: 'کد مؤدیان',
-              cell: (u) => <span className="num text-ink-2">{u.taxCode ? fa(u.taxCode) : '—'}</span>,
-            },
-          ]}
-          fields={[
-            { name: 'name', label: 'نام واحد', required: true },
-            {
-              name: 'taxCode',
-              label: 'کد واحد در سامانه مؤدیان',
-              type: 'ltr',
-              hint: 'از جدول واحدهای اندازه‌گیری سامانه؛ مثلاً ۱۶۲۷ برای عدد',
-            },
-            { name: 'isDecimal', label: 'اعشاری (کیلوگرم، لیتر، متر)', type: 'checkbox' },
-          ]}
-          blank={{ name: '', isDecimal: false, taxCode: '' }}
-        />
-      </div>
-    </div>
+    </>
   );
 }
 

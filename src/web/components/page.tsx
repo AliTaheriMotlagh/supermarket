@@ -10,7 +10,10 @@ import { printDocument } from '../lib/desktop.ts';
 
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className="mb-1 inline-flex items-center gap-1 text-sm text-ink-2 hover:text-primary">
+    <Link
+      to={to}
+      className="-ms-1 mb-0.5 inline-flex min-h-8 items-center gap-1 rounded-lg ps-1 pe-2 text-sm text-ink-2 hover:bg-surface-2 hover:text-primary pointer-coarse:min-h-10"
+    >
       <ArrowRight className="size-4" />
       {children}
     </Link>

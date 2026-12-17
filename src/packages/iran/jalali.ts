@@ -153,3 +153,28 @@ export function jalaliYearBounds(jy: number): { start: IsoDate; end: IsoDate } {
 export function jalaliMonthBounds(jy: number, jm: number): { start: IsoDate; end: IsoDate } {
   return { start: jalaliToIso(jy, jm, 1), end: jalaliToIso(jy, jm, jalaliMonthLength(jy, jm)) };
 }
+
+/** «1405-09» for a date: the key of its Jalali month, which sorts in calendar order. */
+export function monthKey(iso: IsoDate): string {
+  const j = isoToJalali(iso);
+  return `${j.jy}-${String(j.jm).padStart(2, '0')}`;
+}
+
+/** «آذر ۱۴۰۵» for «1405-09». */
+export function monthLabel(key: string): string {
+  const [y, m] = key.split('-').map(Number) as [number, number];
+  return `${JALALI_MONTHS[m - 1]} ${toFaDigits(y)}`;
+}
+
+/** Every month key from `from` to `to`, in order, so months with nothing still show as zero. */
+export function monthsBetween(from: IsoDate, to: IsoDate): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const k = monthKey(d);
+    if (out.at(-1) !== k) out.push(k);
+    // Jump close to the month's end: a year is about twenty-four steps, not 365.
+    const j = isoToJalali(d);
+    if (j.jd < 25) d = addDays(d, 25 - j.jd);
+  }
+  return out;
+}

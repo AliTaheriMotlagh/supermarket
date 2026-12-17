@@ -187,7 +187,10 @@ export function Select({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-invalid={invalid || undefined}
-        aria-label={rest['aria-label']}
+        // Without a label (a filter in a toolbar) it is named by its «all» choice: «همه انبارها».
+        aria-label={
+          rest['aria-label'] ?? (id ? undefined : (options.find((o) => o.value === '') ?? options[0])?.label)
+        }
         title={title}
         disabled={disabled}
         autoFocus={autoFocus}

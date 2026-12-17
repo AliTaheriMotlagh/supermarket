@@ -638,9 +638,12 @@ export function ShiftsPage() {
 export function ShiftReport({ shift }: { shift: ShiftSummary }) {
   const rows: [string, number | null][] = [
     ['موجودی اول شیفت', shift.openingCash],
-    ...Object.entries(shift.byMethod).map(
-      ([m, v]) => [`دریافت ${PAYMENT_METHODS[m as keyof typeof PAYMENT_METHODS]}`, v] as [string, number],
-    ),
+    ...Object.entries(shift.byMethod)
+      // Cash always; other methods only when the shift used them.
+      .filter(([m, v]) => m === 'cash' || v !== 0)
+      .map(
+        ([m, v]) => [`دریافت ${PAYMENT_METHODS[m as keyof typeof PAYMENT_METHODS]}`, v] as [string, number],
+      ),
     ['مرجوعی‌ها', -shift.returnsTotal],
     ['نقد مورد انتظار در صندوق', shift.expectedCash],
     ['نقد شمارش‌شده', shift.countedCash],

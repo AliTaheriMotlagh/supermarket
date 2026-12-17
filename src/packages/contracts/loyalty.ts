@@ -211,12 +211,15 @@ export const SmsPanelInput = z.object({
 });
 export type SmsPanel = { provider: keyof typeof SMS_PROVIDERS; apiKeyHint: string | null; sender: string };
 
+/** The word in a text that becomes each member's first name. */
+export const NAME_TOKEN = '{نام}';
+
 /** Iranian advertising texts end with the opt-out word, by the rules of the regulator. */
 export const OPT_OUT = 'لغو۱۱';
 
 export const CampaignInput = z.object({
   segment: z.enum(Object.keys(CLUB_SEGMENTS) as [ClubSegment, ...ClubSegment[]]),
-  /** «{name}» becomes each member's first name. */
+  /** «{نام}» becomes each member's first name. */
   text: z.string().trim().min(5, 'متن پیامک کوتاه است').max(600),
   /** Send to this mobile only, to see the text on a phone first. */
   testTo: z.string().trim().max(20).optional(),

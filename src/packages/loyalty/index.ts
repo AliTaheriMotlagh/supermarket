@@ -28,6 +28,7 @@ import {
   type ClubSummary,
   JoinInput,
   MemberUpdate,
+  NAME_TOKEN,
   OPT_OUT,
   type PointKind,
   type PointsEntry,
@@ -628,7 +629,7 @@ export function createLoyalty({ db, settings, parties, sms = kavenegarSend(), to
     },
 
     /**
-     * Texts a segment, «{name}» replaced by each first name and the opt-out word added. With `testTo`,
+     * Texts a segment, «{نام}» replaced by each first name and the opt-out word added. With `testTo`,
      * texts that one mobile only and records nothing.
      */
     async sendCampaign(
@@ -639,7 +640,7 @@ export function createLoyalty({ db, settings, parties, sms = kavenegarSend(), to
       const c = CampaignInput.parse(input);
       const config = await smsConfig();
       ensure(config.provider !== 'none', 'اول پنل پیامک را در تنظیمات باشگاه وصل کنید');
-      const body = (name: string) => `${c.text.replaceAll('{name}', name)}\n${OPT_OUT}`;
+      const body = (name: string) => `${c.text.replaceAll(NAME_TOKEN, name)}\n${OPT_OUT}`;
       if (c.testTo) {
         const mobile = normalizeMobile(toEnDigits(c.testTo));
         ensure(mobile, 'شماره موبایل آزمایشی را درست وارد کنید');

@@ -889,9 +889,13 @@ export function ShiftPrint() {
   const rows: [string, number | null][] = shift
     ? [
         ['موجودی اول شیفت', shift.openingCash],
-        ...Object.entries(shift.byMethod).map(
-          ([m, v]) => [`دریافت ${PAYMENT_METHODS[m as keyof typeof PAYMENT_METHODS]}`, v] as [string, number],
-        ),
+        ...Object.entries(shift.byMethod)
+          // Cash always; other methods only when the shift used them.
+          .filter(([m, v]) => m === 'cash' || v !== 0)
+          .map(
+            ([m, v]) =>
+              [`دریافت ${PAYMENT_METHODS[m as keyof typeof PAYMENT_METHODS]}`, v] as [string, number],
+          ),
         ['جمع فروش', shift.salesTotal],
         ['جمع مرجوعی', shift.returnsTotal],
         ['نقد مورد انتظار', shift.expectedCash],

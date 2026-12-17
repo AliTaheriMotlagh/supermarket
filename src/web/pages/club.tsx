@@ -14,6 +14,7 @@ import {
   type ClubRules,
   type ClubSegment,
   type ClubSummary,
+  NAME_TOKEN,
   OPT_OUT,
   POINT_KINDS,
   type PointsEntry,
@@ -849,7 +850,7 @@ export function ClubCampaignsPage() {
       <BackLink to="/club">باشگاه مشتریان</BackLink>
       <PageHeader
         title="پیامک به مشتریان"
-        subtitle="یک متن برای گروهی از اعضا؛ {name} نام کوچک هر عضو می‌شود"
+        subtitle={`یک متن برای گروهی از اعضا؛ ${NAME_TOKEN} نام کوچک هر عضو می‌شود`}
       />
       <div className="flex flex-col gap-4">
         {panel && panel.provider === 'none' && (
@@ -883,7 +884,7 @@ export function ClubCampaignsPage() {
                   rows={4}
                   maxLength={600}
                   value={text}
-                  placeholder="{name} عزیز، جشنواره میوه از امروز تا جمعه…"
+                  placeholder={`${NAME_TOKEN} عزیز، جشنواره میوه از امروز تا جمعه…`}
                   onChange={(e) => setText(e.target.value)}
                 />
               )}

@@ -347,7 +347,7 @@ describe('texts to members', () => {
     const audience = await s.loyalty.audience(s.admin, 'all');
     const campaign = await s.loyalty.sendCampaign(s.admin, {
       segment: 'all',
-      text: '{name} عزیز، جشنواره میوه شروع شد',
+      text: '{نام} عزیز، جشنواره میوه شروع شد',
     });
     expect(campaign).toMatchObject({ recipients: audience, sent: audience, failed: 0 });
     expect(texts.some((t) => t.mobile === '09121112233')).toBe(false);

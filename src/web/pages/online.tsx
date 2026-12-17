@@ -602,13 +602,12 @@ export function ConnectCard() {
           connect.mutate(undefined);
         }}
       >
-        <Field label="نشانی بازار">
+        <Field label="نشانی بازار" hint="همان نشانی‌ای که گرداننده بازار به شما داده است">
           {(id) => (
             <TextInput
               id={id}
               dir="ltr"
               inputMode="url"
-              placeholder="https://bazar.example.ir"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               required

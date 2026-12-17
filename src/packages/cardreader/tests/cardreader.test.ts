@@ -81,7 +81,7 @@ describe('card reader', () => {
 
   it('reports a decline with the terminal message', async () => {
     const r = await s.cardReader.pay(s.admin, { clientUuid: 'card-test-0002', shiftId, amount: 130 });
-    expect(r).toMatchObject({ status: 'declined', message: 'رمز نادرست است (کد 55)', rrn: null });
+    expect(r).toMatchObject({ status: 'declined', message: 'رمز نادرست است (کد ۵۵)', rrn: null });
   });
 
   it('flags an approved charge that no receipt of the shift refers to', async () => {

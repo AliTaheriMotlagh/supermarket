@@ -21,7 +21,7 @@ import {
 } from '#contracts/visitors.ts';
 import { type Db, nextNumber, numberOrWords, rows } from '#db/client.ts';
 import { commissionRuns, salesOrderLines, salesOrders } from '#db/schema.ts';
-import { isoToJalali, jalaliMonthBounds, todayIso } from '#iran/jalali.ts';
+import { formatJalali, isoToJalali, jalaliMonthBounds, todayIso } from '#iran/jalali.ts';
 import { formatMoney, lineAmount, percentOf } from '#iran/money.ts';
 import { toFaDigits } from '#iran/text.ts';
 import type { PartiesModule } from '#parties/index.ts';
@@ -77,7 +77,7 @@ export function createVisitors({ db, accounting, catalog, parties, sales }: Deps
         unitPrice: l.unitPrice,
         discount: l.discount,
       })),
-      note: `سفارش ویزیتور شماره ${order.number}`,
+      note: `سفارش ویزیتور شماره ${toFaDigits(order.number)}`,
     });
     await tx.update(salesOrders).set({ status: 'invoiced', saleId }).where(eq(salesOrders.id, order.id));
     return saleId;
@@ -288,7 +288,7 @@ export function createVisitors({ db, accounting, catalog, parties, sales }: Deps
       return db.transaction(async (tx) => {
         const v = await accounting.post(tx, actor, {
           date: c.to,
-          description: `کمیسیون ${row.visitorName} از ${c.from} تا ${c.to}`,
+          description: `کمیسیون ${row.visitorName} از ${formatJalali(c.from)} تا ${formatJalali(c.to)}`,
           source: 'commission',
           entries: [
             { account: 'commissionExpense', amount: row.commission },

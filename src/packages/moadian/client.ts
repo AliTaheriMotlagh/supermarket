@@ -16,6 +16,7 @@ import {
   sign,
   X509Certificate,
 } from 'node:crypto';
+import { toFaDigits } from '#iran/text.ts';
 
 export const MOADIAN_URL = 'https://tp.tax.gov.ir/requestsmanager/api/v2/';
 
@@ -84,7 +85,7 @@ export class MoadianError extends Error {
   readonly status: number;
   readonly messages: string[];
   constructor(status: number, messages: string[]) {
-    super(messages.join('؛ ') || `سامانه مؤدیان خطای ${status} برگرداند`);
+    super(messages.join('؛ ') || `سامانه مؤدیان خطای ${toFaDigits(status)} برگرداند`);
     this.status = status;
     this.messages = messages;
   }
@@ -137,7 +138,7 @@ export function createMoadianClient(opts: {
     if (!res.ok) {
       const errors = (data as { errors?: { code?: string; message?: string }[] } | null)?.errors ?? [];
       if (res.status >= 500)
-        throw new MoadianUnreachable(`سامانه مؤدیان موقتاً در دسترس نیست (${res.status})`);
+        throw new MoadianUnreachable(`سامانه مؤدیان موقتاً در دسترس نیست (${toFaDigits(res.status)})`);
       throw new MoadianError(
         res.status,
         errors.map((e) => [e.code, e.message].filter(Boolean).join(' — ')),

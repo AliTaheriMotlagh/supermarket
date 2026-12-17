@@ -5,6 +5,7 @@ import { DETAIL_KINDS } from '#contracts/accounting.ts';
 import { type Db, nextNumber } from '#db/client.ts';
 import { voucherLines, vouchers } from '#db/schema.ts';
 import { formatMoney } from '#iran/money.ts';
+import { toFaDigits } from '#iran/text.ts';
 import type { Actor } from '#platform/actor.ts';
 import { ensure, rule } from '#platform/errors.ts';
 import type { AccountRef, Books, DetailRef } from './books.ts';
@@ -42,8 +43,8 @@ export async function resolveEntries(books: Books, tx: Db, entries: Entry[]): Pr
     if (!Number.isSafeInteger(e.amount)) throw rule('مبلغ سند باید عدد صحیح ریالی باشد');
     if (e.amount === 0) continue;
     const acc = await books.account(e.account, tx);
-    ensure(acc.level === 3, `حساب ${acc.code} «${acc.name}» معین نیست؛ فقط حساب معین سند می‌خورد`);
-    ensure(acc.isActive, `حساب ${acc.code} «${acc.name}» غیرفعال است`);
+    ensure(acc.level === 3, `حساب ${toFaDigits(acc.code)} «${acc.name}» معین نیست؛ فقط حساب معین سند می‌خورد`);
+    ensure(acc.isActive, `حساب ${toFaDigits(acc.code)} «${acc.name}» غیرفعال است`);
     const detailId =
       e.detail == null ? null : typeof e.detail === 'number' ? e.detail : await books.detailId(tx, e.detail);
     if (detailId) {

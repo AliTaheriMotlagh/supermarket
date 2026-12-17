@@ -335,7 +335,7 @@ function PartyEditor({ party }: { party: Party | null }) {
           value={tab}
           onChange={setTab}
           items={[
-            { value: 'statement', label: 'صورتحساب' },
+            { value: 'statement', label: 'صورت‌حساب' },
             { value: 'info', label: 'مشخصات' },
           ]}
         />

@@ -427,7 +427,7 @@ function ProductEditor({ product }: { product: Product | null }) {
                     </Select>
                   )}
                 </Field>
-                <Field label="شناسه کالا (سامانه مودیان)" error={e.taxId}>
+                <Field label="شناسه کالا (سامانه مؤدیان)" error={e.taxId}>
                   {(id) => (
                     <TextInput
                       id={id}

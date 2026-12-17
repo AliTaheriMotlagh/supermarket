@@ -48,7 +48,7 @@ import {
 } from '#db/schema.ts';
 import { addJalaliMonths, formatJalali, monthKey, monthLabel, todayIso } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
-import { normalizeFa, toEnDigits } from '#iran/text.ts';
+import { normalizeFa, toEnDigits, toFaDigits } from '#iran/text.ts';
 import { bankOfIban } from '#iran/validators.ts';
 import type { Actor } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
@@ -148,7 +148,10 @@ export function createTreasury({ db, accounting }: { db: Db; accounting: Account
         ensure(d.kind === 'payment', 'خرج چک فقط در پرداخت ممکن است');
         ensure(party, 'برای خرج چک طرف حساب را انتخاب کنید');
         const c = await chequeRow(tx, i.chequeId);
-        ensure(c.direction === 'received' && c.status === 'in_hand', `چک ${c.serialNo} نزد صندوق نیست`);
+        ensure(
+          c.direction === 'received' && c.status === 'in_hand',
+          `چک ${toFaDigits(c.serialNo)} نزد صندوق نیست`,
+        );
         endorsed.set(i.chequeId, c);
       }
     const total = amount + [...endorsed.values()].reduce((a, c) => a + c.amount, 0);

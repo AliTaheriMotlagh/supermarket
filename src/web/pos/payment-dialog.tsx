@@ -533,7 +533,7 @@ function CardIn({
       </div>
     );
   const refField = (
-    <Field label="شماره پیگیری رسید کارتخوان" hint="اختیاری؛ برای تطبیق با صورتحساب بانک">
+    <Field label="شماره پیگیری رسید کارتخوان" hint="اختیاری؛ برای تطبیق با صورت‌حساب بانک">
       {(id) => (
         <TextInput
           id={id}

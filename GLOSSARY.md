@@ -114,8 +114,12 @@ _Avoid_: refund (for the goods), reversal
 An unfinished **Receipt** set aside at the **Register** to serve the next customer.
 
 **Order**:
-A **Visitor**'s request for goods on behalf of a **Customer**; once approved it becomes an **Invoice**.
+A **Visitor**'s request for goods on behalf of a **Customer**; once approved it becomes an **Invoice**. The store's own offer of prices is a **Quote**.
 _Avoid_: pre-invoice, quote
+
+**Quote**:
+Wholesale prices the store offers a named **Customer** (پیش‌فاکتور), priced as the **Invoice** it would become and valid until a stated day. It moves no stock and owes nothing until the customer accepts and it becomes that **Invoice**.
+_Avoid_: estimate, pro forma, price inquiry
 
 **Commission**:
 A **Visitor**'s share of the net sales (excluding **VAT**, after **Returns**) of their **Customers** over a period.
@@ -162,6 +166,22 @@ A Sayad cheque (چک صیادی), received from or issued to a **Party**, follow
 
 **Endorsement**:
 Paying a **Supplier** with a **Customer**'s cheque instead of depositing it (خرج چک).
+
+**Recurring expense**:
+A **Payment** the store makes on a schedule (هزینه تکراری): rent, bills or salaries, from one **Cash box** or **Bank account** to one expense **Account**, due on the same day of the Jalali month every one or more months.
+_Avoid_: subscription, standing order, scheduled transaction
+
+**Bank statement**:
+The bank's own list of a **Bank account**'s movements up to a day, ending in its closing balance (صورت‌حساب بانک).
+_Avoid_: bank report, extract
+
+**Bank reconciliation**:
+Matching a **Bank statement** against the **Ledger** of its **Bank account** (مغایرت‌گیری بانکی): every book entry the statement shows is marked once, until what is marked comes to the statement's closing balance.
+_Avoid_: bank matching, settlement
+
+**In transit**:
+A **Bank account**'s book entries that no **Bank statement** has shown yet (در راه): deposits the bank has not credited and payments it has not paid out. They explain the difference between the book balance and the statement.
+_Avoid_: outstanding, pending
 
 ## Tax administration
 

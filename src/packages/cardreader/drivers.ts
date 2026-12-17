@@ -13,6 +13,7 @@
  * training and tests.
  */
 import { randomInt } from 'node:crypto';
+import { toFaDigits } from '#iran/text.ts';
 
 export type CardRequest = { amount: number; reference: string; terminalId?: string };
 export type CardResult = {
@@ -96,7 +97,10 @@ export function bridgeDriver({
       code?: string;
     } | null;
     if (!res.ok || !body)
-      return { status: 'error', message: body?.message ?? `رابط کارتخوان خطای ${res.status} برگرداند` };
+      return {
+        status: 'error',
+        message: body?.message ?? `رابط کارتخوان خطای ${toFaDigits(res.status)} برگرداند`,
+      };
     if (body.approved && body.rrn)
       return {
         status: 'approved',
@@ -109,7 +113,9 @@ export function bridgeDriver({
     if (body.approved) return { status: 'error', message: 'رابط کارتخوان شماره مرجع (RRN) برنگرداند' };
     return {
       status: 'declined',
-      message: [body.message ?? 'تراکنش ناموفق', body.code ? `(کد ${body.code})` : ''].join(' ').trim(),
+      message: [body.message ?? 'تراکنش ناموفق', body.code ? `(کد ${toFaDigits(body.code)})` : '']
+        .join(' ')
+        .trim(),
     };
   };
   // Any HTTP answer means the bridge is up; the contract has no charge-free call to ask more.

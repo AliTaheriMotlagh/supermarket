@@ -32,8 +32,13 @@ function barcodeVideo(code: string): string {
   return file;
 }
 
+// A real phone: the camera button shows on phones and tablets only (src/web/lib/device.ts).
+const ANDROID =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
 test.use({
   viewport: { width: 390, height: 844 },
+  userAgent: ANDROID,
   isMobile: true,
   hasTouch: true,
   permissions: ['camera'],

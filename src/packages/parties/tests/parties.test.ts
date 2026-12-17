@@ -83,3 +83,23 @@ describe('import from a file', () => {
     );
   });
 });
+
+describe('picking a party', () => {
+  it('finds parties of one role, or of any role with the roles each has', async () => {
+    const { id: both } = await s.parties.create(s.admin, {
+      name: 'پخش لبنیات کوثر',
+      isCustomer: true,
+      isSupplier: true,
+    });
+    const { id: supplier } = await s.parties.create(s.admin, { name: 'پخش کوثر جنوب', isSupplier: true });
+    const customers = await s.parties.options('customer', 'کوثر');
+    expect(customers.map((p) => p.id)).toEqual([both]);
+    const anyone = await s.parties.options('all', 'کوثر');
+    expect(anyone.map((p) => [p.id, p.isCustomer, p.isSupplier]).sort()).toEqual(
+      [
+        [both, true, true],
+        [supplier, false, true],
+      ].sort(),
+    );
+  });
+});

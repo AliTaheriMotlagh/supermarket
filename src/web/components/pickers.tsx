@@ -5,6 +5,7 @@ import type { Account, DetailAccount, FiscalYear } from '#contracts/accounting.t
 import type { Product, ProductRow } from '#contracts/catalog.ts';
 import type { Page } from '#contracts/common.ts';
 import type { Warehouse } from '#contracts/inventory.ts';
+import type { PartyOption } from '#contracts/parties.ts';
 import type { BankAccount, CashBox } from '#contracts/treasury.ts';
 import { formatMoney } from '#iran/money.ts';
 import { normalizeFa, toEnDigits } from '#iran/text.ts';
@@ -67,6 +68,18 @@ export function ProductPicker({
 /** Full product (units, barcodes) for a line editor after picking. */
 export const loadProduct = (id: number) => api.get<Product>(`/products/${id}`);
 
+const ROLE_LABEL = { customer: 'مشتری', supplier: 'تأمین‌کننده', visitor: 'ویزیتور' } as const;
+
+/** «مشتری و تأمین‌کننده» for a party picked from everyone. */
+export const partyRoles = (p: Pick<PartyOption, 'isCustomer' | 'isSupplier' | 'isVisitor'>) =>
+  [
+    p.isCustomer && ROLE_LABEL.customer,
+    p.isSupplier && ROLE_LABEL.supplier,
+    p.isVisitor && ROLE_LABEL.visitor,
+  ]
+    .filter(Boolean)
+    .join(' و ');
+
 export function PartyPicker({
   partyRole: role,
   value,
@@ -74,17 +87,21 @@ export function PartyPicker({
   invalid,
   autoFocus,
   placeholder,
+  id,
 }: {
-  partyRole: 'customer' | 'supplier' | 'visitor';
+  /** `all`: anyone, each shown with their roles (a receipt or payment may be with anyone). */
+  partyRole: 'customer' | 'supplier' | 'visitor' | 'all';
   value: PickerOption | null;
   onPick: (o: PickerOption | null) => void;
   invalid?: boolean;
   autoFocus?: boolean;
   placeholder?: string;
+  id?: string;
 }) {
-  const label = { customer: 'مشتری', supplier: 'تأمین‌کننده', visitor: 'ویزیتور' }[role];
+  const label = role === 'all' ? 'شخص' : ROLE_LABEL[role];
   return (
     <Picker
+      id={id}
       selected={value}
       onPick={onPick}
       invalid={invalid}
@@ -92,11 +109,13 @@ export function PartyPicker({
       clearable
       placeholder={placeholder ?? `جستجوی ${label} (نام، کد یا موبایل)…`}
       search={async (q) => {
-        const list = await api.get<{ id: number; name: string; code: string; mobile: string | null }[]>(
-          '/parties/options',
-          { role, q },
-        );
-        return list.map((p) => ({ id: p.id, label: p.name, hint: fa(p.mobile ?? p.code) }));
+        const list = await api.get<PartyOption[]>('/parties/options', { role, q });
+        return list.map((p) => ({
+          id: p.id,
+          label: p.name,
+          hint:
+            role === 'all' ? `${partyRoles(p) || 'شخص'} · ${fa(p.mobile ?? p.code)}` : fa(p.mobile ?? p.code),
+        }));
       }}
     />
   );

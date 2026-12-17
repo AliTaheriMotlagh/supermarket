@@ -1,7 +1,7 @@
 // Tables, pagination and the search-as-you-type picker used for products, parties and accounts.
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, SearchX, X } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { cx, EmptyState, Spinner } from './core.tsx';
+import { cx, EmptyState, Kbd, Skeleton, Spinner } from './core.tsx';
 import { fa } from './iran.tsx';
 
 export type Column<T> = {
@@ -28,6 +28,7 @@ export function DataTable<T>({
   onRowClick,
   dense,
   className,
+  rowClassName,
 }: {
   columns: Column<T>[];
   rows: T[] | undefined;
@@ -37,6 +38,8 @@ export function DataTable<T>({
   onRowClick?: (row: T) => void;
   dense?: boolean;
   className?: string;
+  /** Extra classes for a row (a selected or overdue row). */
+  rowClassName?: (row: T, index: number) => string | undefined;
 }) {
   const align = (a?: Column<T>['align']) =>
     a === 'end' ? 'text-end' : a === 'center' ? 'text-center' : 'text-start';
@@ -46,14 +49,14 @@ export function DataTable<T>({
     <div className={cx('relative overflow-x-auto', className)}>
       {/* table-stack: on phones each row is a card (theme.css), so nothing scrolls sideways. */}
       <table className="table-stack w-full border-collapse text-sm">
-        <thead className="sticky top-0 z-10 bg-surface-2">
+        <thead className="sticky top-0 z-10 bg-surface-2/95 backdrop-blur-sm">
           <tr>
             {columns.map((c) => (
               <th
                 key={c.key}
                 scope="col"
                 className={cx(
-                  'border-b border-line font-medium whitespace-nowrap text-ink-2',
+                  'border-b border-line text-xs font-semibold whitespace-nowrap text-ink-2',
                   pad,
                   align(c.align),
                   c.className,
@@ -72,8 +75,10 @@ export function DataTable<T>({
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               onKeyDown={onRowClick ? (e) => e.key === 'Enter' && onRowClick(row) : undefined}
               className={cx(
-                'border-b border-line last:border-b-0',
-                onRowClick && 'cursor-pointer hover:bg-surface-2 focus-visible:bg-surface-2',
+                'border-b border-line transition-colors last:border-b-0',
+                onRowClick &&
+                  'cursor-pointer hover:bg-surface-2/70 focus-visible:bg-primary-soft/50 focus-visible:outline-none',
+                rowClassName?.(row, i),
               )}
             >
               {columns.map((c) => (
@@ -106,11 +111,13 @@ export function DataTable<T>({
         )}
       </table>
       {!rows && loading && (
-        <div className="grid place-items-center py-16 text-ink-3">
-          <Spinner />
+        <div role="status" aria-label="در حال بارگذاری" className="flex flex-col gap-2 p-4">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-8" />
+          ))}
         </div>
       )}
-      {rows && rows.length === 0 && <EmptyState title={empty} />}
+      {rows && rows.length === 0 && <EmptyState icon={<SearchX />} title={empty} />}
     </div>
   );
 }
@@ -128,36 +135,65 @@ export function Pagination({
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (total <= pageSize)
-    return total > 0 ? <p className="px-4 py-3 text-xs text-ink-3">{fa(total)} مورد</p> : null;
+    return total > 0 ? (
+      <p className="border-t border-line px-4 py-3 text-xs text-ink-3">{fa(total)} مورد</p>
+    ) : null;
+  // The first, the last, and two on each side of the current page.
+  const shown = [...new Set([1, page - 2, page - 1, page, page + 1, page + 2, pages])]
+    .filter((p) => p >= 1 && p <= pages)
+    .sort((a, b) => a - b);
+  const btn = 'grid size-8 place-items-center rounded-lg text-sm transition-colors pointer-coarse:size-10';
   return (
-    <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-sm">
+    <nav
+      aria-label="صفحه‌ها"
+      className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-sm"
+    >
       <span className="text-xs text-ink-3">
-        {fa(total)} مورد · صفحه {fa(page)} از {fa(pages)}
+        {fa((page - 1) * pageSize + 1)}–{fa(Math.min(page * pageSize, total))} از {fa(total)} مورد
       </span>
-      <div className="flex gap-1">
+      <div className="flex items-center gap-1">
         <button
           type="button"
           aria-label="صفحه قبل"
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
-          className="grid size-8 place-items-center rounded-lg hover:bg-surface-2 disabled:opacity-40"
+          className={cx(btn, 'hover:bg-surface-2 disabled:opacity-40')}
         >
           <ChevronRight className="size-4" />
         </button>
+        {shown.map((p, i) => (
+          <span key={p} className="flex items-center gap-1">
+            {i > 0 && p - shown[i - 1]! > 1 && <span className="px-0.5 text-ink-3">…</span>}
+            <button
+              type="button"
+              aria-label={`صفحه ${fa(p)}`}
+              aria-current={p === page ? 'page' : undefined}
+              onClick={() => onPage(p)}
+              className={cx(
+                btn,
+                'num',
+                p === page ? 'bg-primary font-semibold text-primary-ink' : 'text-ink-2 hover:bg-surface-2',
+              )}
+            >
+              {fa(p)}
+            </button>
+          </span>
+        ))}
         <button
           type="button"
           aria-label="صفحه بعد"
           disabled={page >= pages}
           onClick={() => onPage(page + 1)}
-          className="grid size-8 place-items-center rounded-lg hover:bg-surface-2 disabled:opacity-40"
+          className={cx(btn, 'hover:bg-surface-2 disabled:opacity-40')}
         >
           <ChevronLeft className="size-4" />
         </button>
       </div>
-    </div>
+    </nav>
   );
 }
 
+/** The page's search field: «/» jumps to it from anywhere on the page (the app shell listens). */
 export function SearchBox({
   value,
   onChange,
@@ -171,17 +207,40 @@ export function SearchBox({
   autoFocus?: boolean;
   className?: string;
 }) {
+  const [focused, setFocused] = useState(false);
   return (
     <div className={cx('relative', className)}>
       <Search className="pointer-events-none absolute inset-y-0 right-3 my-auto size-4 text-ink-3" />
       <input
         type="search"
-        className="input pr-9"
+        data-page-search
+        className="input pr-9 pl-9"
         placeholder={placeholder}
+        aria-label={placeholder.replace(/…$/, '')}
         value={value}
         autoFocus={autoFocus}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && value) {
+            e.stopPropagation();
+            onChange('');
+          }
+        }}
         onChange={(e) => onChange(e.target.value)}
       />
+      {value ? (
+        <button
+          type="button"
+          aria-label="پاک کردن جستجو"
+          className="absolute inset-y-0 left-1.5 my-auto grid size-7 place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
+          onClick={() => onChange('')}
+        >
+          <X className="size-4" />
+        </button>
+      ) : (
+        !focused && <Kbd className="pointer-events-none absolute inset-y-0 left-2.5 my-auto h-5">/</Kbd>
+      )}
     </div>
   );
 }
@@ -260,7 +319,10 @@ export function Picker({
   };
   pickRef.current = pick;
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' && !editing) {
+      e.preventDefault();
+      setEditing(true);
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActive((a) => Math.min(a + 1, options.length - 1));
     } else if (e.key === 'ArrowUp') {
@@ -292,7 +354,10 @@ export function Picker({
         className={cx('input', inputClassName)}
         placeholder={placeholder}
         value={editing ? q : (selected?.label ?? '')}
-        onFocus={() => setEditing(true)}
+        // The list opens on typing, a click or ↓ — not on focus, so a field focused when its page
+        // opens does not cover the form. Focus selects the shown name: typing replaces it.
+        onFocus={(e) => e.currentTarget.select()}
+        onClick={() => setEditing(true)}
         onBlur={() => setTimeout(() => setEditing(false), 150)}
         data-scan
         onChange={(e) => {
@@ -307,7 +372,7 @@ export function Picker({
         <div
           id={listId}
           role="listbox"
-          className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 animate-pop-in overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-pop"
+          className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 animate-pop-in overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-1 shadow-pop"
         >
           {busy && options.length === 0 && (
             <div className="px-3 py-2 text-sm text-ink-3">
@@ -329,8 +394,8 @@ export function Picker({
               }}
               onMouseEnter={() => setActive(i)}
               className={cx(
-                'flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm',
-                i === active && 'bg-primary-soft',
+                'flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm pointer-coarse:py-3',
+                i === active && 'bg-primary-soft text-primary-soft-ink',
               )}
             >
               <span className="truncate">{o.label}</span>

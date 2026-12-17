@@ -151,7 +151,10 @@ test('a barcode scanned into an invoice adds its own product, even when Enter co
   await page.goto('/purchases/new');
   const add = page.getByPlaceholder('افزودن کالا: نام، کد یا اسکن بارکد…');
   await expect(add).toBeFocused();
-  // The list for the empty field is showing; a scanner types the barcode and Enter at once.
+  // Focus alone does not open the list (it would cover the form); a click does. With the list for
+  // the empty field showing, a scanner types the barcode and Enter at once.
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await add.click();
   await expect(page.getByRole('listbox').getByRole('option').first()).toBeVisible();
   await add.fill('6260100316768');
   await add.press('Enter');

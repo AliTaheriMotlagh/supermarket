@@ -233,7 +233,7 @@ export function Select({
               if (el && !searchable && document.activeElement !== el) el.focus({ preventScroll: true });
             }}
             onKeyDown={onKeys}
-            className="overflow-y-auto overscroll-contain py-1 outline-none"
+            className="overflow-y-auto overscroll-contain p-1 outline-none"
           >
             {shown.length === 0 && <div className="px-3 py-2 text-sm text-ink-3">موردی یافت نشد</div>}
             {shown.map((o, i) => (
@@ -248,9 +248,9 @@ export function Select({
                 onClick={() => choose(o)}
                 onMouseEnter={() => setActive(i)}
                 className={cx(
-                  'flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm pointer-coarse:py-3',
+                  'flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm pointer-coarse:py-3',
                   i === active && 'bg-surface-2',
-                  o.value === current && 'font-medium text-primary',
+                  o.value === current && 'font-semibold text-primary',
                   o.disabled && 'cursor-not-allowed opacity-50',
                 )}
               >

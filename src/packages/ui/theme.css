@@ -1,37 +1,41 @@
 /*
  * Design tokens of the store UI. Components use them through Tailwind names (bg-surface, text-ink-2,
  * border-line, bg-primary …), never raw colours, so light and dark themes swap in one place.
- * Theme: the OS setting, overridden by <html data-theme="light|dark"> (the toggle in the top bar).
+ * Theme: the OS setting, overridden by <html data-theme="light|dark"> (the account menu).
  * Chart colours come from the validated data-viz palette (series-1 is its first categorical slot).
+ * Device: <html data-device="mobile"> on phones and tablets hides keyboard hints (.kbd).
  */
 :root {
   color-scheme: light;
-  --page: #f4f6f8;
+  --page: #f2f4f7;
   --surface: #ffffff;
-  --surface-2: #f0f2f5;
-  --surface-3: #e5e9ee;
-  --line: #e2e6eb;
-  --line-strong: #c8ced6;
-  --ink: #13171c;
-  --ink-2: #525c68;
-  --ink-3: #7f8893;
+  --surface-2: #f5f7fa;
+  --surface-3: #e8ecf1;
+  --line: #e3e7ed;
+  --line-strong: #cdd4dd;
+  --ink: #0e161f;
+  --ink-2: #4a5462;
+  --ink-3: #7a8592;
   /* فیروزه‌ای: Persian turquoise */
   --primary: #0b7a75;
-  --primary-hover: #08625e;
+  --primary-hover: #08655f;
+  --primary-active: #06534e;
   --primary-ink: #ffffff;
-  --primary-soft: #e2f3f1;
-  --primary-soft-ink: #065450;
+  --primary-soft: #e1f3f1;
+  --primary-soft-ink: #05504b;
+  --primary-2: #13a39a;
   --focus: #14b8a6;
-  --good: #0aac23;
-  --good-soft: #e6f6e8;
-  --good-ink: #006c10;
-  --warn: #fbb315;
-  --warn-soft: #fff4d9;
+  --good: #12a150;
+  --good-soft: #e6f6ec;
+  --good-ink: #0a6734;
+  --warn: #f5a524;
+  --warn-soft: #fff4dc;
   --warn-ink: #7a4b00;
-  --bad: #dc3c3d;
+  --bad: #e0464b;
   --bad-soft: #fdeceb;
-  --bad-ink: #a3191a;
-  --info-soft: #e7f0fc;
+  --bad-ink: #a8181d;
+  --info: #3b7be0;
+  --info-soft: #e8f0fd;
   --info-ink: #1b4f99;
   --series-1: #257de0;
   --series-2: #f47230;
@@ -39,34 +43,43 @@
   --deemph: #bcc3cc;
   --grid: #e7e7e7;
   --axis: #c2c2c2;
-  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.08);
-  --shadow-lg: 0 12px 32px rgb(16 24 40 / 0.16);
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.07);
+  --shadow-md: 0 6px 16px -4px rgb(16 24 40 / 0.1), 0 2px 4px -2px rgb(16 24 40 / 0.05);
+  --shadow-lg: 0 20px 44px -10px rgb(16 24 40 / 0.22), 0 6px 14px -6px rgb(16 24 40 / 0.1);
+  --hero: linear-gradient(135deg, #0b7a75 0%, #0f8f88 55%, #16a89e 100%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
-    --page: #0b0d10;
-    --surface: #15181c;
-    --surface-2: #1c2025;
-    --surface-3: #262b31;
-    --line: #2a3037;
-    --line-strong: #3b424b;
-    --ink: #eef1f4;
-    --ink-2: #a6aeb8;
-    --ink-3: #7b848f;
+    --page: #0a0d11;
+    --surface: #12171d;
+    --surface-2: #181e25;
+    --surface-3: #222a33;
+    --line: #242c35;
+    --line-strong: #364049;
+    --ink: #eef2f5;
+    --ink-2: #a7b0ba;
+    --ink-3: #7b8591;
     --primary: #2bb3a8;
     --primary-hover: #45c6bb;
+    --primary-active: #5fd2c8;
     --primary-ink: #03201d;
-    --primary-soft: #0f2f2c;
+    --primary-soft: #0e2d2a;
     --primary-soft-ink: #8fe0d6;
+    --primary-2: #35c4b8;
     --focus: #5eead4;
-    --good-soft: #0f2a14;
-    --good-ink: #53c556;
+    --good: #2fbf62;
+    --good-soft: #0f2a17;
+    --good-ink: #5fd38a;
+    --warn: #f6b23e;
     --warn-soft: #2e2410;
     --warn-ink: #f6c453;
+    --bad: #f0625f;
     --bad-soft: #351616;
-    --bad-ink: #f08a8a;
+    --bad-ink: #f59a97;
+    --info: #5d97ee;
     --info-soft: #132439;
     --info-ink: #8db8f2;
     --series-1: #338ced;
@@ -75,34 +88,43 @@
     --deemph: #4a525c;
     --grid: #2b3036;
     --axis: #474747;
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.35);
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5);
+    --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 20px 44px -10px rgb(0 0 0 / 0.6);
+    --hero: linear-gradient(135deg, #0c4f4b 0%, #0f6660 55%, #13807a 100%);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #0b0d10;
-  --surface: #15181c;
-  --surface-2: #1c2025;
-  --surface-3: #262b31;
-  --line: #2a3037;
-  --line-strong: #3b424b;
-  --ink: #eef1f4;
-  --ink-2: #a6aeb8;
-  --ink-3: #7b848f;
+  --page: #0a0d11;
+  --surface: #12171d;
+  --surface-2: #181e25;
+  --surface-3: #222a33;
+  --line: #242c35;
+  --line-strong: #364049;
+  --ink: #eef2f5;
+  --ink-2: #a7b0ba;
+  --ink-3: #7b8591;
   --primary: #2bb3a8;
   --primary-hover: #45c6bb;
+  --primary-active: #5fd2c8;
   --primary-ink: #03201d;
-  --primary-soft: #0f2f2c;
+  --primary-soft: #0e2d2a;
   --primary-soft-ink: #8fe0d6;
+  --primary-2: #35c4b8;
   --focus: #5eead4;
-  --good-soft: #0f2a14;
-  --good-ink: #53c556;
+  --good: #2fbf62;
+  --good-soft: #0f2a17;
+  --good-ink: #5fd38a;
+  --warn: #f6b23e;
   --warn-soft: #2e2410;
   --warn-ink: #f6c453;
+  --bad: #f0625f;
   --bad-soft: #351616;
-  --bad-ink: #f08a8a;
+  --bad-ink: #f59a97;
+  --info: #5d97ee;
   --info-soft: #132439;
   --info-ink: #8db8f2;
   --series-1: #338ced;
@@ -111,8 +133,11 @@
   --deemph: #4a525c;
   --grid: #2b3036;
   --axis: #474747;
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5);
+  --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 20px 44px -10px rgb(0 0 0 / 0.6);
+  --hero: linear-gradient(135deg, #0c4f4b 0%, #0f6660 55%, #13807a 100%);
 }
 
 @theme inline {
@@ -128,9 +153,11 @@
   --color-ink-3: var(--ink-3);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
   --color-primary-ink: var(--primary-ink);
   --color-primary-soft: var(--primary-soft);
   --color-primary-soft-ink: var(--primary-soft-ink);
+  --color-primary-2: var(--primary-2);
   --color-focus: var(--focus);
   --color-good: var(--good);
   --color-good-soft: var(--good-soft);
@@ -141,11 +168,18 @@
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
   --color-bad-ink: var(--bad-ink);
+  --color-info: var(--info);
   --color-info-soft: var(--info-soft);
   --color-info-ink: var(--info-ink);
   --color-series-1: var(--series-1);
+  --shadow-xs: var(--shadow-xs);
   --shadow-card: var(--shadow);
+  --shadow-md: var(--shadow-md);
   --shadow-pop: var(--shadow-lg);
+  /* Softer corners everywhere: every rounded-lg/xl/2xl in the app follows. */
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
 }
 
 @layer base {
@@ -155,6 +189,8 @@
     font-family: var(--font-sans);
     font-feature-settings: "ss01";
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
   }
   body {
     min-height: 100dvh;
@@ -167,11 +203,19 @@
     background: var(--primary-soft);
   }
   dialog::backdrop {
-    background: rgb(10 14 20 / 0.45);
-    backdrop-filter: blur(2px);
+    background: rgb(8 12 18 / 0.5);
+    backdrop-filter: blur(3px);
   }
   input[type="number"]::-webkit-inner-spin-button {
     display: none;
+  }
+  input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+  }
+  /* Thin, quiet scrollbars on desktops; phones keep their own. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
   }
 }
 
@@ -196,9 +240,24 @@
     transform: translateY(10px);
   }
 }
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
 @keyframes fade-in {
   from {
     opacity: 0;
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes flash-in {
+  0% {
+    background-color: var(--primary-soft);
   }
 }
 /* The camera's scan line sweeping the frame. */
@@ -223,12 +282,45 @@
   .animate-rise-in {
     animation: rise-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
   }
+  .animate-fade-in {
+    animation: fade-in 0.2s ease-out backwards;
+  }
+  /* A row that just arrived (a scanned item) glows once. */
+  .animate-flash {
+    animation: flash-in 0.9s ease-out backwards;
+  }
+  .bg-hero {
+    background-color: var(--primary);
+    background-image: var(--hero);
+  }
+  /* The hero gradient under a faint eight-pointed-star lattice (girih). */
+  .bg-girih {
+    background-color: var(--primary);
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.09' stroke-width='1.2'%3E%3Cpath d='M28 6l6.4 15.6L50 28l-15.6 6.4L28 50l-6.4-15.6L6 28l15.6-6.4z'/%3E%3Cpath d='M12.4 12.4L28 18.8l15.6-6.4-6.4 15.6 6.4 15.6-15.6-6.4-15.6 6.4 6.4-15.6z'/%3E%3C/g%3E%3C/svg%3E"),
+      var(--hero);
+  }
+  .skeleton {
+    background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 37%, var(--surface-2) 63%);
+    background-size: 400% 100%;
+    animation: shimmer 1.4s ease infinite;
+  }
+  /* Room for the iPhone's home indicator under bottom bars and sheets. */
+  .pb-safe {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
 }
 dialog[open] {
   animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 dialog[open]::backdrop {
   animation: fade-in 0.18s ease-out backwards;
+}
+/* Phones: dialogs are sheets that rise from the bottom edge. */
+@media (max-width: 639.98px) {
+  dialog.sheet[open] {
+    animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -245,6 +337,10 @@ dialog[open]::backdrop {
 :root[data-size="large"] {
   font-size: 112.5%;
 }
+/* Phones and tablets have no F-keys: keyboard hints are hidden there. */
+:root[data-device="mobile"] .kbd {
+  display: none;
+}
 
 @layer components {
   /* Numbers that line up in columns; big standalone figures keep proportional digits. */
@@ -254,15 +350,17 @@ dialog[open]::backdrop {
   .input {
     width: 100%;
     height: 2.5rem;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--line-strong);
     background: var(--surface);
     padding-inline: 0.75rem;
     font-size: 0.9375rem;
     color: var(--ink);
+    box-shadow: var(--shadow-xs);
     transition:
       border-color 0.15s,
-      box-shadow 0.15s;
+      box-shadow 0.15s,
+      background-color 0.15s;
   }
   /* Touch screens: a field a finger can hit, and 16px text so phones do not zoom in on focus. */
   @media (pointer: coarse) {
@@ -271,20 +369,33 @@ dialog[open]::backdrop {
       font-size: 1rem;
     }
   }
-  .input:focus {
+  .input:focus,
+  .input:focus-within {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent);
   }
   .input[aria-invalid="true"] {
     border-color: var(--bad);
   }
+  .input[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);
+  }
   .input:disabled {
     background: var(--surface-2);
     color: var(--ink-3);
+    box-shadow: none;
   }
   .input::placeholder {
     color: var(--ink-3);
+  }
+  .input:hover:not(:disabled):not(:focus):not(:focus-within):not([aria-invalid="true"]) {
+    border-color: color-mix(in srgb, var(--line-strong) 60%, var(--ink-3));
+  }
+  .input-lg {
+    height: 3.25rem;
+    font-size: 1.25rem;
+    font-weight: 600;
   }
 }
 

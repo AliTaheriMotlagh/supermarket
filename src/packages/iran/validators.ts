@@ -148,3 +148,8 @@ const IBAN_BANKS: Record<string, string> = {
 export function bankOfIban(input: string): string | null {
   return IBAN_BANKS[clean(input).toUpperCase().slice(4, 7)] ?? null;
 }
+
+/** Names of Iran's banks, for choosing the bank of a cheque. */
+export const BANK_NAMES: readonly string[] = [
+  ...new Set([...Object.values(IBAN_BANKS), ...Object.values(CARD_BINS)]),
+].sort((a, b) => a.localeCompare(b, 'fa'));

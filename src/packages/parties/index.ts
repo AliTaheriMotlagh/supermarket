@@ -9,13 +9,14 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 import type { AccountingModule } from '#accounting/index.ts';
 import type { Ledger } from '#contracts/accounting.ts';
-import type { Option, Page } from '#contracts/common.ts';
+import type { Page } from '#contracts/common.ts';
 import {
   type Party,
   PartyImportInput,
   type PartyImportResult,
   PartyImportRow,
   PartyInput,
+  type PartyOption,
   PartyQuery,
   StatementQuery,
 } from '#contracts/parties.ts';
@@ -183,23 +184,33 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
       return (await withBalances([p]))[0]!;
     },
 
-    /** Small list for pickers (autocomplete): active parties of a role matching the text. */
-    async options(
-      role: 'customer' | 'supplier' | 'visitor',
-      q = '',
-    ): Promise<(Option & { code: string; mobile: string | null })[]> {
+    /**
+     * Small list for pickers (autocomplete): active parties matching the text, of one role or of any
+     * (`all`, for a receipt or payment that may be with anyone). Each says which roles it has.
+     */
+    async options(role: 'customer' | 'supplier' | 'visitor' | 'all', q = ''): Promise<PartyOption[]> {
       const roleCol =
         role === 'customer'
           ? parties.isCustomer
           : role === 'supplier'
             ? parties.isSupplier
-            : parties.isVisitor;
+            : role === 'visitor'
+              ? parties.isVisitor
+              : null;
       return db
-        .select({ id: parties.id, name: parties.name, code: parties.code, mobile: parties.mobile })
+        .select({
+          id: parties.id,
+          name: parties.name,
+          code: parties.code,
+          mobile: parties.mobile,
+          isCustomer: parties.isCustomer,
+          isSupplier: parties.isSupplier,
+          isVisitor: parties.isVisitor,
+        })
         .from(parties)
         .where(
           and(
-            eq(roleCol, true),
+            roleCol ? eq(roleCol, true) : undefined,
             eq(parties.isActive, true),
             q ? or(eq(parties.code, toEnDigits(q)), searchWords(parties.searchKey, q)) : undefined,
           ),

@@ -68,6 +68,17 @@ export const PartyQuery = ListQuery.extend({
 
 export const StatementQuery = DateRangeQuery.extend({ fiscalYearId: queryId });
 
+/** A party as a picker lists it: who it is and which roles it has. */
+export type PartyOption = {
+  id: number;
+  name: string;
+  code: string;
+  mobile: string | null;
+  isCustomer: boolean;
+  isSupplier: boolean;
+  isVisitor: boolean;
+};
+
 export type Party = {
   id: number;
   code: string;

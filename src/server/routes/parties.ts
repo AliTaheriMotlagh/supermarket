@@ -11,7 +11,7 @@ export function partyRoutes({ parties }: System) {
     .get('/parties', perm('parties.read'), async (c) => c.json(await parties.list(params(c))))
     .get('/parties/options', perm('parties.read'), async (c) => {
       const role = c.req.query('role');
-      const r = role === 'supplier' || role === 'visitor' ? role : 'customer';
+      const r = role === 'supplier' || role === 'visitor' || role === 'all' ? role : 'customer';
       return c.json(await parties.options(r, c.req.query('q') ?? ''));
     })
     .get('/parties/:id', perm('parties.read'), async (c) => c.json(await parties.get(idParam(c))))

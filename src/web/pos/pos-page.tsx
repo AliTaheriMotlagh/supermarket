@@ -5,17 +5,19 @@
 // Keys: type or scan + Enter · «۳*» before a code sells three · ↑↓ choose a line · + / − change it ·
 // Delete removes it · F2 edit line · F3 return · F4 customer · F7 invoice discount · F8 hold ·
 // F9 recall · F10 or Enter on an empty box: payment (there F6 cash · F7 card reader · F8 card to card ·
-// F9 credit). Scans through any keyboard layout: see lib/scanner.ts.
+// F9 credit · Enter or F10 saves). Scans through any keyboard layout: see lib/scanner.ts.
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Barcode,
+  CheckCircle2,
   CloudOff,
-  CreditCard,
   LogOut,
   Pause,
+  Percent,
   Play,
+  Printer,
   RotateCcw,
   ScanLine,
   ShoppingCart,
@@ -23,6 +25,7 @@ import {
   User,
   Wallet,
   Wifi,
+  X,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -41,9 +44,11 @@ import {
   soldUnit,
 } from '#pricing/cart.ts';
 import {
+  Alert,
   Amount,
   Badge,
   Button,
+  ChoiceCards,
   cx,
   Dialog,
   EmptyState,
@@ -56,6 +61,7 @@ import {
   type PickerOption,
   Qty,
   QtyInput,
+  Segmented,
   Select,
   Spinner,
   TextInput,
@@ -66,6 +72,7 @@ import { PartyPicker } from '../components/pickers.tsx';
 import { DemoBanner } from '../layout/app-shell.tsx';
 import { api, RequestError } from '../lib/api.ts';
 import { printDocument } from '../lib/desktop.ts';
+import { onMobile } from '../lib/device.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 import { ShiftReport } from '../pages/sales.tsx';
@@ -77,14 +84,13 @@ import {
   moveSelection,
   type PosLine,
   parseMultiplier,
-  paymentsOf,
   qtyProblem,
-  quickTenders,
   removeLine,
   searchItems,
   stepQty,
   updateLine,
 } from './cart.ts';
+import { PaymentDialog } from './payment-dialog.tsx';
 import {
   dropQueued,
   enqueue,
@@ -109,7 +115,7 @@ export function PosPage() {
   if (shift.error)
     return (
       <FullScreen>
-        <p className="text-bad-ink">{(shift.error as Error).message}</p>
+        <Alert tone="bad">{(shift.error as Error).message}</Alert>
       </FullScreen>
     );
   if (!shift.data) return <OpenShift />;
@@ -132,7 +138,7 @@ function OpenShift() {
   const { me, logout } = useSession();
   const registers = (useApi<Register[]>('/registers').data ?? []).filter((r) => r.isActive);
   const [registerId, setRegisterId] = useState<number | null>(null);
-  const [cash, setCash] = useState<number | null>(0);
+  const [cash, setCash] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const chosen = registerId ?? registers.find((r) => !r.openShiftId)?.id ?? null;
@@ -150,46 +156,57 @@ function OpenShift() {
   };
   return (
     <FullScreen>
-      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-pop">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-xl bg-primary-soft text-primary">
+      <div className="w-full max-w-md animate-rise-in overflow-hidden rounded-3xl border border-line bg-surface shadow-pop">
+        <div className="bg-hero bg-girih px-6 pt-6 pb-5 text-white">
+          <span className="grid size-12 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/25">
             <ShoppingCart className="size-6" />
-          </div>
-          <div>
-            <h1 className="text-lg font-bold">شروع شیفت فروش</h1>
-            <p className="text-sm text-ink-2">{me.fullName}</p>
-          </div>
+          </span>
+          <h1 className="mt-3 text-xl font-extrabold">شروع شیفت فروش</h1>
+          <p className="text-sm opacity-90">{me.fullName}، روز خوبی داشته باشید</p>
         </div>
         <form
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-5 p-6"
           onSubmit={(e) => {
             e.preventDefault();
             void open();
           }}
         >
-          <Field label="صندوق">
+          {registers.length > 1 ? (
+            <fieldset>
+              <legend className="mb-1.5 text-sm font-medium text-ink-2">صندوق</legend>
+              <ChoiceCards
+                columns={1}
+                label="صندوق"
+                value={chosen === null ? null : String(chosen)}
+                onChange={(v) => setRegisterId(Number(v))}
+                options={registers.map((r) => ({
+                  value: String(r.id),
+                  label: r.name,
+                  icon: <ShoppingCart />,
+                  disabled: !!r.openShiftId,
+                  description: r.openShiftId ? 'شیفت باز دارد' : `${r.warehouseName} · ${r.cashBoxName}`,
+                }))}
+              />
+            </fieldset>
+          ) : (
+            registers[0] && (
+              <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm">
+                <ShoppingCart className="size-5 text-ink-3" />
+                <span className="font-medium">{registers[0].name}</span>
+                <span className="text-ink-3">· {registers[0].warehouseName}</span>
+              </div>
+            )
+          )}
+          <Field
+            label="پول نقد داخل کشو"
+            hint="پول خردی که شیفت را با آن شروع می‌کنید؛ اگر کشو خالی است خالی بگذارید"
+          >
             {(id) => (
-              <Select id={id} value={chosen ?? ''} onChange={(e) => setRegisterId(Number(e.target.value))}>
-                {registers.map((r) => (
-                  <option key={r.id} value={r.id} disabled={!!r.openShiftId}>
-                    {r.name} — {r.warehouseName}
-                    {r.openShiftId ? ' (شیفت باز دارد)' : ''}
-                  </option>
-                ))}
-              </Select>
+              <MoneyInput id={id} autoFocus className="input-lg" value={cash} onChange={setCash} words />
             )}
           </Field>
-          <Field label="موجودی نقد اول شیفت" hint="پول خردی که در کشوی صندوق است">
-            {(id) => <MoneyInput id={id} value={cash} onChange={setCash} words />}
-          </Field>
-          {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error}</p>}
-          <Button
-            type="submit"
-            size="lg"
-            loading={busy}
-            disabled={!chosen}
-            icon={<Play className="size-4.5" />}
-          >
+          {error && <Alert tone="bad">{error}</Alert>}
+          <Button type="submit" size="xl" loading={busy} disabled={!chosen} icon={<Play />}>
             شروع فروش
           </Button>
           <div className="flex justify-between text-sm">
@@ -209,6 +226,7 @@ function OpenShift() {
 // ———————————————————————————————— The register
 
 type Modal = 'pay' | 'line' | 'customer' | 'discount' | 'held' | 'return' | 'close' | 'outbox' | null;
+type LastSale = { number: number | null; total: number; change: number; id: number | null };
 
 /** A short tone: a scanner beep the cashier hears without looking. */
 function beep(ok: boolean) {
@@ -246,13 +264,12 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   const [modal, setModal] = useState<Modal>(null);
   const [held, setHeld] = useState<HeldCart[]>([]);
   const [outbox, setOutbox] = useState<Queued[]>([]);
-  const [last, setLast] = useState<{
-    number: number | null;
-    total: number;
-    change: number;
-    id: number | null;
-  } | null>(null);
+  const [last, setLast] = useState<LastSale | null>(null);
+  // The line a scan just added or grew glows once; the scan count restarts the glow on every scan.
+  const [scans, setScans] = useState(0);
+  const [touched, setTouched] = useState<{ key: string; n: number } | null>(null);
   const scan = useRef<HTMLInputElement>(null);
+  const mobile = onMobile();
 
   // Catalog: start from the device copy, then keep it fresh.
   useEffect(() => {
@@ -307,6 +324,11 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     };
   }, [flush]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a scan is the trigger; the selection is where it landed
+  useEffect(() => {
+    if (scans && cart.selected) setTouched({ key: cart.selected, n: scans });
+  }, [scans]);
+
   const index = useMemo(() => indexCatalog(catalog?.items ?? []), [catalog]);
   const itemOf = useCallback((id: number) => index.byId.get(id)!, [index]);
   const lines = useMemo(() => cart.lines.filter((l) => index.byId.has(l.productId)), [cart.lines, index]);
@@ -340,8 +362,11 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     [query, catalog],
   );
   const selected = cart.lines.find((l) => l.key === cart.selected) ?? null;
+  const canPay = lines.length > 0 && !problem;
 
-  const focusScan = useCallback(() => setTimeout(() => scan.current?.focus(), 0), []);
+  const focusScan = useCallback(() => {
+    if (!mobile) setTimeout(() => scan.current?.focus(), 0);
+  }, [mobile]);
   const closeModal = useCallback(() => {
     setModal(null);
     focusScan();
@@ -349,6 +374,8 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
 
   const add = (item: PosItem, unitId: number | null, qty: number | null, times: number) => {
     setCart((c) => addItem(c, item, unitId, qty, times));
+    setScans((n) => n + 1);
+    setLast(null);
     setQuery('');
     setActive(0);
     beep(true);
@@ -394,7 +421,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     if (results.length)
       return add(results[Math.min(active, results.length - 1)]!, null, null, parseMultiplier(query).times);
     if (!parseMultiplier(query).code) {
-      if (cart.lines.length) setModal('pay');
+      if (canPay) setModal('pay');
       return;
     }
     if (!catalog) {
@@ -412,7 +439,8 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     setHeld(list);
     await saveHeld(list);
     setCart(emptyCart());
-    toast('سبد نگه داشته شد');
+    toast('سبد نگه داشته شد؛ با F9 برش گردانید');
+    focusScan();
   };
 
   const recall = async (h: HeldCart) => {
@@ -430,7 +458,13 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
     setHeld(list);
     await saveHeld(list);
     setCart(h.cart);
+    setLast(null);
     closeModal();
+  };
+
+  const newCart = () => {
+    setCart(emptyCart());
+    focusScan();
   };
 
   // Keyboard map for the whole register (dialogs handle their own keys).
@@ -445,7 +479,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
         F7: () => can('pos.discount') && cart.lines.length && setModal('discount'),
         F8: () => void hold(),
         F9: () => setModal('held'),
-        F10: () => cart.lines.length && !problem && setModal('pay'),
+        F10: () => canPay && setModal('pay'),
       };
       const fn = keys[e.key];
       if (fn) {
@@ -478,28 +512,39 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   const leaveForAdmin = me.permissions.some(
     (p) => !p.startsWith('pos.') && p !== 'catalog.read' && p !== 'parties.read',
   );
+  const connected = online && !syncError;
 
   return (
     <div className="flex h-dvh flex-col bg-page">
       <DemoBanner />
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 max-sm:gap-2 max-sm:px-2">
+      <header className="flex h-15 shrink-0 items-center gap-3 border-b border-line bg-surface px-3 max-sm:h-14 max-sm:gap-2 sm:px-4">
         {leaveForAdmin && (
-          <Link to="/" className="flex items-center gap-1 text-sm text-ink-2 hover:text-primary">
+          <Link
+            to="/"
+            className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-ink-2 hover:bg-surface-2 hover:text-ink"
+          >
             <ArrowRight className="size-4" />
-            مدیریت
+            <span className="max-sm:hidden">مدیریت</span>
           </Link>
         )}
-        <div className="flex items-center gap-2 font-semibold whitespace-nowrap">
-          <ShoppingCart className="size-5 text-primary" />
-          {shift.registerName}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="bg-hero grid size-9 shrink-0 place-items-center rounded-xl text-white shadow-card">
+            <ShoppingCart className="size-5" />
+          </span>
+          <div className="min-w-0 leading-tight">
+            <div className="truncate font-bold">{shift.registerName}</div>
+            <div className="truncate text-xs text-ink-3">
+              {me.fullName}
+              <span className="max-md:hidden">
+                {' '}
+                · <Clock />
+              </span>
+            </div>
+          </div>
         </div>
-        <span className="truncate text-sm text-ink-2 max-sm:hidden">{me.fullName}</span>
-        <span className="max-md:hidden">
-          <Clock />
-        </span>
         <span className="grow" />
         {outbox.length > 0 && (
-          <button type="button" onClick={() => setModal('outbox')}>
+          <button type="button" onClick={() => setModal('outbox')} className="rounded-full">
             <Badge
               tone={outbox.some((q) => q.error) ? 'bad' : 'warn'}
               icon={<CloudOff className="size-3.5" />}
@@ -508,15 +553,24 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             </Badge>
           </button>
         )}
-        {online && !syncError ? (
-          <Badge tone="good" icon={<Wifi className="size-3.5" />}>
-            متصل · {fa(catalog?.items.length ?? 0)} کالا
-          </Badge>
-        ) : (
-          <Badge tone="warn" icon={<CloudOff className="size-3.5" />}>
-            آفلاین — فروش ادامه دارد
-          </Badge>
-        )}
+        <span className="max-sm:hidden">
+          {connected ? (
+            <Badge tone="good" dot>
+              متصل · {fa(catalog?.items.length ?? 0)} کالا
+            </Badge>
+          ) : (
+            <Badge tone="warn" icon={<CloudOff className="size-3.5" />}>
+              آفلاین — فروش ادامه دارد
+            </Badge>
+          )}
+        </span>
+        <span className="sm:hidden" title={connected ? 'متصل' : 'آفلاین'}>
+          {connected ? (
+            <Wifi className="size-4.5 text-good" />
+          ) : (
+            <CloudOff className="size-4.5 text-warn-ink" />
+          )}
+        </span>
         <Button size="sm" variant="secondary" onClick={() => setModal('close')}>
           بستن شیفت
         </Button>
@@ -525,14 +579,14 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
         </IconButton>
       </header>
 
-      <div className="flex min-h-0 grow flex-col gap-3 p-3 lg:flex-row">
-        <main className="flex min-h-0 grow flex-col gap-3">
+      <div className="flex min-h-0 grow gap-3 p-3 max-lg:flex-col max-sm:gap-2 max-sm:p-2">
+        <main className="flex min-h-0 grow flex-col gap-3 max-sm:gap-2">
           <div className="relative">
-            <ScanLine className="pointer-events-none absolute inset-y-0 right-4 my-auto size-6 text-ink-3" />
+            <ScanLine className="pointer-events-none absolute inset-y-0 right-4 my-auto size-6 text-primary" />
             <input
               ref={scan}
               data-scan
-              autoFocus
+              autoFocus={!mobile}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -547,12 +601,14 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
               }}
               onBlur={() =>
                 !modal &&
+                !mobile &&
                 setTimeout(() => document.activeElement === document.body && scan.current?.focus(), 150)
               }
-              placeholder="بارکد را اسکن کنید یا نام / کد کالا را بنویسید…"
+              placeholder={mobile ? 'نام یا کد کالا…' : 'بارکد را اسکن کنید یا نام / کد کالا را بنویسید…'}
               aria-label="بارکد یا نام کالا"
-              className="input h-14 pr-13 text-lg pointer-coarse:pl-14"
+              className="input h-14 rounded-2xl pr-13 text-lg shadow-card max-sm:h-12 max-sm:text-base pointer-coarse:pl-14"
               autoComplete="off"
+              enterKeyHint="search"
             />
             <CameraScanButton
               continuous
@@ -563,7 +619,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             {results.length > 0 && (
               <ul
                 aria-label="نتایج جستجو"
-                className="absolute inset-x-0 top-full z-20 mt-1 max-h-96 overflow-auto rounded-xl border border-line bg-surface p-1 shadow-pop"
+                className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-[60dvh] animate-pop-in overflow-auto rounded-2xl border border-line bg-surface p-1.5 shadow-pop"
               >
                 {results.map((r, i) => (
                   <li key={r.id}>
@@ -571,17 +627,19 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
                       type="button"
                       aria-current={i === active || undefined}
                       className={cx(
-                        'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-start',
-                        i === active ? 'bg-primary-soft' : 'hover:bg-surface-2',
+                        'flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-start',
+                        i === active ? 'bg-primary-soft text-primary-soft-ink' : 'hover:bg-surface-2',
                       )}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => add(r, null, null, parseMultiplier(query).times)}
                     >
-                      <span>
-                        {r.name} <span className="num text-xs text-ink-3">{fa(r.code)}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{r.name}</span>
+                        <span className="num text-xs text-ink-3">{fa(r.code)}</span>
                       </span>
-                      <span className="text-sm">
-                        <Amount rial={r.price} /> <span className="text-xs text-ink-3">/ {r.unit}</span>
+                      <span className="shrink-0 text-sm font-semibold">
+                        <Amount rial={r.price} />{' '}
+                        <span className="text-xs font-normal text-ink-3">/ {r.unit}</span>
                       </span>
                     </button>
                   </li>
@@ -590,77 +648,71 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             )}
           </div>
 
-          <section className="min-h-0 grow overflow-auto rounded-xl border border-line bg-surface shadow-card">
+          <section className="min-h-0 grow overflow-auto rounded-2xl border border-line bg-surface shadow-card">
             {!catalog ? (
               <div className="flex h-full items-center justify-center gap-2 text-ink-2">
                 <Spinner /> دریافت فهرست کالاها…
               </div>
             ) : cart.lines.length === 0 ? (
-              <EmptyState icon={<Barcode />} title="سبد خالی است">
-                کالا را اسکن کنید. <Kbd>F9</Kbd> سبدهای نگه‌داشته · <Kbd>F3</Kbd> مرجوعی
-              </EmptyState>
+              last ? (
+                <SaleDone last={last} />
+              ) : (
+                <EmptyState icon={<Barcode />} title="سبد خالی است">
+                  کالا را اسکن کنید یا نامش را بنویسید و Enter بزنید.
+                </EmptyState>
+              )
             ) : (
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-surface-2 text-xs text-ink-2">
-                  <tr>
-                    {/* Phones: quantity × price go under the name, so the total and +/− stay in view. */}
-                    <th className="w-10 px-3 py-2 text-start font-medium max-sm:hidden">#</th>
-                    <th className="px-3 py-2 text-start font-medium">کالا</th>
-                    <th className="px-3 py-2 text-end font-medium max-sm:hidden">مقدار</th>
-                    <th className="px-3 py-2 text-end font-medium max-sm:hidden">فی</th>
-                    <th className="px-3 py-2 text-end font-medium max-sm:hidden">تخفیف</th>
-                    <th className="px-3 py-2 text-end font-medium">جمع</th>
-                    <th className="w-24 max-sm:w-20" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((l, i) => (
-                    <CartRow
-                      key={l.key}
-                      n={i + 1}
-                      line={l}
-                      item={itemOf(l.productId)}
-                      total={priced.lines[i]!.total}
-                      saving={priced.lines[i]!.savings}
-                      selected={l.key === cart.selected}
-                      onSelect={() => setCart((c) => ({ ...c, selected: l.key }))}
-                      onEdit={() => {
-                        setCart((c) => ({ ...c, selected: l.key }));
-                        setModal('line');
-                      }}
-                      onStep={(by) => setCart((c) => stepQty(c, l.key, by))}
-                    />
-                  ))}
-                </tbody>
-              </table>
+              <CartTable
+                lines={lines}
+                itemOf={itemOf}
+                priced={priced.lines}
+                selected={cart.selected}
+                touched={touched}
+                onSelect={(key) => setCart((c) => ({ ...c, selected: key }))}
+                onEdit={(key) => {
+                  setCart((c) => ({ ...c, selected: key }));
+                  setModal('line');
+                }}
+                onStep={(key, by) => setCart((c) => stepQty(c, key, by))}
+                onRemove={(key) => setCart((c) => removeLine(c, key))}
+              />
             )}
           </section>
+          {!mobile && <ShortcutBar />}
         </main>
 
-        <aside className="flex w-full shrink-0 flex-col gap-3 lg:w-96">
-          <div className="rounded-xl border border-line bg-surface p-4 shadow-card">
-            <button
-              type="button"
-              onClick={() => setModal('customer')}
-              className="mb-3 flex w-full items-center gap-2 rounded-lg border border-dashed border-line-strong px-3 py-2 text-sm hover:border-primary"
-            >
-              <User className="size-4 text-ink-3" />
-              {cart.customer ? (
-                <span className="font-medium">{cart.customer.name}</span>
-              ) : (
-                <span className="text-ink-3">مشتری عمومی</span>
+        <aside className="flex w-full shrink-0 flex-col gap-3 max-sm:gap-2 lg:w-[23rem]">
+          <button
+            type="button"
+            onClick={() => setModal('customer')}
+            className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-sm shadow-card transition-colors hover:border-primary max-lg:hidden"
+          >
+            <span
+              className={cx(
+                'grid size-9 shrink-0 place-items-center rounded-full',
+                cart.customer ? 'bg-primary-soft text-primary-soft-ink' : 'bg-surface-2 text-ink-3',
               )}
-              <span className="grow" />
-              <Kbd>F4</Kbd>
-            </button>
-            <dl className="flex flex-col gap-1.5 text-sm">
+            >
+              <User className="size-4.5" />
+            </span>
+            <span className="min-w-0 grow text-start">
+              <span className="block text-xs text-ink-3">مشتری</span>
+              <span className={cx('block truncate font-semibold', !cart.customer && 'text-ink-2')}>
+                {cart.customer?.name ?? 'مشتری عمومی'}
+              </span>
+            </span>
+            <Kbd>F4</Kbd>
+          </button>
+
+          <div className="rounded-2xl border border-line bg-surface p-4 shadow-card max-lg:p-3">
+            <dl className="flex flex-col gap-2 text-sm max-lg:hidden">
               <Row label="تعداد اقلام">{fa(lines.length)}</Row>
               <Row label="جمع">
                 <Amount rial={priced.gross} />
               </Row>
               {priced.discount > 0 && (
                 <Row label="تخفیف">
-                  <Amount rial={-priced.discount} />
+                  <Amount rial={-priced.discount} className="text-bad-ink" />
                 </Row>
               )}
               <Row label="مالیات بر ارزش افزوده (در قیمت)">
@@ -672,34 +724,45 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
                 </Row>
               )}
             </dl>
-            <div className="mt-3 rounded-xl bg-primary-soft px-4 py-3 text-primary-soft-ink">
-              <div className="text-xs">مبلغ قابل پرداخت</div>
-              <div className="text-4xl font-black tracking-tight">
+            <div className="bg-hero bg-girih mt-3 rounded-2xl px-4 py-3.5 text-white shadow-md max-lg:mt-0 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:py-2.5">
+              <div className="text-xs opacity-85">مبلغ قابل پرداخت</div>
+              <div
+                className="text-4xl leading-tight font-black tracking-tight max-lg:text-2xl"
+                data-testid="cart-total"
+              >
                 <Amount rial={priced.total} />
-                <span className="ms-1 text-base font-medium">تومان</span>
+                <span className="ms-1 text-base font-medium opacity-85 max-lg:text-sm">تومان</span>
               </div>
             </div>
             {priced.savings > 0 && (
-              <p className="mt-2 text-center text-sm text-good-ink">
+              <p className="mt-2 text-center text-sm text-good-ink max-lg:hidden">
                 سود شما از این خرید: <Amount rial={priced.savings} label />
               </p>
             )}
             {problem && (
-              <p role="alert" className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">
+              <Alert tone="bad" className="mt-3">
                 {problem}
-              </p>
+              </Alert>
             )}
             <Button
-              className="mt-3 w-full"
-              size="lg"
-              disabled={!lines.length || !!problem}
-              icon={<Wallet className="size-5" />}
+              className="mt-3 w-full max-lg:mt-2"
+              size="xl"
+              disabled={!canPay}
+              icon={<Wallet />}
+              kbd="F10"
               onClick={() => setModal('pay')}
             >
-              پرداخت <Kbd>F10</Kbd>
+              پرداخت
             </Button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+
+          <div className="grid grid-cols-2 gap-2 max-lg:flex max-lg:overflow-x-auto max-lg:pb-0.5">
+            <ActionButton
+              className="lg:hidden"
+              icon={<User />}
+              label={cart.customer?.name ?? 'مشتری'}
+              onClick={() => setModal('customer')}
+            />
             <ActionButton
               icon={<Pause />}
               label="نگه‌داشتن"
@@ -709,7 +772,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             />
             <ActionButton
               icon={<Play />}
-              label={`فراخوانی (${fa(held.length)})`}
+              label={held.length ? `فراخوانی (${fa(held.length)})` : 'فراخوانی'}
               k="F9"
               disabled={!held.length}
               onClick={() => setModal('held')}
@@ -719,8 +782,8 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             )}
             {can('pos.discount') && (
               <ActionButton
-                icon={<CreditCard />}
-                label="تخفیف فاکتور"
+                icon={<Percent />}
+                label={cart.invoiceDiscount ? 'تخفیف فاکتور ✓' : 'تخفیف فاکتور'}
                 k="F7"
                 disabled={!lines.length}
                 onClick={() => setModal('discount')}
@@ -730,53 +793,26 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
               icon={<Trash2 />}
               label="سبد جدید"
               disabled={!cart.lines.length}
-              onClick={() => {
-                setCart(emptyCart());
-                focusScan();
-              }}
+              onClick={newCart}
             />
           </div>
-          {last && (
-            <div className="rounded-xl border border-line bg-surface p-3 text-sm shadow-card">
-              <div className="flex items-center justify-between">
-                <span className="text-ink-2">{last.number ? `رسید ${fa(last.number)}` : 'فروش آفلاین'}</span>
-                <Amount rial={last.total} label />
-              </div>
-              {last.change > 0 && (
-                <div className="mt-1 flex items-center justify-between text-base font-bold">
-                  <span>باقی پول مشتری</span>
-                  <Amount rial={last.change} label />
-                </div>
-              )}
-              {last.id && (
-                <button
-                  type="button"
-                  className="mt-1 text-xs text-primary"
-                  onClick={() => printReceipt(last.id!)}
-                >
-                  چاپ دوباره رسید
-                </button>
-              )}
-            </div>
-          )}
         </aside>
       </div>
 
       {modal === 'pay' && (
         <PaymentDialog
           total={priced.total}
+          itemCount={lines.length}
           customer={cart.customer}
+          onCustomer={(customer) => setCart((c) => ({ ...c, customer }))}
           canCredit={can('pos.credit')}
           shiftId={shift.id}
-          cardReader={!!register?.cardReader}
+          register={register}
+          printDefault={settings.pos.printReceipt}
           onClose={closeModal}
-          onPay={async (t) => {
-            const p = paymentsOf(priced.total, t);
-            const payments = p.payments.map((x) =>
-              x.method === 'card' && t.cardReference ? { ...x, reference: t.cardReference } : x,
-            );
+          onPay={async (p) => {
             const body = {
-              clientUuid: crypto.randomUUID(),
+              clientUuid: p.clientUuid,
               shiftId: shift.id,
               customerId: cart.customer?.id ?? null,
               lines: lines.map((l) => ({
@@ -787,13 +823,13 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
                 discount: l.discount,
               })),
               invoiceDiscount: cart.invoiceDiscount || undefined,
-              payments,
-              cashTendered: t.tendered || undefined,
+              payments: p.payments,
+              cashTendered: p.tendered || undefined,
             };
             try {
               const sale = await api.post<SaleDetail>('/pos/sales', body);
               setLast({ number: sale.number, total: sale.total, change: sale.change, id: sale.id });
-              if (settings.pos.printReceipt) printReceipt(sale.id);
+              if (p.print) printReceipt(sale.id);
             } catch (e) {
               if (!(e instanceof RequestError) || e.status !== 0) throw e;
               setOutbox(await enqueue({ body, at: new Date().toISOString(), total: priced.total }));
@@ -836,25 +872,32 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
         />
       )}
       {modal === 'held' && (
-        <Dialog open onClose={closeModal} title="سبدهای نگه‌داشته">
+        <Dialog
+          open
+          onClose={closeModal}
+          title="سبدهای نگه‌داشته"
+          description="سبدی را برای ادامه فروش انتخاب کنید"
+        >
           {held.length === 0 ? (
-            <p className="py-6 text-center text-ink-3">سبدی نگه داشته نشده است</p>
+            <EmptyState icon={<Pause />} title="سبدی نگه داشته نشده است">
+              هنگام فروش، با F8 سبد را کنار بگذارید و مشتری بعدی را راه بیندازید.
+            </EmptyState>
           ) : (
             <ul className="flex flex-col gap-2">
               {held.map((h) => (
                 <li key={h.id} className="flex items-center gap-2">
                   <button
                     type="button"
-                    className="flex grow items-center justify-between rounded-lg border border-line px-3 py-2 text-start hover:border-primary"
+                    className="flex grow items-center justify-between gap-3 rounded-xl border border-line px-3.5 py-3 text-start transition-colors hover:border-primary hover:bg-primary-soft/40"
                     onClick={() => void recall(h)}
                   >
-                    <span>{h.label}</span>
+                    <span className="font-medium">{h.label}</span>
                     <span className="num text-xs text-ink-3">
                       {formatJalaliDateTime(h.at).split(' ').at(-1)}
                     </span>
                   </button>
                   <IconButton
-                    label="حذف"
+                    label="حذف سبد"
                     onClick={async () => {
                       const list = held.filter((x) => x.id !== h.id);
                       setHeld(list);
@@ -874,14 +917,23 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
         <CloseShiftDialog shiftId={shift.id} pending={outbox.length} onClose={closeModal} />
       )}
       {modal === 'outbox' && (
-        <Dialog open onClose={closeModal} title="فروش‌های در صف ارسال">
-          <p className="mb-3 text-sm text-ink-2">
+        <Dialog
+          open
+          onClose={closeModal}
+          title="فروش‌های در صف ارسال"
+          footer={
+            <Button variant="secondary" onClick={() => void flush()}>
+              ارسال دوباره
+            </Button>
+          }
+        >
+          <Alert tone="info" className="mb-3">
             این فروش‌ها هنگام قطع ارتباط ثبت شده‌اند و با برقراری ارتباط خودکار ارسال می‌شوند. فروشی که سرور رد
             کرده با پیامش نشان داده شده است.
-          </p>
+          </Alert>
           <ul className="flex flex-col gap-2">
             {outbox.map((q) => (
-              <li key={q.body.clientUuid} className="rounded-lg border border-line px-3 py-2 text-sm">
+              <li key={q.body.clientUuid} className="rounded-xl border border-line px-3.5 py-2.5 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="num">{formatJalaliDateTime(q.at)}</span>
                   <Amount rial={q.total} label />
@@ -901,11 +953,67 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
               </li>
             ))}
           </ul>
-          <Button className="mt-3" variant="secondary" onClick={() => void flush()}>
-            ارسال دوباره
-          </Button>
         </Dialog>
       )}
+    </div>
+  );
+}
+
+/** After a sale: what to give back, in figures the cashier reads from across the counter. */
+function SaleDone({ last }: { last: LastSale }) {
+  return (
+    <div className="flex h-full animate-pop-in flex-col items-center justify-center gap-4 p-6 text-center">
+      <span className="grid size-16 place-items-center rounded-full bg-good-soft text-good">
+        <CheckCircle2 className="size-9" />
+      </span>
+      <div>
+        <h2 className="text-xl font-extrabold">
+          {last.number ? `فروش ثبت شد — رسید ${fa(last.number)}` : 'فروش ذخیره شد (آفلاین)'}
+        </h2>
+        <p className="mt-1 text-ink-2">
+          مبلغ فاکتور <Amount rial={last.total} label />
+        </p>
+      </div>
+      {last.change > 0 && (
+        <div className="rounded-2xl bg-good-soft px-8 py-4 text-good-ink ring-1 ring-good/25 ring-inset">
+          <div className="text-sm">باقی پول مشتری</div>
+          <div className="text-5xl font-black tracking-tight">
+            <Amount rial={last.change} />
+            <span className="ms-1 text-lg font-medium">تومان</span>
+          </div>
+        </div>
+      )}
+      {last.id && (
+        <Button variant="secondary" icon={<Printer />} onClick={() => printReceipt(last.id!)}>
+          چاپ دوباره رسید
+        </Button>
+      )}
+      <p className="text-sm text-ink-3">برای فروش بعدی، کالا را اسکن کنید.</p>
+    </div>
+  );
+}
+
+function ShortcutBar() {
+  const keys: [string, string][] = [
+    ['F10', 'پرداخت'],
+    ['F4', 'مشتری'],
+    ['F2', 'ویرایش ردیف'],
+    ['F7', 'تخفیف'],
+    ['F8', 'نگه‌داشتن'],
+    ['F9', 'فراخوانی'],
+    ['F3', 'مرجوعی'],
+    ['+ −', 'تعداد'],
+    ['Del', 'حذف ردیف'],
+    ['۳*', 'چند عدد'],
+  ];
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-line bg-surface/70 px-3 py-2 text-xs text-ink-3 max-lg:hidden">
+      {keys.map(([k, l]) => (
+        <span key={k} className="flex items-center gap-1.5">
+          <Kbd>{k}</Kbd>
+          {l}
+        </span>
+      ))}
     </div>
   );
 }
@@ -916,14 +1024,14 @@ function Clock() {
     const t = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(t);
   }, []);
-  return <span className="num hidden text-sm text-ink-3 md:inline">{formatJalaliDateTime(now)}</span>;
+  return <span className="num">{formatJalaliDateTime(now)}</span>;
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex items-center justify-between gap-3">
       <dt className="text-ink-2">{label}</dt>
-      <dd>{children}</dd>
+      <dd className="font-medium">{children}</dd>
     </div>
   );
 }
@@ -934,24 +1042,122 @@ function ActionButton({
   k,
   onClick,
   disabled,
+  className,
 }: {
   icon: ReactNode;
   label: string;
   k?: string;
   onClick: () => void;
   disabled?: boolean;
+  className?: string;
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm shadow-card hover:border-primary disabled:opacity-50 [&_svg]:size-4 [&_svg]:text-ink-2"
+      className={cx(
+        'flex shrink-0 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm font-medium shadow-card transition-colors hover:border-primary hover:text-ink disabled:pointer-events-none disabled:opacity-45 max-lg:py-2 [&_svg]:size-4.5 [&_svg]:text-ink-3',
+        className,
+      )}
     >
       {icon}
-      <span className="grow text-start">{label}</span>
+      <span className="grow text-start whitespace-nowrap">{label}</span>
       {k && <Kbd>{k}</Kbd>}
     </button>
+  );
+}
+
+function CartTable({
+  lines,
+  itemOf,
+  priced,
+  selected,
+  touched,
+  onSelect,
+  onEdit,
+  onStep,
+  onRemove,
+}: {
+  lines: PosLine[];
+  itemOf: (id: number) => PosItem;
+  priced: { total: number; savings: number }[];
+  selected: string | null;
+  touched: { key: string; n: number } | null;
+  onSelect: (key: string) => void;
+  onEdit: (key: string) => void;
+  onStep: (key: string, by: 1 | -1) => void;
+  onRemove: (key: string) => void;
+}) {
+  return (
+    <table className="w-full text-sm">
+      <thead className="sticky top-0 z-10 bg-surface-2/95 text-xs text-ink-2 backdrop-blur-sm">
+        <tr>
+          {/* Phones: quantity × price go under the name, so the total and +/− stay in view. */}
+          <th className="w-10 px-3 py-2.5 text-start font-semibold max-sm:hidden">#</th>
+          <th className="px-3 py-2.5 text-start font-semibold">کالا</th>
+          <th className="px-3 py-2.5 text-center font-semibold max-sm:hidden">مقدار</th>
+          <th className="px-3 py-2.5 text-end font-semibold max-md:hidden">قیمت واحد</th>
+          <th className="px-3 py-2.5 text-end font-semibold max-md:hidden">تخفیف</th>
+          <th className="px-3 py-2.5 text-end font-semibold">جمع</th>
+          <th className="w-10 max-sm:hidden" />
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((l, i) => (
+          <CartRow
+            key={touched?.key === l.key ? `${l.key}:${touched.n}` : l.key}
+            n={i + 1}
+            line={l}
+            item={itemOf(l.productId)}
+            total={priced[i]!.total}
+            saving={priced[i]!.savings}
+            selected={l.key === selected}
+            flash={touched?.key === l.key}
+            onSelect={() => onSelect(l.key)}
+            onEdit={() => onEdit(l.key)}
+            onStep={(by) => onStep(l.key, by)}
+            onRemove={() => onRemove(l.key)}
+          />
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Stepper({ line, unit, onStep }: { line: PosLine; unit: string; onStep: (by: 1 | -1) => void }) {
+  if (line.weighed) return <Qty milli={line.qty} unit={unit} className="font-semibold" />;
+  const btn =
+    'grid size-8 place-items-center rounded-lg border border-line-strong bg-surface text-base font-bold text-ink-2 transition-colors hover:border-primary hover:text-primary pointer-coarse:size-10';
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        aria-label="یکی کمتر"
+        className={btn}
+        onClick={(e) => {
+          e.stopPropagation();
+          onStep(-1);
+        }}
+      >
+        −
+      </button>
+      <span className="min-w-12 text-center" data-testid="line-qty">
+        <Qty milli={line.qty} className="font-bold" />
+        <span className="block text-[0.7rem] leading-3 text-ink-3">{unit}</span>
+      </span>
+      <button
+        type="button"
+        aria-label="یکی بیشتر"
+        className={btn}
+        onClick={(e) => {
+          e.stopPropagation();
+          onStep(1);
+        }}
+      >
+        +
+      </button>
+    </span>
   );
 }
 
@@ -962,9 +1168,11 @@ function CartRow({
   total,
   saving,
   selected,
+  flash,
   onSelect,
   onEdit,
   onStep,
+  onRemove,
 }: {
   n: number;
   line: PosLine;
@@ -972,9 +1180,11 @@ function CartRow({
   total: number;
   saving: number;
   selected: boolean;
+  flash: boolean;
   onSelect: () => void;
   onEdit: () => void;
   onStep: (by: 1 | -1) => void;
+  onRemove: () => void;
 }) {
   const unit = soldUnit(item, line.unitId);
   const ref = useRef<HTMLTableRowElement>(null);
@@ -986,14 +1196,16 @@ function CartRow({
       ref={ref}
       onClick={onSelect}
       onDoubleClick={onEdit}
+      aria-selected={selected}
       className={cx(
-        'cursor-pointer border-t border-line',
-        selected ? 'bg-primary-soft' : 'hover:bg-surface-2',
+        'cursor-pointer border-t border-line transition-colors',
+        selected ? 'bg-primary-soft/70 shadow-[inset_-3px_0_0_var(--primary)]' : 'hover:bg-surface-2/70',
+        flash && 'animate-flash',
       )}
     >
-      <td className="num px-3 py-2 text-ink-3 max-sm:hidden">{fa(n)}</td>
-      <td className="px-3 py-2 max-sm:ps-3 max-sm:pe-1">
-        <div className="font-medium">{item.name}</div>
+      <td className="num px-3 py-2.5 text-ink-3 max-sm:hidden">{fa(n)}</td>
+      <td className="px-3 py-2.5 max-sm:ps-3 max-sm:pe-1">
+        <div className="font-semibold">{item.name}</div>
         <div className="text-xs text-ink-2 sm:hidden">
           <Qty milli={line.qty} unit={unit.name} /> × <Amount rial={line.unitPrice ?? unit.price} />
           {line.discount ? (
@@ -1005,290 +1217,50 @@ function CartRow({
         </div>
         {saving > 0 && (
           <div className="text-xs text-good-ink">
-            <span className="max-sm:hidden">
+            <span className="max-md:hidden">
               قیمت مصرف‌کننده <Amount rial={item.consumerPrice} /> ·{' '}
             </span>
             سود شما <Amount rial={saving} />
           </div>
         )}
       </td>
-      <td className="px-3 py-2 text-end max-sm:hidden">
-        <Qty milli={line.qty} unit={unit.name} />
+      <td className="px-3 py-2 text-center max-sm:hidden">
+        <Stepper line={line} unit={unit.name} onStep={onStep} />
       </td>
-      <td className="px-3 py-2 text-end max-sm:hidden">
+      <td className="px-3 py-2.5 text-end max-md:hidden">
         <Amount rial={line.unitPrice ?? unit.price} />
-        {line.unitPrice !== undefined && <span className="ms-1 text-xs text-warn-ink">*</span>}
-      </td>
-      <td className="px-3 py-2 text-end max-sm:hidden">
-        {line.discount ? <Amount rial={line.discount} /> : ''}
-      </td>
-      <td className="px-3 py-2 text-end font-semibold max-sm:px-1">
-        <Amount rial={total} />
-      </td>
-      <td className="px-2 py-1 max-sm:px-1">
-        {!line.weighed && (
-          <span className="flex justify-end gap-1">
-            <IconButton
-              label="یکی کمتر"
-              onClick={(e) => {
-                e.stopPropagation();
-                onStep(-1);
-              }}
-            >
-              −
-            </IconButton>
-            <IconButton
-              label="یکی بیشتر"
-              onClick={(e) => {
-                e.stopPropagation();
-                onStep(1);
-              }}
-            >
-              +
-            </IconButton>
+        {line.unitPrice !== undefined && (
+          <span className="ms-1 text-xs text-warn-ink" title="قیمت دستی">
+            *
           </span>
         )}
+      </td>
+      <td className="px-3 py-2.5 text-end text-bad-ink max-md:hidden">
+        {line.discount ? <Amount rial={line.discount} /> : ''}
+      </td>
+      <td className="px-3 py-2.5 text-end text-base font-bold max-sm:px-1">
+        <Amount rial={total} />
+        <div className="mt-1 sm:hidden">
+          <Stepper line={line} unit="" onStep={onStep} />
+        </div>
+      </td>
+      <td className="px-1 py-2 max-sm:hidden">
+        <IconButton
+          label="حذف ردیف"
+          className="text-ink-3 hover:bg-bad-soft hover:text-bad-ink"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+        >
+          <X className="size-4" />
+        </IconButton>
       </td>
     </tr>
   );
 }
 
 // ———————————————————————————————— Dialogs
-
-function PaymentDialog({
-  total,
-  customer,
-  canCredit,
-  shiftId,
-  cardReader,
-  onClose,
-  onPay,
-}: {
-  total: number;
-  customer: { id: number; name: string } | null;
-  canCredit: boolean;
-  shiftId: number;
-  /** The register has a connected card reader: the card amount is charged on it before saving. */
-  cardReader: boolean;
-  onClose: () => void;
-  onPay: (t: {
-    card: number;
-    transfer: number;
-    credit: number;
-    tendered: number;
-    cardReference?: string;
-  }) => Promise<void>;
-}) {
-  const [card, setCard] = useState(0);
-  const [approval, setApproval] = useState<CardPayment | null>(null);
-  const [charging, setCharging] = useState(false);
-  const [manualCard, setManualCard] = useState(false);
-  const [transfer, setTransfer] = useState(0);
-  const [credit, setCredit] = useState(0);
-  const [tendered, setTendered] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const cashShare = total - card - transfer - credit;
-  const t = { card, transfer, credit, tendered: tendered ?? Math.max(cashShare, 0) };
-  const p = paymentsOf(total, t);
-  const problem =
-    p.problem ?? (credit > 0 && !customer ? 'برای فروش نسیه ابتدا مشتری را انتخاب کنید (F4)' : null);
-  const needsCharge = cardReader && card > 0 && !approval && !manualCard;
-  const submit = async (cardReference = approval?.rrn ?? undefined) => {
-    if (problem || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onPay({ ...t, cardReference });
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  };
-  /** Sends the card amount to the terminal and waits; on approval the sale is saved with its RRN. */
-  const charge = async () => {
-    if (problem || charging || busy) return;
-    setCharging(true);
-    setError(null);
-    try {
-      const r = await api.post<CardPayment>('/pos/card-payments', {
-        clientUuid: crypto.randomUUID(),
-        shiftId,
-        amount: card,
-      });
-      if (r.status === 'approved') {
-        setApproval(r);
-        beep(true);
-        await submit(r.rrn ?? undefined);
-      } else {
-        beep(false);
-        setError(r.message ?? 'تراکنش ناموفق بود');
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setCharging(false);
-    }
-  };
-  const go = () => void (needsCharge ? charge() : submit());
-  const allTo = (method: 'cash' | 'card' | 'transfer' | 'credit') => {
-    if (approval && method !== 'card') return;
-    if (!approval) setCard(method === 'card' ? total : 0);
-    setTransfer(method === 'transfer' ? total : 0);
-    setCredit(method === 'credit' ? total : 0);
-    setTendered(method === 'cash' ? null : 0);
-  };
-  // F6–F9 put the whole amount on one method: most sales are paid one way.
-  const keys = useRef(allTo);
-  keys.current = allTo;
-  useEffect(() => {
-    const methods: Record<string, 'cash' | 'card' | 'transfer' | 'credit'> = {
-      F6: 'cash',
-      F7: 'card',
-      F8: 'transfer',
-      F9: 'credit',
-    };
-    const onKey = (e: KeyboardEvent) => {
-      const m = methods[e.key];
-      if (!m || (m === 'credit' && (!canCredit || !customer))) return;
-      e.preventDefault();
-      keys.current(m);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [canCredit, customer]);
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      size="lg"
-      title="دریافت وجه"
-      footer={
-        <>
-          {cardReader && card > 0 && !approval && (
-            <Button variant="ghost" onClick={() => setManualCard((m) => !m)}>
-              {manualCard ? 'ارسال به کارتخوان' : 'کارت روی دستگاه کشیده شد (ثبت دستی)'}
-            </Button>
-          )}
-          <span className="grow" />
-          <Button size="lg" loading={busy || charging} disabled={!!problem} onClick={go}>
-            {needsCharge ? `ارسال ${formatMoney(card)} به کارتخوان (Enter)` : 'ثبت فروش (Enter)'}
-          </Button>
-        </>
-      }
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          go();
-        }}
-        className="flex flex-col gap-4"
-      >
-        {charging && (
-          <div className="flex items-center gap-3 rounded-xl bg-info-soft px-4 py-3 text-info-ink">
-            <Spinner />
-            <span className="text-base font-semibold">
-              مبلغ به کارتخوان ارسال شد؛ منتظر کشیدن کارت مشتری…
-            </span>
-          </div>
-        )}
-        {approval && (
-          <div className="rounded-xl bg-good-soft px-4 py-3 text-good-ink">
-            پرداخت کارتی تأیید شد — شماره مرجع{' '}
-            <span className="num" dir="ltr">
-              {approval.rrn}
-            </span>
-            {approval.maskedPan && (
-              <span className="num ms-2" dir="ltr">
-                {approval.maskedPan}
-              </span>
-            )}
-          </div>
-        )}
-        <div className="flex items-end justify-between rounded-xl bg-surface-2 px-4 py-3">
-          <span className="text-ink-2">مبلغ فاکتور</span>
-          <span className="text-3xl font-black">
-            <Amount rial={total} label />
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={!!approval} onClick={() => allTo('cash')}>
-            همه نقد <Kbd>F6</Kbd>
-          </Button>
-          <Button variant="secondary" disabled={!!approval} onClick={() => allTo('card')}>
-            همه کارتخوان <Kbd>F7</Kbd>
-          </Button>
-          <Button variant="secondary" disabled={!!approval} onClick={() => allTo('transfer')}>
-            همه کارت به کارت <Kbd>F8</Kbd>
-          </Button>
-          {canCredit && (
-            <Button variant="secondary" disabled={!customer || !!approval} onClick={() => allTo('credit')}>
-              همه نسیه <Kbd>F9</Kbd>
-            </Button>
-          )}
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="کارتخوان">
-            {(id) => (
-              <MoneyInput
-                id={id}
-                value={card || null}
-                disabled={!!approval || charging}
-                onChange={(v) => setCard(v ?? 0)}
-              />
-            )}
-          </Field>
-          <Field label="کارت به کارت">
-            {(id) => <MoneyInput id={id} value={transfer || null} onChange={(v) => setTransfer(v ?? 0)} />}
-          </Field>
-          {canCredit && (
-            <Field label={customer ? `نسیه به حساب ${customer.name}` : 'نسیه (نیاز به مشتری)'}>
-              {(id) => <MoneyInput id={id} value={credit || null} onChange={(v) => setCredit(v ?? 0)} />}
-            </Field>
-          )}
-          <Field label={`نقد دریافتی (سهم نقد: ${formatMoney(Math.max(cashShare, 0))})`}>
-            {(id) => (
-              <MoneyInput
-                id={id}
-                data-autofocus
-                value={tendered}
-                placeholder={`${formatMoney(Math.max(cashShare, 0), { label: false })} (دقیق)`}
-                onChange={setTendered}
-              />
-            )}
-          </Field>
-        </div>
-        {cashShare > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {quickTenders(cashShare).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setTendered(v)}
-                className={cx(
-                  'rounded-lg border px-3 py-1.5 text-sm',
-                  t.tendered === v ? 'border-primary bg-primary-soft' : 'border-line hover:border-primary',
-                )}
-              >
-                <Amount rial={v} />
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center justify-between rounded-xl border border-line px-4 py-3 text-lg">
-          <span>باقی پول مشتری</span>
-          <span className="text-2xl font-bold">
-            <Amount rial={p.change} label />
-          </span>
-        </div>
-        {(problem || error) && (
-          <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error ?? problem}</p>
-        )}
-        <button type="submit" hidden />
-      </form>
-    </Dialog>
-  );
-}
 
 function LineDialog({
   line,
@@ -1327,11 +1299,13 @@ function LineDialog({
       open
       onClose={onClose}
       title={item.name}
+      description={`کد ${fa(item.code)}`}
       footer={
         <>
           <Button
-            variant="danger"
-            icon={<Trash2 className="size-4" />}
+            variant="ghost"
+            className="me-auto text-bad-ink hover:bg-bad-soft hover:text-bad-ink"
+            icon={<Trash2 />}
             onClick={() => {
               onRemove();
               onClose();
@@ -1339,8 +1313,10 @@ function LineDialog({
           >
             حذف ردیف
           </Button>
-          <span className="grow" />
-          <Button disabled={!!problem} onClick={save}>
+          <Button variant="secondary" onClick={onClose}>
+            انصراف
+          </Button>
+          <Button disabled={!!problem} onClick={save} kbd="Enter">
             تأیید
           </Button>
         </>
@@ -1386,9 +1362,9 @@ function LineDialog({
             <DiscountFields base={lineTotal} value={discount} onChange={setDiscount} error={discountError} />
           </div>
         )}
-        <p className="flex items-center justify-between rounded-lg bg-surface-2 px-3 py-2 text-sm sm:col-span-2">
-          <span className="text-ink-2">مبلغ ردیف</span>
-          <Amount rial={Math.max(0, lineTotal - (discount ?? 0))} label />
+        <p className="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-3 sm:col-span-2">
+          <span className="text-sm text-ink-2">مبلغ ردیف</span>
+          <Amount rial={Math.max(0, lineTotal - (discount ?? 0))} label className="text-lg font-bold" />
         </p>
         <button type="submit" hidden />
       </form>
@@ -1412,12 +1388,13 @@ function CustomerDialog({
     <Dialog
       open
       onClose={onClose}
-      title="مشتری"
+      title="مشتری این فروش"
+      description="برای فروش نسیه، باشگاه مشتریان یا رسید به نام"
       footer={
         <>
           {value && (
-            <Button variant="ghost" onClick={() => onPick(null)}>
-              مشتری عمومی
+            <Button variant="ghost" className="me-auto" onClick={() => onPick(null)}>
+              برگشت به مشتری عمومی
             </Button>
           )}
           <Button disabled={!picked} onClick={() => picked && onPick({ id: picked.id, name: picked.label })}>
@@ -1426,18 +1403,20 @@ function CustomerDialog({
         </>
       }
     >
-      <PartyPicker
-        partyRole="customer"
-        autoFocus
-        value={picked}
-        onPick={(o) => {
-          setPicked(o);
-          if (o) onPick({ id: o.id, name: o.label });
-        }}
-      />
-      <p className="mt-2 text-xs text-ink-3">
-        برای فروش نسیه، باشگاه مشتریان یا فاکتور به نام، مشتری را با نام، کد یا شماره موبایل پیدا کنید.
-      </p>
+      <Field label="جستجوی مشتری" hint="با نام، کد یا شماره موبایل">
+        {(id) => (
+          <PartyPicker
+            id={id}
+            partyRole="customer"
+            autoFocus
+            value={picked}
+            onPick={(o) => {
+              setPicked(o);
+              if (o) onPick({ id: o.id, name: o.label });
+            }}
+          />
+        )}
+      </Field>
     </Dialog>
   );
 }
@@ -1469,11 +1448,13 @@ function InvoiceDiscountDialog({
       onClose={onClose}
       size="sm"
       title="تخفیف فاکتور"
+      description="روی کل سبد، پس از تخفیف ردیف‌ها"
       footer={
         <>
           {value > 0 && (
             <Button
               variant="ghost"
+              className="me-auto"
               onClick={() => {
                 onSave(0);
                 onClose();
@@ -1482,8 +1463,7 @@ function InvoiceDiscountDialog({
               حذف تخفیف
             </Button>
           )}
-          <span className="grow" />
-          <Button disabled={!!problem} onClick={save}>
+          <Button disabled={!!problem} onClick={save} kbd="Enter">
             اعمال
           </Button>
         </>
@@ -1497,9 +1477,9 @@ function InvoiceDiscountDialog({
         }}
       >
         <DiscountFields base={net} value={amount} onChange={setAmount} error={problem} autoFocus />
-        <p className="flex items-center justify-between rounded-lg bg-surface-2 px-3 py-2 text-sm">
-          <span className="text-ink-2">مبلغ پس از تخفیف</span>
-          <Amount rial={Math.max(0, net - (amount ?? 0))} label />
+        <p className="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-3">
+          <span className="text-sm text-ink-2">مبلغ پس از تخفیف</span>
+          <Amount rial={Math.max(0, net - (amount ?? 0))} label className="text-lg font-bold" />
         </p>
         <button type="submit" hidden />
       </form>
@@ -1561,40 +1541,52 @@ function DiscountFields({
   );
 }
 
+const REFUND = { cash: 'نقد از صندوق', card: 'به کارت مشتری', credit: 'بستانکار کردن حساب مشتری' } as const;
+
 function ReturnDialog({ shiftId, onClose }: { shiftId: number; onClose: () => void }) {
   const { toast } = useFeedback();
   const [number, setNumber] = useState('');
   const [sale, setSale] = useState<SaleDetail | null>(null);
   const [qty, setQty] = useState<Record<number, number | null>>({});
-  const [method, setMethod] = useState<'cash' | 'card' | 'credit'>('cash');
+  const [method, setMethod] = useState<keyof typeof REFUND>('cash');
   const [busy, setBusy] = useState(false);
+  const [finding, setFinding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const clientUuid = useRef(crypto.randomUUID()).current;
   const find = async () => {
+    if (!number.trim()) return;
     setError(null);
+    setFinding(true);
     try {
       const s = await api.get<SaleDetail>(`/pos/receipts/${Number(toEnDigits(number))}`);
       setSale(s);
       setQty({});
-      if (s.customerId && s.payments.some((p) => p.method === 'credit')) setMethod('credit');
+      setMethod(s.customerId && s.payments.some((p) => p.method === 'credit') ? 'credit' : 'cash');
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setFinding(false);
     }
   };
   const chosen = sale?.lines.filter((l) => (qty[l.id] ?? 0) > 0) ?? [];
+  const refund = chosen.reduce(
+    (a, l) => a + Math.round((l.total * (qty[l.id] ?? 0)) / Math.max(l.qty, 1)),
+    0,
+  );
   const submit = async () => {
-    if (!sale || !chosen.length) return;
+    if (!sale || !chosen.length || busy) return;
     setBusy(true);
     setError(null);
     try {
       const r = await api.post<SaleDetail>('/pos/returns', {
-        clientUuid: crypto.randomUUID(),
+        clientUuid,
         shiftId,
         originalSaleId: sale.id,
         lines: chosen.map((l) => ({ saleLineId: l.id, qty: qty[l.id] })),
         refundMethod: method,
       });
       toast(
-        `مرجوعی ثبت شد؛ مبلغ ${formatMoney(r.total)} ${method === 'credit' ? 'به حساب مشتری' : 'به مشتری'} برگردانده شود`,
+        `مرجوعی ثبت شد؛ ${formatMoney(r.total)} ${method === 'credit' ? 'به حساب مشتری برگشت' : 'به مشتری برگردانید'}`,
       );
       printReceipt(r.id);
       onClose();
@@ -1608,12 +1600,21 @@ function ReturnDialog({ shiftId, onClose }: { shiftId: number; onClose: () => vo
       open
       onClose={onClose}
       size="lg"
+      busy={busy}
       title="مرجوعی از رسید صندوق"
+      description="شماره رسید را بنویسید یا بارکد رسید را اسکن کنید"
       footer={
         sale && (
-          <Button variant="danger" loading={busy} disabled={!chosen.length} onClick={() => void submit()}>
-            ثبت مرجوعی
-          </Button>
+          <>
+            {chosen.length > 0 && (
+              <span className="me-auto text-sm text-ink-2">
+                مبلغ تقریبی بازپرداخت <Amount rial={refund} label className="font-bold text-ink" />
+              </span>
+            )}
+            <Button variant="danger" loading={busy} disabled={!chosen.length} onClick={() => void submit()}>
+              ثبت مرجوعی
+            </Button>
+          </>
         )
       }
     >
@@ -1629,6 +1630,7 @@ function ReturnDialog({ shiftId, onClose }: { shiftId: number; onClose: () => vo
             <TextInput
               id={id}
               autoFocus
+              data-scan
               dir="ltr"
               inputMode="numeric"
               value={number}
@@ -1636,71 +1638,84 @@ function ReturnDialog({ shiftId, onClose }: { shiftId: number; onClose: () => vo
             />
           )}
         </Field>
-        <Button type="submit" variant="secondary">
+        <Button type="submit" variant="secondary" loading={finding}>
           جستجو
         </Button>
       </form>
       {sale && (
-        <div className="flex flex-col gap-3">
-          <p className="text-sm text-ink-2">
-            رسید {fa(sale.number)} · {formatJalaliDateTime(sale.at)} · {sale.customerName ?? 'مشتری عمومی'} ·{' '}
-            <Amount rial={sale.total} label />
-          </p>
-          <table className="w-full text-sm">
-            <thead className="text-xs text-ink-2">
-              <tr>
-                <th className="py-1 text-start font-medium">کالا</th>
-                <th className="py-1 text-end font-medium">فروخته</th>
-                <th className="py-1 text-end font-medium">قابل برگشت</th>
-                <th className="w-40 py-1 text-end font-medium">مقدار برگشتی</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sale.lines.map((l) => {
-                const left = l.qty - l.returnedQty;
-                return (
-                  <tr key={l.id} className="border-t border-line">
-                    <td className="py-1.5">{l.name}</td>
-                    <td className="py-1.5 text-end">
-                      <Qty milli={l.qty} unit={l.unitName} />
-                    </td>
-                    <td className="py-1.5 text-end">
-                      <Qty milli={left} />
-                    </td>
-                    <td className="py-1.5">
-                      <div className="flex items-center gap-1">
-                        <QtyInput
-                          value={qty[l.id] ?? null}
-                          disabled={left <= 0}
-                          onChange={(v) => setQty({ ...qty, [l.id]: v === null ? null : Math.min(v, left) })}
-                        />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={left <= 0}
-                          onClick={() => setQty({ ...qty, [l.id]: left })}
-                        >
-                          همه
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <Field label="بازپرداخت">
-            {(id) => (
-              <Select id={id} value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
-                <option value="cash">نقد از صندوق</option>
-                <option value="card">به کارت مشتری</option>
-                {sale.customerId && <option value="credit">بستانکار کردن حساب مشتری</option>}
-              </Select>
-            )}
-          </Field>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm">
+            <span className="font-semibold">رسید {fa(sale.number)}</span>
+            <span className="text-ink-2">{formatJalaliDateTime(sale.at)}</span>
+            <span className="text-ink-2">{sale.customerName ?? 'مشتری عمومی'}</span>
+            <Amount rial={sale.total} label className="ms-auto font-semibold" />
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full text-sm">
+              <thead className="bg-surface-2 text-xs text-ink-2">
+                <tr>
+                  <th className="px-3 py-2 text-start font-semibold">کالا</th>
+                  <th className="px-3 py-2 text-end font-semibold">فروخته</th>
+                  <th className="px-3 py-2 text-end font-semibold">قابل برگشت</th>
+                  <th className="w-44 px-3 py-2 text-end font-semibold">مقدار برگشتی</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sale.lines.map((l) => {
+                  const left = l.qty - l.returnedQty;
+                  return (
+                    <tr key={l.id} className="border-t border-line">
+                      <td className="px-3 py-2">{l.name}</td>
+                      <td className="px-3 py-2 text-end">
+                        <Qty milli={l.qty} unit={l.unitName} />
+                      </td>
+                      <td className="px-3 py-2 text-end">
+                        <Qty milli={left} />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <div className="flex items-center gap-1">
+                          <QtyInput
+                            aria-label={`مقدار برگشتی ${l.name}`}
+                            value={qty[l.id] ?? null}
+                            disabled={left <= 0}
+                            onChange={(v) =>
+                              setQty({ ...qty, [l.id]: v === null ? null : Math.min(v, left) })
+                            }
+                          />
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={left <= 0}
+                            onClick={() => setQty({ ...qty, [l.id]: left })}
+                          >
+                            همه
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink-2">بازپرداخت</span>
+            <Segmented
+              label="بازپرداخت"
+              value={method}
+              onChange={setMethod}
+              options={(Object.keys(REFUND) as (keyof typeof REFUND)[])
+                .filter((m) => m !== 'credit' || sale.customerId)
+                .map((m) => ({ value: m, label: REFUND[m] }))}
+            />
+          </div>
         </div>
       )}
-      {error && <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error}</p>}
+      {error && (
+        <Alert tone="bad" className="mt-3">
+          {error}
+        </Alert>
+      )}
     </Dialog>
   );
 }
@@ -1746,12 +1761,15 @@ function CloseShiftDialog({
       open
       onClose={closed ? finish : onClose}
       size="lg"
+      busy={busy}
       title={closed ? 'گزارش پایان شیفت (Z)' : 'بستن شیفت'}
+      description={closed ? undefined : 'پول نقد کشو را بشمارید و بنویسید؛ اختلاف پس از ثبت نشان داده می‌شود'}
       footer={
         closed ? (
           <>
             <Button
               variant="secondary"
+              icon={<Printer />}
               onClick={() => printDocument(`/print/shift/${shiftId}`, { quiet: true })}
             >
               چاپ گزارش
@@ -1759,14 +1777,19 @@ function CloseShiftDialog({
             <Button onClick={finish}>پایان</Button>
           </>
         ) : (
-          <Button
-            variant="danger"
-            loading={busy}
-            disabled={counted === null || pending > 0}
-            onClick={() => void close()}
-          >
-            بستن شیفت
-          </Button>
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              ادامه فروش
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              disabled={counted === null || pending > 0}
+              onClick={() => void close()}
+            >
+              بستن شیفت
+            </Button>
+          </>
         )
       }
     >
@@ -1775,20 +1798,19 @@ function CloseShiftDialog({
       ) : (
         <div className="flex flex-col gap-4">
           {pending > 0 && (
-            <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">
+            <Alert tone="warn">
               {fa(pending)} فروش آفلاین هنوز ارسال نشده است. پیش از بستن شیفت، ارتباط با سرور را برقرار کنید.
-            </p>
+            </Alert>
           )}
           {unmatched.length > 0 && (
-            <div className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">
-              <p className="font-semibold">پرداخت کارتی تأییدشده بدون رسید فروش:</p>
+            <Alert tone="bad" title="پرداخت کارتی تأییدشده بدون رسید فروش">
               <ul className="mt-1 list-disc ps-5">
                 {unmatched.map((c) => (
                   <li key={c.id}>
                     <Amount rial={c.amount} label /> — مرجع{' '}
-                    <span className="num" dir="ltr">
+                    <bdi className="num" dir="ltr">
                       {c.rrn}
-                    </span>{' '}
+                    </bdi>{' '}
                     — {formatJalaliDateTime(c.at)}
                   </li>
                 ))}
@@ -1797,29 +1819,43 @@ function CloseShiftDialog({
                 پول از کارت مشتری کسر شده ولی فروشی با این مرجع ثبت نشده است؛ فروش را ثبت یا مبلغ را از طریق
                 کارتخوان برگشت دهید.
               </p>
-            </div>
+            </Alert>
           )}
           {summary && (
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <Row label="تعداد فروش">{fa(summary.salesCount)}</Row>
-              <Row label="جمع فروش">
-                <Amount rial={summary.salesTotal} />
-              </Row>
-              <Row label="تعداد مرجوعی">{fa(summary.returnsCount)}</Row>
-              <Row label="جمع مرجوعی">
-                <Amount rial={summary.returnsTotal} />
-              </Row>
-            </dl>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Mini label="تعداد فروش" value={fa(summary.salesCount)} />
+              <Mini label="جمع فروش" value={<Amount rial={summary.salesTotal} />} />
+              <Mini label="تعداد مرجوعی" value={fa(summary.returnsCount)} />
+              <Mini label="جمع مرجوعی" value={<Amount rial={summary.returnsTotal} />} />
+            </div>
           )}
-          <Field label="نقد شمارش‌شده در کشو" hint="پول نقد را بشمارید؛ سیستم اختلاف را پس از ثبت نشان می‌دهد">
-            {(id) => <MoneyInput id={id} autoFocus words value={counted} onChange={setCounted} />}
+          <Field label="نقد شمارش‌شده در کشو" required>
+            {(id) => (
+              <MoneyInput
+                id={id}
+                autoFocus
+                className="input-lg"
+                words
+                value={counted}
+                onChange={setCounted}
+              />
+            )}
           </Field>
           <Field label="توضیحات">
             {(id) => <TextInput id={id} value={note} onChange={(e) => setNote(e.target.value)} />}
           </Field>
-          {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error}</p>}
+          {error && <Alert tone="bad">{error}</Alert>}
         </div>
       )}
     </Dialog>
+  );
+}
+
+function Mini({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-xl bg-surface-2 px-3 py-2.5">
+      <div className="text-xs text-ink-3">{label}</div>
+      <div className="num mt-0.5 text-lg font-bold">{value}</div>
+    </div>
   );
 }

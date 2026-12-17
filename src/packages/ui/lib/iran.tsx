@@ -1,8 +1,15 @@
 // Iranian display and input: Toman amounts (Persian digits, Latin thousands commas), quantities,
 // Jalali dates. Values are always the stored form: Rial integers, thousandths, ISO dates.
 
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
-import { type InputHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Delete } from 'lucide-react';
+import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   formatJalali,
   formatJalaliDateTime,
@@ -416,6 +423,67 @@ export function DateRange({
       <div className="w-36">
         <DateInput value={to} clearable onChange={(v) => onChange({ from, to: v })} placeholder="تا تاریخ" />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Digits for a touch screen: edits a whole-Toman amount (stored as Rial) key by key. «۰۰۰» adds three
+ * zeros, ⌫ removes the last digit, «پاک» empties it.
+ */
+export function NumberPad({
+  value,
+  onChange,
+  className,
+}: {
+  value: number | null;
+  onChange: (rial: number | null) => void;
+  className?: string;
+}) {
+  const toman = value === null ? 0 : Math.floor(value / 10);
+  const set = (t: number) => onChange(t > 0 ? t * 10 : null);
+  // Past 15 digits a number stops being exact; no till sees such an amount.
+  const append = (digits: string) => {
+    const next = `${toman || ''}${digits}`.replace(/^0+/, '');
+    if (next.length <= 13) set(Number(next || '0'));
+  };
+  const keys: { label: ReactNode; aria: string; press: () => void; tone?: string }[] = [
+    ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => ({
+      label: fa(d),
+      aria: fa(d),
+      press: () => append(d),
+    })),
+    { label: '۰۰۰', aria: 'سه صفر', press: () => append('000') },
+    { label: '۰', aria: '۰', press: () => append('0') },
+    {
+      label: <Delete className="size-5" />,
+      aria: 'پاک کردن یک رقم',
+      press: () => set(Math.floor(toman / 10)),
+    },
+  ];
+  return (
+    <div className={cx('grid grid-cols-3 gap-1.5', className)} dir="ltr">
+      {keys.map((k) => (
+        <button
+          key={k.aria}
+          type="button"
+          aria-label={k.aria}
+          // Keep the focus (and the caret) in the field the pad is typing into.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={k.press}
+          className="num grid h-12 place-items-center rounded-xl border border-line bg-surface text-lg font-semibold shadow-xs transition-colors select-none hover:bg-surface-2 active:bg-surface-3"
+        >
+          {k.label}
+        </button>
+      ))}
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onChange(null)}
+        className="col-span-3 h-10 rounded-xl text-sm text-ink-2 hover:bg-surface-2"
+      >
+        پاک کردن مبلغ
+      </button>
     </div>
   );
 }

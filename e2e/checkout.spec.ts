@@ -25,8 +25,8 @@ test('a cashier opens a shift, sells by name search, takes cash with change, and
   await pay.getByRole('button', { name: /^۲۰۰,۰۰۰$/ }).click();
   await expect(pay).toContainText('۴۴,۰۰۰');
   await pay.getByRole('button', { name: /ثبت فروش/ }).click();
+  await expect(page.getByText(/فروش ثبت شد — رسید/)).toBeVisible();
   await expect(page.getByText('باقی پول مشتری')).toBeVisible();
-  await expect(page.getByText(/^رسید /)).toBeVisible();
 
   await page.getByRole('button', { name: 'بستن شیفت' }).click();
   const close = page.getByRole('dialog', { name: 'بستن شیفت' });
@@ -65,16 +65,21 @@ test('a card payment is charged on the register card reader and saved with its r
 
   const errors = watchErrors(page);
   await login(page, 'cashier');
-  await page.getByRole('button', { name: 'شروع فروش' }).click();
   const scan = page.getByLabel('بارکد یا نام کالا');
+  // The shift may still be open from an earlier test.
+  const start = page.getByRole('button', { name: 'شروع فروش' });
+  await expect(start.or(scan)).toBeVisible();
+  if (await start.isVisible()) await start.click();
   await expect(page.getByText(/کالا$/).first()).toBeVisible();
   await scan.fill('ماست');
   await scan.press('Enter');
   await page.keyboard.press('F10');
   const pay = page.getByRole('dialog', { name: 'دریافت وجه' });
-  await pay.getByRole('button', { name: 'همه کارتخوان' }).click();
+  // F7: the card reader takes the whole amount.
+  await page.keyboard.press('F7');
+  await expect(pay.getByRole('radio', { name: /کارتخوان/ })).toHaveAttribute('aria-checked', 'true');
   await pay.getByRole('button', { name: /به کارتخوان/ }).click();
-  await expect(page.getByText(/^رسید /)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/فروش ثبت شد — رسید/)).toBeVisible({ timeout: 10_000 });
 
   const sales = (await (
     await request.get('/api/sales', { params: { channel: 'pos', pageSize: 1 } })
@@ -154,7 +159,7 @@ test('a lettered barcode scanned with the Persian keyboard layout on finds its p
 
   await scanKeys('Tab');
   await expect(page.locator('tbody tr')).toHaveCount(1);
-  await expect(page.locator('tbody tr').first().locator('td').nth(2)).toHaveText(/^۲/);
+  await expect(page.locator('tbody tr').first().getByTestId('line-qty').first()).toHaveText(/^۲/);
   await expect(scan).toBeFocused();
   await expect(page.getByText(/پیدا نشد/)).toHaveCount(0);
   expect(errors).toEqual([]);

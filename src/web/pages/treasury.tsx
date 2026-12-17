@@ -1,7 +1,7 @@
 // Cash boxes and bank accounts, receipts and payments (cash, bank transfer, Sayad cheques, endorsing a
 // customer's cheque), transfers between funds, and the cheque register with its state machine.
 
-import { ArrowLeftRight, BookOpen, FilePlus2, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, FilePlus2, Plus, Printer } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Ledger } from '#contracts/accounting.ts';
@@ -30,12 +30,11 @@ import {
   Dialog,
   Field,
   fa,
-  IconButton,
   JDate,
   MoneyInput,
   PageHeader,
+  PageSkeleton,
   Pagination,
-  type PickerOption,
   SearchBox,
   Select,
   Tabs,
@@ -43,11 +42,13 @@ import {
   type Tone,
 } from '#ui/index.ts';
 import { EntityDialog } from '../components/crud.tsx';
-import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
-import { AccountPicker, FundSelect, PartyPicker } from '../components/pickers.tsx';
+import { BackLink, PrintButton, Toolbar } from '../components/page.tsx';
+import { FundSelect } from '../components/pickers.tsx';
 import { api } from '../lib/api.ts';
+import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
+import { TreasuryForm } from './treasury-form.tsx';
 
 export function FundsPage() {
   const { can } = useSession();
@@ -433,55 +434,87 @@ export function TreasuryDocPage() {
 }
 
 function TreasuryDocView({ id }: { id: number }) {
+  const nav = useNavigate();
   const d = useApi<TreasuryDoc>(`/treasury-docs/${id}`).data;
-  if (!d) return <div className="py-20 text-center text-ink-3">در حال بارگذاری…</div>;
+  if (!d) return <PageSkeleton />;
+  const title = d.kind === 'transfer' ? 'انتقال وجه' : `رسید ${KIND_LABEL[d.kind]} وجه`;
   return (
     <>
       <PageHeader
         back={<BackLink to="/treasury">دریافت و پرداخت</BackLink>}
-        title={`${KIND_LABEL[d.kind]} شماره ${fa(d.number)}`}
-        actions={d.voucherId && <PrintButton href={`/print/voucher/${d.voucherId}`}>چاپ سند</PrintButton>}
+        title={`${title} شماره ${fa(d.number)}`}
+        actions={
+          <>
+            {d.kind !== 'transfer' && <PrintButton href={`/print/treasury/${d.id}`}>چاپ رسید</PrintButton>}
+            {d.voucherId && (
+              <Button
+                variant="ghost"
+                icon={<Printer className="size-4" />}
+                onClick={() => printDocument(`/print/voucher/${d.voucherId}`)}
+              >
+                چاپ سند حسابداری
+              </Button>
+            )}
+            {d.kind !== 'transfer' && (
+              <Button
+                variant="soft"
+                icon={<Plus className="size-4" />}
+                onClick={() => nav(`/treasury/new?kind=${d.kind}`)}
+              >
+                {KIND_LABEL[d.kind]} جدید
+              </Button>
+            )}
+          </>
+        }
       />
-      <Card className="mb-4">
-        <DescriptionList
-          columns={4}
-          items={[
-            { label: 'تاریخ', value: <JDate iso={d.date} /> },
-            {
-              label: 'طرف حساب',
-              value: d.partyId ? (
-                <Link className="text-primary" to={`/parties/${d.partyId}`}>
-                  {d.partyName}
-                </Link>
-              ) : (
-                d.accountName
-              ),
-            },
-            { label: 'مبلغ', value: <Amount rial={d.amount} label /> },
-            {
-              label: 'سند حسابداری',
-              value: d.voucherId ? (
-                <Link className="text-primary" to={`/vouchers/${d.voucherId}`}>
-                  مشاهده
-                </Link>
-              ) : (
-                '—'
-              ),
-            },
-            { label: 'شرح', value: d.description || null },
-          ]}
-        />
-        <p className="mt-3 text-xs text-ink-3">{amountToWords(d.amount)}</p>
-      </Card>
-      <Card padded={false}>
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_18rem]">
+        <Card>
+          <DescriptionList
+            columns={3}
+            items={[
+              { label: 'تاریخ', value: <JDate iso={d.date} /> },
+              {
+                label: d.kind === 'receipt' ? 'دریافت از' : d.kind === 'payment' ? 'پرداخت به' : 'طرف حساب',
+                value: d.partyId ? (
+                  <Link className="text-primary" to={`/parties/${d.partyId}`}>
+                    {d.partyName}
+                  </Link>
+                ) : (
+                  d.accountName
+                ),
+              },
+              {
+                label: 'سند حسابداری',
+                value: d.voucherId ? (
+                  <Link className="text-primary" to={`/vouchers/${d.voucherId}`}>
+                    مشاهده سند
+                  </Link>
+                ) : (
+                  '—'
+                ),
+              },
+              { label: 'شرح', value: d.description || null },
+            ]}
+          />
+        </Card>
+        <div className="rounded-2xl bg-hero p-4 text-primary-ink shadow-card">
+          <p className="text-sm opacity-85">مبلغ</p>
+          <p className="mt-1 text-3xl font-extrabold">
+            <Amount rial={d.amount} label />
+          </p>
+          <p className="mt-2 text-xs opacity-85">{amountToWords(d.amount)}</p>
+        </div>
+      </div>
+      <Card padded={false} title="اقلام" className="overflow-hidden">
         <DataTable
           rows={d.items}
           rowKey={(_, i) => i}
           columns={[
-            { key: 'm', header: 'روش', cell: (i) => i.title },
+            { key: 'm', header: 'روش', cell: (i) => METHOD_TITLE[i.method] ?? i.method },
+            { key: 't', header: 'صندوق / بانک / چک', cell: (i) => i.title },
             {
               key: 'r',
-              header: 'مرجع',
+              header: 'پیگیری یا شناسه صیادی',
               cell: (i) => <span className="num">{i.reference ? fa(i.reference) : '—'}</span>,
             },
             { key: 'a', header: 'مبلغ', align: 'end', cell: (i) => <Amount rial={i.amount} /> },
@@ -492,361 +525,12 @@ function TreasuryDocView({ id }: { id: number }) {
   );
 }
 
-type Item =
-  | { key: number; method: 'cash'; cashBoxId: number | null; amount: number | null }
-  | { key: number; method: 'bank'; bankAccountId: number | null; amount: number | null; reference: string }
-  | {
-      key: number;
-      method: 'cheque';
-      bankAccountId: number | null;
-      sayadId: string;
-      serialNo: string;
-      bankName: string;
-      dueDate: string | null;
-      amount: number | null;
-      drawer: string;
-    }
-  | { key: number; method: 'endorse'; chequeId: number | null; amount: number | null };
-
-let itemSeq = 0;
-const blankItem = (method: Item['method']): Item =>
-  method === 'cash'
-    ? { key: ++itemSeq, method, cashBoxId: null, amount: null }
-    : method === 'bank'
-      ? { key: ++itemSeq, method, bankAccountId: null, amount: null, reference: '' }
-      : method === 'cheque'
-        ? {
-            key: ++itemSeq,
-            method,
-            bankAccountId: null,
-            sayadId: '',
-            serialNo: '',
-            bankName: '',
-            dueDate: null,
-            amount: null,
-            drawer: '',
-          }
-        : { key: ++itemSeq, method, chequeId: null, amount: null };
-
-const toInput = (i: Item) =>
-  i.method === 'cash'
-    ? { method: 'cash', cashBoxId: i.cashBoxId, amount: i.amount }
-    : i.method === 'bank'
-      ? {
-          method: 'bank',
-          bankAccountId: i.bankAccountId,
-          amount: i.amount,
-          reference: i.reference || undefined,
-        }
-      : i.method === 'cheque'
-        ? {
-            method: 'cheque',
-            bankAccountId: i.bankAccountId,
-            cheque: {
-              sayadId: i.sayadId || null,
-              serialNo: i.serialNo,
-              bankName: i.bankName,
-              dueDate: i.dueDate,
-              amount: i.amount,
-              drawer: i.drawer || null,
-            },
-          }
-        : { method: 'endorse', chequeId: i.chequeId };
-
-function TreasuryForm({ kind }: { kind: 'receipt' | 'payment' }) {
-  const nav = useNavigate();
-  const [target, setTarget] = useState<'party' | 'account'>('party');
-  const [role, setRole] = useState<'customer' | 'supplier' | 'visitor'>(
-    kind === 'receipt' ? 'customer' : 'supplier',
-  );
-  const [party, setParty] = useState<PickerOption | null>(null);
-  const [accountId, setAccountId] = useState<number | null>(null);
-  const [date, setDate] = useState<string | null>(todayIso());
-  const [description, setDescription] = useState('');
-  const [items, setItems] = useState<Item[]>([blankItem('cash')]);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const inHand =
-    useApi<Page<Cheque>>(kind === 'payment' ? '/cheques' : null, {
-      direction: 'received',
-      status: 'in_hand',
-      pageSize: 200,
-    }).data?.rows ?? [];
-  const update = (key: number, patch: Partial<Item>) =>
-    setItems(items.map((i) => (i.key === key ? ({ ...i, ...patch } as Item) : i)));
-  const amountOf = (i: Item) =>
-    i.method === 'endorse' ? (inHand.find((c) => c.id === i.chequeId)?.amount ?? 0) : (i.amount ?? 0);
-  const total = items.reduce((a, i) => a + amountOf(i), 0);
-  const save = useAction(
-    () =>
-      api.post<{ id: number }>('/treasury-docs', {
-        kind,
-        date,
-        description,
-        partyId: target === 'party' ? party?.id : undefined,
-        accountId: target === 'account' ? accountId : undefined,
-        items: items.map(toInput),
-      }),
-    {
-      success: `${kind === 'receipt' ? 'دریافت' : 'پرداخت'} ثبت شد`,
-      onSuccess: (r) => nav(`/treasury/${r.id}`, { replace: true }),
-      onError: (e) => setErrors(e.fields),
-    },
-  );
-  const methods: { value: Item['method']; label: string }[] = [
-    { value: 'cash', label: 'نقد (صندوق)' },
-    { value: 'bank', label: 'واریز / انتقال بانکی' },
-    { value: 'cheque', label: kind === 'receipt' ? 'چک دریافتی' : 'صدور چک' },
-    ...(kind === 'payment' ? [{ value: 'endorse' as const, label: 'خرج چک مشتری' }] : []),
-  ];
-  return (
-    <>
-      <PageHeader
-        back={<BackLink to="/treasury">دریافت و پرداخت</BackLink>}
-        title={kind === 'receipt' ? 'دریافت وجه' : 'پرداخت وجه'}
-      />
-      <div className="flex flex-col gap-4">
-        <FormSection title="طرف حساب">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-            <Field label="نوع طرف حساب">
-              {(id) => (
-                <Select id={id} value={target} onChange={(e) => setTarget(e.target.value as typeof target)}>
-                  <option value="party">شخص</option>
-                  <option value="account">حساب (هزینه، درآمد…)</option>
-                </Select>
-              )}
-            </Field>
-            {target === 'party' ? (
-              <>
-                <Field label="نقش">
-                  {(id) => (
-                    <Select id={id} value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-                      <option value="customer">مشتری</option>
-                      <option value="supplier">تأمین‌کننده</option>
-                      <option value="visitor">ویزیتور</option>
-                    </Select>
-                  )}
-                </Field>
-                <Field label="شخص" required error={errors.partyId ?? errors['']}>
-                  {() => <PartyPicker partyRole={role} value={party} onPick={setParty} autoFocus />}
-                </Field>
-              </>
-            ) : (
-              <Field label="حساب" required error={errors.accountId ?? errors['']} className="md:col-span-2">
-                {(id) => (
-                  <AccountPicker id={id} value={accountId} onPick={(a) => setAccountId(a?.id ?? null)} />
-                )}
-              </Field>
-            )}
-            <Field label="تاریخ">{(id) => <DateInput id={id} value={date} onChange={setDate} />}</Field>
-            <Field label="شرح" className="md:col-span-4">
-              {(id) => (
-                <TextInput id={id} value={description} onChange={(e) => setDescription(e.target.value)} />
-              )}
-            </Field>
-          </div>
-        </FormSection>
-        <FormSection
-          title="اقلام"
-          actions={
-            <Select
-              className="w-auto"
-              value=""
-              onChange={(e) =>
-                e.target.value && setItems([...items, blankItem(e.target.value as Item['method'])])
-              }
-            >
-              <option value="">+ افزودن ردیف…</option>
-              {methods.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </Select>
-          }
-        >
-          <div className="flex flex-col gap-3">
-            {items.map((i, n) => (
-              <div
-                key={i.key}
-                className="grid grid-cols-1 items-end gap-3 rounded-lg border border-line p-3 md:grid-cols-6"
-              >
-                <Field label="روش">
-                  {(id) => (
-                    <Select
-                      id={id}
-                      value={i.method}
-                      onChange={(e) =>
-                        setItems(
-                          items.map((x) =>
-                            x.key === i.key
-                              ? { ...blankItem(e.target.value as Item['method']), key: i.key }
-                              : x,
-                          ),
-                        )
-                      }
-                    >
-                      {methods.map((m) => (
-                        <option key={m.value} value={m.value}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-                {i.method === 'cash' && (
-                  <Field label="صندوق" error={errors[`items.${n}.cashBoxId`]}>
-                    {(id) => (
-                      <FundSelect
-                        id={id}
-                        kind="cash"
-                        value={i.cashBoxId}
-                        onChange={(v) => update(i.key, { cashBoxId: v })}
-                      />
-                    )}
-                  </Field>
-                )}
-                {i.method === 'bank' && (
-                  <>
-                    <Field label="حساب بانکی" error={errors[`items.${n}.bankAccountId`]}>
-                      {(id) => (
-                        <FundSelect
-                          id={id}
-                          kind="bank"
-                          value={i.bankAccountId}
-                          onChange={(v) => update(i.key, { bankAccountId: v })}
-                        />
-                      )}
-                    </Field>
-                    <Field label="شماره پیگیری">
-                      {(id) => (
-                        <TextInput
-                          id={id}
-                          dir="ltr"
-                          value={i.reference}
-                          onChange={(e) => update(i.key, { reference: e.target.value })}
-                        />
-                      )}
-                    </Field>
-                  </>
-                )}
-                {i.method === 'cheque' && (
-                  <>
-                    <Field label="شناسه صیادی (۱۶ رقم)" error={errors[`items.${n}.cheque.sayadId`]}>
-                      {(id) => (
-                        <TextInput
-                          id={id}
-                          dir="ltr"
-                          maxLength={16}
-                          value={i.sayadId}
-                          onChange={(e) => update(i.key, { sayadId: e.target.value.replace(/\D/g, '') })}
-                        />
-                      )}
-                    </Field>
-                    <Field label="سریال" error={errors[`items.${n}.cheque.serialNo`]}>
-                      {(id) => (
-                        <TextInput
-                          id={id}
-                          dir="ltr"
-                          value={i.serialNo}
-                          onChange={(e) => update(i.key, { serialNo: e.target.value })}
-                        />
-                      )}
-                    </Field>
-                    <Field label="بانک" error={errors[`items.${n}.cheque.bankName`]}>
-                      {(id) => (
-                        <TextInput
-                          id={id}
-                          value={i.bankName}
-                          onChange={(e) => update(i.key, { bankName: e.target.value })}
-                        />
-                      )}
-                    </Field>
-                    <Field label="سررسید" error={errors[`items.${n}.cheque.dueDate`]}>
-                      {(id) => (
-                        <DateInput
-                          id={id}
-                          value={i.dueDate}
-                          onChange={(v) => update(i.key, { dueDate: v })}
-                        />
-                      )}
-                    </Field>
-                    {kind === 'payment' && (
-                      <Field label="از حساب بانکی" error={errors[`items.${n}.bankAccountId`]}>
-                        {(id) => (
-                          <FundSelect
-                            id={id}
-                            kind="bank"
-                            value={i.bankAccountId}
-                            onChange={(v) => update(i.key, { bankAccountId: v })}
-                          />
-                        )}
-                      </Field>
-                    )}
-                  </>
-                )}
-                {i.method === 'endorse' && (
-                  <Field label="چک نزد صندوق" className="md:col-span-3" error={errors[`items.${n}.chequeId`]}>
-                    {(id) => (
-                      <Select
-                        id={id}
-                        value={i.chequeId ?? ''}
-                        onChange={(e) => update(i.key, { chequeId: Number(e.target.value) })}
-                      >
-                        <option value="">انتخاب چک</option>
-                        {inHand.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.bankName} {c.serialNo} — {c.partyName} — سررسید{' '}
-                            {new Intl.DateTimeFormat('fa-IR').format(new Date(c.dueDate))}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </Field>
-                )}
-                {i.method !== 'endorse' && (
-                  <Field
-                    label="مبلغ"
-                    error={errors[`items.${n}.amount`] ?? errors[`items.${n}.cheque.amount`]}
-                  >
-                    {(id) => (
-                      <MoneyInput id={id} value={i.amount} onChange={(v) => update(i.key, { amount: v })} />
-                    )}
-                  </Field>
-                )}
-                <div className="flex justify-end">
-                  <IconButton
-                    label="حذف ردیف"
-                    disabled={items.length === 1}
-                    onClick={() => setItems(items.filter((x) => x.key !== i.key))}
-                  >
-                    <Trash2 className="size-4" />
-                  </IconButton>
-                </div>
-              </div>
-            ))}
-          </div>
-          {errors.items && <p className="mt-2 text-sm text-bad-ink">{errors.items}</p>}
-        </FormSection>
-        <Card className="self-end md:w-96">
-          <div className="flex items-center justify-between text-base font-bold">
-            <span>جمع</span>
-            <Amount rial={total} label />
-          </div>
-          {total > 0 && <p className="mt-1 text-xs text-ink-3">{amountToWords(total)}</p>}
-          <Button
-            className="mt-4 w-full"
-            size="lg"
-            loading={save.isPending}
-            disabled={total <= 0}
-            onClick={() => save.mutate(undefined)}
-          >
-            ثبت {kind === 'receipt' ? 'دریافت' : 'پرداخت'}
-          </Button>
-        </Card>
-      </div>
-    </>
-  );
-}
+const METHOD_TITLE: Record<string, string> = {
+  cash: 'نقد',
+  bank: 'بانکی',
+  cheque: 'چک',
+  endorse: 'خرج چک',
+};
 
 const STATUS_TONE: Record<string, Tone> = {
   in_hand: 'info',

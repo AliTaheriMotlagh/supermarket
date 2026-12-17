@@ -12,6 +12,7 @@ import type { Party } from '#contracts/parties.ts';
 import type { Purchase } from '#contracts/purchasing.ts';
 import { PAYMENT_METHODS, type SaleDetail, type ShiftSummary } from '#contracts/sales.ts';
 import type { Settings } from '#contracts/settings.ts';
+import type { TreasuryDoc } from '#contracts/treasury.ts';
 import { formatJalali, formatJalaliDateTime } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
 import { formatQty } from '#iran/quantity.ts';
@@ -512,7 +513,7 @@ export function VoucherPrint() {
             ])}
             foot={['', '', '', '', 'جمع', money(debit), money(credit)]}
           />
-          <p>مبلغ سند به حروف: {amountToWords(debit)} تومان</p>
+          <p>مبلغ سند به حروف: {amountToWords(debit)}</p>
           <Signatures
             labels={[
               'تنظیم‌کننده',
@@ -528,6 +529,62 @@ export function VoucherPrint() {
 }
 
 // ———————————————————————————————— Labels
+
+/**
+ * «رسید دریافت وجه» / «رسید پرداخت وجه» on half an A4 sheet: what was paid, by whom, how, and
+ * the amount in words, with room for both signatures.
+ */
+export function TreasuryPrint() {
+  const { id } = useParams();
+  const d = useApi<TreasuryDoc>(`/treasury-docs/${id}`).data;
+  const settings = useSettings();
+  const receipt = d?.kind === 'receipt';
+  const who = d?.partyName ?? d?.accountName ?? '';
+  return (
+    <PrintShell ready={!!d && !!settings} page={{ size: 'A5 landscape', margin: '8mm' }}>
+      {d && settings && (
+        <A4
+          title={receipt ? 'رسید دریافت وجه' : 'رسید پرداخت وجه'}
+          number={d.number}
+          date={d.date}
+          storeName={settings.store.name}
+        >
+          <p className="text-[12px] leading-7">
+            {receipt ? 'بدین‌وسیله مبلغ ' : 'مبلغ '}
+            <b className="num">{money(d.amount)}</b> تومان (به حروف: {amountToWords(d.amount)})
+            {receipt ? ` از ${who} دریافت شد` : ` به ${who} پرداخت شد`}
+            {d.description ? `، بابت ${d.description}` : ''}.
+          </p>
+          <DocTable
+            head={['ردیف', 'روش', 'صندوق / بانک / چک', 'پیگیری یا شناسه صیادی', 'مبلغ (تومان)']}
+            rows={d.items.map((i, n) => [
+              fa(n + 1),
+              TREASURY_METHOD[i.method] ?? i.method,
+              i.title,
+              i.reference ? fa(i.reference) : '',
+              money(i.amount),
+            ])}
+            foot={['', '', '', 'جمع', money(d.amount)]}
+          />
+          <Signatures
+            labels={
+              receipt
+                ? ['امضای دریافت‌کننده', 'امضای پرداخت‌کننده']
+                : ['امضای پرداخت‌کننده', 'امضای دریافت‌کننده']
+            }
+          />
+        </A4>
+      )}
+    </PrintShell>
+  );
+}
+
+const TREASURY_METHOD: Record<string, string> = {
+  cash: 'نقد',
+  bank: 'بانکی',
+  cheque: 'چک',
+  endorse: 'خرج چک',
+};
 
 export function LabelsPrint() {
   const job = readLabelJob();

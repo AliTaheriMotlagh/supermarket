@@ -1,4 +1,5 @@
-// Scanning with the phone's camera, for touch screens (a phone or tablet has no barcode scanner).
+// Scanning with the phone's camera, on phones and tablets only (they have no barcode scanner; a
+// computer, even a touch register, has a USB scanner and never shows the camera: lib/device.ts).
 // A full-screen view with a scan frame; each code beeps, buzzes and goes to `onCode`. In continuous
 // mode (the register, a visitor's order) the view stays open for the next item and shows what each
 // code did; otherwise it closes on the first code. Where the live camera is not allowed (a plain-HTTP
@@ -16,12 +17,13 @@ import {
   secureAddress,
   setTorch,
 } from '../lib/camera.ts';
+import { onMobile } from '../lib/device.ts';
 
 /** What a code did: a line to show (true = found), or a problem. */
 export type ScanOutcome = { ok: boolean; text: string };
 type OnCode = (code: string) => ScanOutcome | undefined | Promise<ScanOutcome | undefined>;
 
-/** A camera button that appears only on touch screens; desktops use their USB scanner. */
+/** A camera button that appears only on phones and tablets; computers use their USB scanner. */
 export function CameraScanButton({
   onCode,
   continuous = false,
@@ -37,13 +39,10 @@ export function CameraScanButton({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  if (!onMobile()) return null;
   return (
     <>
-      <IconButton
-        label={label}
-        className={cx('hidden pointer-coarse:inline-grid', className)}
-        onClick={() => setOpen(true)}
-      >
+      <IconButton label={label} className={className} onClick={() => setOpen(true)}>
         <Camera className="size-5" />
       </IconButton>
       {open && (

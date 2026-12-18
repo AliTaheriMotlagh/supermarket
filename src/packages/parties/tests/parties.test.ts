@@ -103,3 +103,44 @@ describe('picking a party', () => {
     );
   });
 });
+
+describe('one person on both sides', () => {
+  it('a supplier who buys becomes a customer too, and what each owes is set against the other', async () => {
+    const { id } = await s.parties.create(s.admin, { name: 'پخش دوطرفه', isSupplier: true });
+    const p = await s.parties.get(id);
+    // The store owes them 3,000,000 for goods and they owe 1,200,000 for what they bought on credit.
+    const [payable, receivable, cash] = await Promise.all([
+      s.accounting.accountId('payable'),
+      s.accounting.accountId('receivable'),
+      s.accounting.accountId('capital'),
+    ]);
+    await s.accounting.createVoucher(
+      s.admin,
+      {
+        date: '2026-06-10',
+        description: 'دو طرف',
+        lines: [
+          { accountId: cash, debit: 3_000_000 },
+          { accountId: payable, detailId: p.detailId, credit: 3_000_000 },
+          { accountId: receivable, detailId: p.detailId, debit: 1_200_000 },
+          { accountId: cash, credit: 1_200_000 },
+        ],
+      },
+      { post: true },
+    );
+    expect(await s.parties.sides(id)).toEqual({
+      receivable: 1_200_000,
+      payable: 3_000_000,
+      offsettable: 1_200_000,
+    });
+
+    const done = await s.parties.offset(s.admin, id);
+    expect(done.amount).toBe(1_200_000);
+    expect(await s.parties.sides(id)).toEqual({ receivable: 0, payable: 1_800_000, offsettable: 0 });
+    expect((await s.accounting.getVoucher(done.voucherId)).source).toBe('offset');
+    await expect(s.parties.offset(s.admin, id)).rejects.toThrow('چیزی برای تهاتر نیست');
+
+    await s.db.transaction((tx) => s.parties.asRole(tx, s.admin, id, 'customer'));
+    expect((await s.parties.get(id)).isCustomer).toBe(true);
+  });
+});

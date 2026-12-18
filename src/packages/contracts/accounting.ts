@@ -146,6 +146,7 @@ export const VOUCHER_SOURCES: Record<string, string> = {
   closing: 'اختتامیه',
   pnl_closing: 'بستن حساب‌های موقت',
   reversal: 'سند معکوس',
+  offset: 'تهاتر حساب شخص',
 };
 
 export type VoucherLine = {

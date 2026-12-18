@@ -61,17 +61,33 @@ describe('purchase invoice', () => {
     expect(tb.reduce((a, row) => a + row.closing, 0)).toBe(0);
   });
 
-  it('accepts suppliers only', async () => {
-    const { id } = await s.parties.create(s.admin, { name: 'مشتری', isCustomer: true });
-    const error = await s.purchasing
-      .create(s.admin, { supplierId: id, warehouseId, lines: [{ productId: soda, qty: 1_000, unitCost: 1 }] })
-      .catch((e) => toErrorResponse(e).body.error.message);
-    expect(error).toMatch(/تأمین‌کننده/);
-  });
-
   it('lists purchases with their net sum', async () => {
     const list = await s.purchasing.list({});
     expect(list.total).toBe(2);
     expect(list.sum).toBe(65_340_000 - 6_600_000);
+  });
+
+  it('a customer who sells to the store becomes a supplier too; an inactive party is refused', async () => {
+    const { id } = await s.parties.create(s.admin, { name: 'مشتری فروشنده', isCustomer: true });
+    await s.purchasing.create(s.admin, {
+      supplierId: id,
+      warehouseId,
+      lines: [{ productId: soda, qty: 1_000, unitCost: 10_000 }],
+    });
+    expect((await s.parties.get(id)).isSupplier).toBe(true);
+
+    const { id: gone } = await s.parties.create(s.admin, {
+      name: 'غیرفعال',
+      isCustomer: true,
+      isActive: false,
+    });
+    const error = await s.purchasing
+      .create(s.admin, {
+        supplierId: gone,
+        warehouseId,
+        lines: [{ productId: soda, qty: 1_000, unitCost: 1 }],
+      })
+      .catch((e) => toErrorResponse(e).body.error.message);
+    expect(error).toMatch(/تأمین‌کننده.*فعال نیست/);
   });
 });

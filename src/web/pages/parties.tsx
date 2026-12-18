@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Ledger } from '#contracts/accounting.ts';
 import type { Page } from '#contracts/common.ts';
-import type { Party } from '#contracts/parties.ts';
+import type { Party, PartySides } from '#contracts/parties.ts';
+import { formatMoney } from '#iran/money.ts';
 import { amountToWords } from '#iran/words.ts';
 import {
   Amount,
@@ -29,6 +30,7 @@ import {
   Tabs,
   TextArea,
   TextInput,
+  useFeedback,
 } from '#ui/index.ts';
 import { allPages, ExportButton } from '../components/export.tsx';
 import { BackLink, FormSection, SaveButtons, Toolbar } from '../components/page.tsx';
@@ -391,7 +393,10 @@ function PartyEditor({ party }: { party: Party | null }) {
         />
       )}
       {tab === 'statement' && party ? (
-        <Statement party={party} />
+        <div className="flex flex-col gap-4">
+          <BothSides party={party} />
+          <Statement party={party} />
+        </div>
       ) : (
         <fieldset disabled={!can('parties.write')} className="flex flex-col gap-4">
           <FormSection title="مشخصات">
@@ -514,6 +519,54 @@ function PartyEditor({ party }: { party: Party | null }) {
         </fieldset>
       )}
     </>
+  );
+}
+
+/**
+ * For one who both buys from and sells to the store: what each side owes, and setting one against the
+ * other (تهاتر) in one voucher.
+ */
+function BothSides({ party }: { party: Party }) {
+  const { can } = useSession();
+  const { confirm } = useFeedback();
+  const sides = useApi<PartySides>(`/parties/${party.id}/sides`).data;
+  const offset = useAction(() => api.post<{ voucherId: number }>(`/parties/${party.id}/offset`), {
+    success: 'تهاتر ثبت شد',
+  });
+  if (!sides || (!(party.isCustomer && party.isSupplier) && !(sides.receivable > 0 && sides.payable > 0)))
+    return null;
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div>
+          <div className="text-xs text-ink-3">طلب فروشگاه از او (فروش نسیه)</div>
+          <Amount rial={sides.receivable} className="text-lg font-bold" />
+        </div>
+        <div>
+          <div className="text-xs text-ink-3">بدهی فروشگاه به او (خرید نسیه)</div>
+          <Amount rial={sides.payable} className="text-lg font-bold" />
+        </div>
+        {sides.offsettable > 0 && can('accounting.write') && (
+          <Button
+            variant="soft"
+            className="ms-auto"
+            loading={offset.isPending}
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'تهاتر طلب و بدهی',
+                  message: `${formatMoney(sides.offsettable)} از بدهی فروشگاه به «${party.name}» با طلب از او تسویه می‌شود و یک سند حسابداری ثبت می‌شود.`,
+                  confirmLabel: 'ثبت تهاتر',
+                })
+              )
+                offset.mutate(undefined);
+            }}
+          >
+            تهاتر {formatMoney(sides.offsettable)}
+          </Button>
+        )}
+      </div>
+    </Card>
   );
 }
 

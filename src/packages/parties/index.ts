@@ -18,6 +18,7 @@ import {
   PartyInput,
   type PartyOption,
   PartyQuery,
+  type PartySides,
   StatementQuery,
 } from '#contracts/parties.ts';
 import { type Db, nextNumber, searchWords } from '#db/client.ts';
@@ -346,6 +347,44 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
       return { ...result, voucherId: null };
     },
 
+    /**
+     * What a party owes the store and what the store owes them, apart: one person who both buys and
+     * sells has both. Cheques (notes) stay out; they settle on their own.
+     */
+    async sides(id: number, exec: Db = db): Promise<PartySides> {
+      const p = await this.brief(exec, id);
+      const [owes, owed] = await Promise.all([
+        accounting.balances([p.detailId!], ['receivable'], exec),
+        accounting.balances([p.detailId!], ['payable'], exec),
+      ]);
+      const receivable = owes.get(p.detailId!) ?? 0;
+      const payable = -(owed.get(p.detailId!) ?? 0);
+      return { receivable, payable, offsettable: Math.max(0, Math.min(receivable, payable)) };
+    },
+
+    /** تهاتر: what the party owes the store is set against what the store owes them, in one voucher. */
+    async offset(actor: Actor, id: number): Promise<{ voucherId: number; amount: number }> {
+      return db.transaction(async (tx) => {
+        const p = await this.brief(tx, id);
+        const { offsettable: amount } = await this.sides(id, tx);
+        ensure(amount > 0, 'این شخص هم‌زمان طلب و بدهی ندارد؛ چیزی برای تهاتر نیست');
+        const description = `تهاتر طلب و بدهی ${p.name}`;
+        const v = await accounting.post(tx, actor, {
+          date: todayIso(),
+          description,
+          source: 'offset',
+          sourceId: id,
+          net: false,
+          entries: [
+            { account: 'payable', detail: p.detailId, amount, description },
+            { account: 'receivable', detail: p.detailId, amount: -amount, description },
+          ],
+        });
+        await audit(tx, actor, 'offset', 'party', id, { amount, voucherId: v!.id });
+        return { voucherId: v!.id, amount };
+      });
+    },
+
     /** Statement (صورت‌حساب): every posted line on the party's detail account, with running balance. */
     async statement(
       id: number,
@@ -374,6 +413,27 @@ export function createParties({ db, accounting }: { db: Db; accounting: Accounti
         .where(eq(parties.id, id));
       if (!p) throw notFound('شخص');
       return p;
+    },
+
+    /**
+     * The party of a sale or a purchase, who takes on that role if they lack it: a supplier who buys
+     * from the store becomes a customer too, and the other way round (one account, both sides).
+     */
+    async asRole(tx: Db, actor: Actor, id: number, role: 'customer' | 'supplier') {
+      const p = await this.brief(tx, id);
+      ensure(
+        p.isActive,
+        role === 'customer' ? 'مشتری انتخاب‌شده فعال نیست' : 'تأمین‌کننده انتخاب‌شده فعال نیست',
+      );
+      const has = role === 'customer' ? p.isCustomer : p.isSupplier;
+      if (has) return p;
+      const set = role === 'customer' ? { isCustomer: true } : { isSupplier: true };
+      await tx.update(parties).set(set).where(eq(parties.id, id));
+      await audit(tx, actor, 'update', 'party', id, {
+        ...set,
+        why: role === 'customer' ? 'خرید از فروشگاه' : 'فروش به فروشگاه',
+      });
+      return { ...p, ...set };
     },
 
     detailIdOf: async (tx: Db, id: number): Promise<number> => {

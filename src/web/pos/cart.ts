@@ -41,6 +41,19 @@ export function searchItems(items: readonly PosItem[], query: string, limit = 30
   return [...exact, ...rest].slice(0, limit);
 }
 
+/**
+ * Whether the register lists suggestions while this is typed: two or more characters of a name, or
+ * of a product code typed in Persian or Latin digits. A long run of digits is a barcode being scanned
+ * (scanners type far faster than a list can help), so suggestions stop after 6 digits.
+ */
+export function showSuggestions(code: string): boolean {
+  const text = code.trim();
+  if (text.length < 2) return false;
+  if (/\p{L}/u.test(text)) return true;
+  const digits = toEnDigits(text);
+  return /^\d+$/.test(digits) && digits.length <= 6;
+}
+
 /** «3*6260…» or «۳*6260…»: sell several of what follows. */
 export function parseMultiplier(raw: string): { times: number; code: string } {
   const m = /^\s*(\d+(?:[.٫]\d+)?)\s*[*×xX]\s*(.*)$/.exec(toEnDigits(raw));

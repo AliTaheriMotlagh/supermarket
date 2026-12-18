@@ -12,6 +12,7 @@ import {
   quickTenders,
   removeLine,
   searchItems,
+  showSuggestions,
   stepQty,
 } from './cart.ts';
 
@@ -139,5 +140,19 @@ describe('payment', () => {
   it('suggests the bills a customer hands over', () => {
     expect(quickTenders(1_080_000)).toEqual([1_080_000, 1_100_000, 1_500_000, 2_000_000, 5_000_000]);
     expect(quickTenders(0)).toEqual([]);
+  });
+});
+
+describe('suggestions while a product is typed', () => {
+  it('lists them for a name, and for a product code typed by hand in Persian or Latin digits', () => {
+    expect(showSuggestions('شی')).toBe(true);
+    expect(showSuggestions('۱۲')).toBe(true);
+    expect(showSuggestions('105')).toBe(true);
+    expect(showSuggestions('ن')).toBe(false);
+    expect(showSuggestions('1')).toBe(false);
+  });
+  it('lists none while a barcode is being scanned', () => {
+    expect(showSuggestions('6260100')).toBe(false);
+    expect(showSuggestions('۶۲۶۰۱۰۰۱۲۳۴۵۶')).toBe(false);
   });
 });

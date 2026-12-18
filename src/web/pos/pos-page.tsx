@@ -91,6 +91,7 @@ import {
   qtyProblem,
   removeLine,
   searchItems,
+  showSuggestions,
   stepQty,
   updateLine,
 } from './cart.ts';
@@ -412,13 +413,12 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
       ),
     [lines, itemOf, cartOptions],
   );
-  const results = useMemo(
-    () =>
-      /\p{L}/u.test(query) && query.trim().length >= 2
-        ? searchItems(catalog?.items ?? [], parseMultiplier(query).code, 12)
-        : [],
-    [query, catalog],
-  );
+  // Suggestions for a name, and for a product code typed by hand (Persian or Latin digits). A scanned
+  // barcode still goes in as it is on Enter: an exact code wins over the first suggestion.
+  const results = useMemo(() => {
+    const code = parseMultiplier(query).code;
+    return showSuggestions(code) ? searchItems(catalog?.items ?? [], code, 12) : [];
+  }, [query, catalog]);
   const selected = cart.lines.find((l) => l.key === cart.selected) ?? null;
   const canPay = lines.length > 0 && !problem;
 
@@ -476,9 +476,8 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
   });
 
   const onEnter = () => {
-    if (results.length)
-      return add(results[Math.min(active, results.length - 1)]!, null, null, parseMultiplier(query).times);
-    if (!parseMultiplier(query).code) {
+    const { times, code } = parseMultiplier(query);
+    if (!code) {
       if (canPay) setModal('pay');
       return;
     }
@@ -487,6 +486,11 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
       setQuery('');
       return;
     }
+    // A barcode, product code or scale label that matches exactly goes in, unless the cashier has
+    // moved down the suggestions to pick another.
+    const hit = active === 0 ? resolveScan(index, toEnDigits(code), settings.scale) : null;
+    if (hit) return add(hit.item, hit.unitId, hit.qty, times);
+    if (results.length) return add(results[Math.min(active, results.length - 1)]!, null, null, times);
     enterCode(query);
   };
 
@@ -676,6 +680,13 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
               }
               placeholder={mobile ? 'نام یا کد کالا…' : 'بارکد را اسکن کنید یا نام / کد کالا را بنویسید…'}
               aria-label="بارکد یا نام کالا"
+              role="combobox"
+              aria-expanded={results.length > 0}
+              aria-controls="pos-results"
+              aria-autocomplete="list"
+              aria-activedescendant={
+                results.length ? `pos-result-${results[Math.min(active, results.length - 1)]!.id}` : undefined
+              }
               className="input h-14 rounded-2xl pr-13 text-lg shadow-card max-sm:h-12 max-sm:text-base pointer-coarse:pl-14"
               autoComplete="off"
               enterKeyHint="search"
@@ -688,6 +699,7 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
             />
             {results.length > 0 && (
               <ul
+                id="pos-results"
                 aria-label="نتایج جستجو"
                 className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-[60dvh] animate-pop-in overflow-auto rounded-2xl border border-line bg-surface p-1.5 shadow-pop"
               >
@@ -695,6 +707,8 @@ function Checkout({ shift }: { shift: ShiftSummary }) {
                   <li key={r.id}>
                     <button
                       type="button"
+                      id={`pos-result-${r.id}`}
+                      ref={i === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
                       aria-current={i === active || undefined}
                       className={cx(
                         'flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-start',

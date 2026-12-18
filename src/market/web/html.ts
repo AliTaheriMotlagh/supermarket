@@ -148,6 +148,9 @@ export type Frame = {
   focused?: boolean;
 };
 
+/** The store program's download and user-guide site (GitHub Pages, `site/`). */
+export const STORE_APP_SITE = 'https://alitaherimotlagh.github.io/supermarket/';
+
 export function page(frame: Frame, head: Head, body: Html): Html {
   const url = (path: string) => (/^https?:/.test(path) ? path : `${frame.base}${path}`);
   const title = head.title.includes(frame.market) ? head.title : `${head.title} | ${frame.market}`;
@@ -208,7 +211,7 @@ ${body}
   <div class="foot-in">
     <p class="foot-brand">${raw(BRAND_MARK)}<span>${frame.market}</span></p>
     <p>خرید از سوپرمارکت‌های محله، با ارسال از خود فروشگاه. پول خرید مستقیم به حساب فروشگاه می‌رود.</p>
-    <nav aria-label="پیوندها"><a href="/">فروشگاه‌ها</a><a href="/account">سفارش‌های من</a><a href="/sell">فروشگاه دارید؟</a></nav>
+    <nav aria-label="پیوندها"><a href="/">فروشگاه‌ها</a><a href="/account">سفارش‌های من</a><a href="/sell">فروشگاه دارید؟</a><a href="${STORE_APP_SITE}">دانلود نرم‌افزار فروشگاه</a></nav>
   </div>
 </footer>
 </body>

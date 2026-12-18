@@ -251,6 +251,30 @@ code {
   box-shadow: var(--shadow-lg);
 }
 
+/* ——— Marketplace call-out (end of the features section) */
+.market-cta {
+  margin-top: 40px;
+  padding: 24px 28px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+.market-cta > div {
+  flex: 1 1 420px;
+}
+.market-cta h3 {
+  margin: 0 0 6px;
+}
+.market-cta p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
 /* ——— Sections */
 section {
   padding: 56px 0;

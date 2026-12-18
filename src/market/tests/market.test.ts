@@ -253,6 +253,12 @@ describe('pages search engines read', () => {
     expect(missing.status).toBe(404);
     expect(await missing.text()).toContain('پیدا نشد');
   });
+
+  it("every page links to the store program's download site, and the sell page asks to install it", async () => {
+    const site = 'https://alitaherimotlagh.github.io/supermarket/';
+    expect(await (await browser().get('/')).text()).toContain(`href="${site}"`);
+    expect(await (await browser().get('/sell')).text()).toContain('دانلود نرم‌افزار فروشگاه');
+  });
 });
 
 describe('the basket', () => {

@@ -22,6 +22,7 @@ export function reportRoutes({ reports }: System) {
     .get('/reports/breakdown', read, async (c) =>
       c.json(await reports.breakdown(params(c) as Parameters<typeof reports.breakdown>[0])),
     )
+    .get('/reports/people', read, async (c) => c.json(await reports.people(params(c))))
     .get('/reports/aging', read, async (c) => c.json(await reports.aging(params(c))))
     .get('/reports/cash-flow', read, async (c) => c.json(await reports.cashFlow(params(c))))
     .get('/reports/pnl-monthly', read, async (c) => c.json(await reports.monthlyPnl(params(c))))

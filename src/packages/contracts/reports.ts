@@ -186,3 +186,32 @@ export type JournalRow = {
   debit: number;
   credit: number;
 };
+
+/** گزارش اشخاص: what each customer and supplier did in the period, and where their account stands. */
+export const PeopleQuery = DateRangeQuery.extend({
+  role: z.enum(['all', 'customer', 'supplier']).default('all'),
+  /** Only people with a sale, purchase, receipt or payment in the period. */
+  active: z
+    .enum(['0', '1'])
+    .default('1')
+    .transform((v) => v === '1'),
+});
+
+export type PersonRow = {
+  partyId: number;
+  name: string;
+  mobile: string | null;
+  isCustomer: boolean;
+  isSupplier: boolean;
+  /** Net of VAT, returns subtracted. */
+  sales: number;
+  profit: number;
+  receipts: number;
+  purchases: number;
+  bills: number;
+  received: number;
+  paid: number;
+  /** Today's balance of all their accounts: positive, they owe the store; negative, the store owes them. */
+  balance: number;
+  last: string | null;
+};

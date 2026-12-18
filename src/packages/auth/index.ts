@@ -20,6 +20,7 @@ import {
   DashboardLayout,
   type Preferences,
   PreferencesInput,
+  ReportPreferences,
   WorkPreferences,
 } from '#contracts/preferences.ts';
 import { containing, type Db } from '#db/client.ts';
@@ -167,9 +168,11 @@ export function createAuth({ db }: { db: Db }) {
       const [u] = await db.select({ p: users.preferences }).from(users).where(eq(users.id, actor.userId));
       const dashboard = DashboardLayout.safeParse(u?.p?.dashboard);
       const work = WorkPreferences.safeParse(u?.p?.work ?? {});
+      const reports = ReportPreferences.safeParse(u?.p?.reports ?? {});
       return {
         ...(dashboard.success ? { dashboard: dashboard.data } : {}),
         work: work.success ? work.data : WorkPreferences.parse({}),
+        reports: reports.success ? reports.data : ReportPreferences.parse({}),
       };
     },
 
@@ -181,6 +184,7 @@ export function createAuth({ db }: { db: Db }) {
       if (patch.dashboard === null) delete next.dashboard;
       else if (patch.dashboard) next.dashboard = patch.dashboard;
       if (patch.work) next.work = WorkPreferences.parse({ ...next.work, ...patch.work });
+      if (patch.reports) next.reports = ReportPreferences.parse({ ...next.reports, ...patch.reports });
       await db.update(users).set({ preferences: next }).where(eq(users.id, actor.userId));
       return next;
     },

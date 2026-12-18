@@ -148,6 +148,7 @@ const router = createBrowserRouter([
           { path: 'reports/valuation', lazy: page(reports, 'ValuationPage') },
           { path: 'reports/dead-stock', lazy: page(reports, 'DeadStockPage') },
           { path: 'reports/aging', lazy: page(finance, 'AgingPage') },
+          { path: 'reports/people', lazy: page(finance, 'PeopleReportPage') },
           { path: 'reports/cash-flow', lazy: page(finance, 'CashFlowPage') },
           { path: 'reports/pnl', lazy: page(finance, 'PnlMonthlyPage') },
           { path: 'reports/expenses', lazy: page(finance, 'ExpensesReportPage') },

@@ -2,7 +2,7 @@
 // day by day, VAT return figures, stock value and stock that does not sell. Figures are net of VAT
 // with returns subtracted; profit is net sales minus moving-average cost.
 
-import { ChevronLeft } from 'lucide-react';
+import { Bookmark, ChevronLeft, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -28,6 +28,7 @@ import {
   DataTable,
   EmptyState,
   fa,
+  IconButton,
   JDate,
   LineChart,
   PageHeader,
@@ -39,8 +40,9 @@ import {
 } from '#ui/index.ts';
 import { ExportButton } from '../components/export.tsx';
 import { WarehouseSelect } from '../components/pickers.tsx';
-import { type Range, ReportPage, share, useChoice, useRange } from '../components/report.tsx';
+import { ColumnChooser, type Range, ReportPage, share, useChoice, useRange } from '../components/report.tsx';
 import { useApi } from '../lib/hooks.ts';
+import { useReportPrefs, useShownColumns } from '../lib/report-prefs.ts';
 import { REPORT_GROUPS } from '../lib/reports.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -60,6 +62,8 @@ export function ReportsHubPage() {
         (!key || searchKey([r.title, r.description, ...(r.keywords ?? []), g.title].join(' ')).includes(key)),
     ),
   })).filter((g) => g.reports.length);
+  const mine = useReportPrefs();
+  const saved = mine.saved.filter((r) => !key || searchKey(r.title).includes(key));
   return (
     <>
       <PageHeader
@@ -69,8 +73,39 @@ export function ReportsHubPage() {
           <SearchBox className="w-full sm:w-64" value={q} onChange={setQ} placeholder="جستجوی گزارش…" />
         }
       />
-      {groups.length === 0 && <EmptyState title="گزارشی با این نام پیدا نشد" />}
+      {groups.length === 0 && saved.length === 0 && <EmptyState title="گزارشی با این نام پیدا نشد" />}
       <div className="flex flex-col gap-6">
+        {saved.length > 0 && (
+          <section aria-labelledby="reports-mine">
+            <h2 id="reports-mine" className="mb-2 text-sm font-semibold text-ink-2">
+              گزارش‌های من
+            </h2>
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {saved.map((r) => (
+                <li
+                  key={r.id}
+                  className="flex items-center gap-2 rounded-xl border border-primary/30 bg-surface p-2 ps-4 shadow-card"
+                >
+                  <Bookmark className="size-4 shrink-0 text-primary" aria-hidden />
+                  <Link to={r.url} className="min-w-0 grow truncate py-2 font-semibold hover:text-primary">
+                    {r.title}
+                  </Link>
+                  <IconButton
+                    label={`برداشتن «${r.title}» از گزارش‌های من`}
+                    onClick={() =>
+                      void mine.save(
+                        { saved: mine.saved.filter((x) => x.id !== r.id) },
+                        'از «گزارش‌های من» برداشته شد',
+                      )
+                    }
+                  >
+                    <X className="size-4" />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {groups.map((g) => (
           <section key={g.title} aria-labelledby={`reports-${g.title}`}>
             <h2 id={`reports-${g.title}`} className="mb-2 text-sm font-semibold text-ink-2">
@@ -236,6 +271,7 @@ function BreakdownPage({
     },
   ];
   const ordered = ORDERED.includes(by);
+  const choose = useShownColumns('breakdown', columns);
   return (
     <ReportPage
       title={title}
@@ -271,6 +307,7 @@ function BreakdownPage({
             </Select>
           )}
           <span className="grow" />
+          <ColumnChooser columns={columns} locked="l" hidden={choose.hidden} onChange={choose.setHidden} />
           <ExportButton<BreakdownRow>
             name={`${file} بر حسب ${label}`}
             rows={rows}
@@ -347,7 +384,7 @@ function BreakdownPage({
       )}
       <Card padded={false}>
         <DataTable
-          columns={columns}
+          columns={choose.shown}
           rows={rows}
           rowKey={(r) => r.key}
           loading={data.isFetching}

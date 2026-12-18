@@ -15,6 +15,7 @@ import {
   DeadStockQuery,
   type GroupSalesRow,
   JournalQuery,
+  PeopleQuery,
   type ProductSalesRow,
   SalesReportQuery,
   type ValuationRow,
@@ -88,6 +89,10 @@ export function createReports({ db, accounting }: { db: Db; accounting: Accounti
     async breakdown(q: z.input<typeof BreakdownQuery>) {
       const b = BreakdownQuery.parse(q);
       return analytics.breakdown(b.by, period(b), b.limit);
+    },
+    async people(q: z.input<typeof PeopleQuery> = {}) {
+      const p = PeopleQuery.parse(q);
+      return analytics.people(period(p), p.role, p.active);
     },
     async aging(q: z.input<typeof AgingQuery> = {}) {
       const a = AgingQuery.parse(q);

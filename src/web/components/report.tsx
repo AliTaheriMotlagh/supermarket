@@ -2,12 +2,13 @@
 // button and a bookmark bring the same report back), a filter row that does not print, a line that
 // does print saying which store and period the figures are for, and the print button.
 
-import { Printer } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { BookmarkCheck, BookmarkPlus, Columns3, Printer } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 import { formatJalali, type PeriodKey, periodRange } from '#iran/jalali.ts';
-import { Button, fa, PageHeader, PeriodPicker } from '#ui/index.ts';
+import { Button, Checkbox, Dialog, Field, fa, PageHeader, PeriodPicker, TextInput } from '#ui/index.ts';
 import { useSettings } from '../lib/hooks.ts';
+import { useReportPrefs } from '../lib/report-prefs.ts';
 import { Toolbar } from './page.tsx';
 
 export type Range = { from: string | null; to: string | null };
@@ -92,6 +93,7 @@ export function ReportPage({
         actions={
           <>
             {actions}
+            <SaveReport title={title} range={range} />
             <span className="max-sm:hidden">
               <Button variant="ghost" icon={<Printer className="size-4" />} onClick={() => window.print()}>
                 چاپ
@@ -120,3 +122,125 @@ export function ReportPage({
 /** «۱۲٫۵٪» of a part in a whole, or «—» when the whole is zero. */
 export const share = (part: number, whole: number) =>
   whole ? `${fa(Math.round((part / whole) * 1000) / 10)}٪` : '—';
+
+/** «ذخیره در گزارش‌های من»: keeps this report, with every choice made on it, under a name of the user's. */
+function SaveReport({ title, range }: { title: string; range?: Range }) {
+  const here = useLocation();
+  const { saved, save } = useReportPrefs();
+  const url = here.pathname + here.search;
+  const kept = saved.find((r) => r.url === url);
+  const [name, setName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (!name?.trim()) return;
+    setBusy(true);
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const ok = await save(
+      { saved: [...saved, { id, title: name.trim(), url }] },
+      'در «گزارش‌های من» ذخیره شد',
+    );
+    setBusy(false);
+    if (ok) setName(null);
+  };
+  return (
+    <span className="no-print">
+      {kept ? (
+        <Button
+          variant="ghost"
+          icon={<BookmarkCheck className="size-4" />}
+          onClick={() =>
+            void save({ saved: saved.filter((r) => r.id !== kept.id) }, 'از «گزارش‌های من» برداشته شد')
+          }
+          title="برداشتن از گزارش‌های من"
+        >
+          در گزارش‌های من
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          icon={<BookmarkPlus className="size-4" />}
+          onClick={() => setName(range ? `${title}، ${periodText(range)}` : title)}
+        >
+          ذخیره گزارش
+        </Button>
+      )}
+      <Dialog
+        open={name !== null}
+        onClose={() => setName(null)}
+        title="ذخیره در گزارش‌های من"
+        description="همین گزارش با همین دوره و انتخاب‌ها، در بالای صفحه گزارش‌ها می‌آید"
+        size="sm"
+        busy={busy}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setName(null)}>
+              انصراف
+            </Button>
+            <Button loading={busy} disabled={!name?.trim()} onClick={() => void submit()}>
+              ذخیره
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <Field label="نام گزارش">
+            {(id) => (
+              <TextInput id={id} autoFocus value={name ?? ''} onChange={(e) => setName(e.target.value)} />
+            )}
+          </Field>
+        </form>
+      </Dialog>
+    </span>
+  );
+}
+
+/** «ستون‌ها»: which columns of a report's table this user sees (kept for them on the server). */
+export function ColumnChooser({
+  columns,
+  hidden,
+  onChange,
+  locked = columns[0]?.key,
+}: {
+  columns: { key: string; header: ReactNode }[];
+  hidden: Set<string>;
+  onChange: (hidden: string[]) => void;
+  /** The column that names the row, which always stays (the first unless said). */
+  locked?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = columns.filter((c) => !hidden.has(c.key)).length;
+  return (
+    <>
+      <Button variant="secondary" icon={<Columns3 className="size-4" />} onClick={() => setOpen(true)}>
+        ستون‌ها {hidden.size > 0 && <span className="num text-ink-3">({fa(shown)})</span>}
+      </Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title="ستون‌های جدول" size="sm">
+        <div className="flex flex-col gap-2">
+          {columns.map((c) => (
+            <Checkbox
+              key={c.key}
+              label={c.header}
+              checked={!hidden.has(c.key)}
+              disabled={c.key === locked}
+              onChange={(on) => onChange(on ? [...hidden].filter((k) => k !== c.key) : [...hidden, c.key])}
+            />
+          ))}
+        </div>
+        {hidden.size > 0 && (
+          <button
+            type="button"
+            className="mt-3 text-sm text-primary hover:underline"
+            onClick={() => onChange([])}
+          >
+            نمایش همه ستون‌ها
+          </button>
+        )}
+      </Dialog>
+    </>
+  );
+}

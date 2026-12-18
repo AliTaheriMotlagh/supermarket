@@ -162,6 +162,37 @@ describe('receivables by age', () => {
   });
 });
 
+describe('people', () => {
+  it('what each customer and supplier did in the period, and where their account stands', async () => {
+    const all = await s.reports.people(month);
+    const rez = all.find((p) => p.partyId === customer)!;
+    expect(rez).toMatchObject({
+      name: 'رضا',
+      isCustomer: true,
+      receipts: 1,
+      received: 1_000_000,
+      balance: 4_000_000,
+    });
+    expect(rez.sales).toBeGreaterThan(0);
+    expect(rez.last).toBe(today);
+    const kowsar = all.find((p) => p.partyId === supplier)!;
+    expect(kowsar).toMatchObject({ bills: 1, purchases: 24_000_000, balance: -26_400_000, sales: 0 });
+
+    expect((await s.reports.people({ ...month, role: 'supplier' })).map((p) => p.partyId)).toEqual([
+      supplier,
+    ]);
+    // A period with nothing in it lists nobody unless asked for everyone.
+    const old = { from: addDays(today, -400), to: addDays(today, -300) };
+    expect(await s.reports.people(old)).toEqual([]);
+    const everyone = await s.reports.people({ ...old, active: '0' });
+    expect(everyone.find((p) => p.partyId === customer)).toMatchObject({
+      sales: 0,
+      balance: 4_000_000,
+      last: null,
+    });
+  });
+});
+
 describe('money in and out', () => {
   it('cash flow: what came in from people, what went to expenses, opening and closing', async () => {
     const f = await s.reports.cashFlow(month);

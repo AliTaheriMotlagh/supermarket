@@ -101,9 +101,36 @@ export const WorkPreferences = z.object({
 });
 export type WorkPreferences = z.infer<typeof WorkPreferences>;
 
+/** A report the user keeps under their own name: its page with every choice made (period, dimension…). */
+export const SavedReport = z.object({
+  id: z.string().min(1).max(40),
+  title: z.string().trim().min(1, 'نام گزارش را بنویسید').max(80),
+  /** The report's address in the app, e.g. «/reports/sales?by=customer&from=…». */
+  url: z
+    .string()
+    .max(500)
+    .regex(/^\/reports(\/|\?|$)/, 'فقط گزارش‌ها ذخیره می‌شوند'),
+});
+export type SavedReport = z.infer<typeof SavedReport>;
+
+/** The user's own reports, and the columns they hid in each report's table. */
+const savedReports = z.array(SavedReport).max(30, 'حداکثر ۳۰ گزارش ذخیره می‌شود');
+const hiddenColumns = z.record(z.string().max(60), z.array(z.string().max(40)).max(40));
+export const ReportPreferences = z.object({
+  saved: savedReports.default([]),
+  hidden: hiddenColumns.default({}),
+});
+export type ReportPreferences = z.infer<typeof ReportPreferences>;
+
 /** Saving sends only what changed; `dashboard: null` goes back to the default layout. */
 export const PreferencesInput = z.object({
   dashboard: DashboardLayout.nullable().optional(),
   work: WorkPreferences.partial().optional(),
+  /** Each part given replaces the stored one; a part left out stays. */
+  reports: z.object({ saved: savedReports.optional(), hidden: hiddenColumns.optional() }).optional(),
 });
-export type Preferences = { dashboard?: DashboardLayout; work?: WorkPreferences };
+export type Preferences = {
+  dashboard?: DashboardLayout;
+  work?: WorkPreferences;
+  reports?: ReportPreferences;
+};

@@ -74,6 +74,7 @@ export const PAGES = [
   '/reports/sales',
   '/reports/vat',
   '/reports/valuation',
+  '/reports/people',
   '/settings',
   '/print-settings',
   '/registers',

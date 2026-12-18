@@ -153,7 +153,7 @@ describe('preferences', () => {
   test('each user keeps their own dashboard, checked and in Persian when wrong', async () => {
     const admin = await login('admin', 'admin1234');
     const other = await createUser(admin, 'prefs2', 'manager');
-    const none = { work: { afterCreate: 'list' } };
+    const none = { work: { afterCreate: 'list' }, reports: { saved: [], hidden: {} } };
     expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual(none);
     const layout = {
       widgets: [
@@ -198,6 +198,33 @@ describe('preferences', () => {
     });
     expect(bad.status).toBe(400);
     await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: null } });
+  });
+
+  test('each user keeps their own reports and hidden columns', async () => {
+    const admin = await login('admin', 'admin1234');
+    const mine = { id: 'r1', title: 'فروش مشتری‌ها', url: '/reports/sales?by=customer' };
+    const saved = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { saved: [mine] } },
+    });
+    expect(saved.json.reports).toEqual({ saved: [mine], hidden: {} });
+    await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { hidden: { people: ['mobile'] } } },
+    });
+    const read = (await call('GET', '/api/auth/preferences', { cookie: admin })).json;
+    expect(read.reports).toEqual({ saved: [mine], hidden: { people: ['mobile'] } });
+    // Only report pages of this app can be saved.
+    const elsewhere = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { saved: [{ ...mine, url: 'https://example.com/reports' }] } },
+    });
+    expect(elsewhere.status).toBe(400);
+    expect(elsewhere.json.error.message).toMatch(/گزارش/);
+    await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { saved: [], hidden: {} } },
+    });
   });
 
   test('needs a signed-in user', async () => {

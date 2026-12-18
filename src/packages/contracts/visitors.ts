@@ -31,7 +31,9 @@ export const OrderDecisionInput = z.object({
 });
 
 /** Turning an approved order into an invoice: the warehouse the goods leave from. */
-export const OrderInvoiceInput = z.object({ warehouseId: z.number({ error: 'انبار را انتخاب کنید' }).int().positive() });
+export const OrderInvoiceInput = z.object({
+  warehouseId: z.number({ error: 'انبار را انتخاب کنید' }).int().positive(),
+});
 
 export const OrderQuery = ListQuery.extend({
   status: z.enum(['submitted', 'approved', 'invoiced', 'rejected', 'cancelled']).optional(),

@@ -3,7 +3,7 @@
 // page gives a draft, so its preview is the real components with the unsaved choices.
 
 import { type CSSProperties, createContext, type ReactNode, useContext } from 'react';
-import { DEFAULT_SETTINGS, type Settings } from '#contracts/settings.ts';
+import { DEFAULT_SETTINGS, type PrintAccent, type Settings } from '#contracts/settings.ts';
 import { useSettings } from '../lib/hooks.ts';
 import { imageUrl, useStoreImages } from '../lib/store-images.ts';
 
@@ -53,6 +53,22 @@ export function sheetStyle(layout: PrintLayout, widthMm: number, zoom = 1): CSSP
 export function documentStyle(layout: PrintLayout): CSSProperties {
   const paper = PAPER[layout.paper];
   return sheetStyle(layout, paper.widthMm, paper.zoom);
+}
+
+/** Ink colours dark enough to read on any printer, and grey enough to print in black and white. */
+export const ACCENT_COLORS: Record<PrintAccent, { color: string; label: string }> = {
+  blue: { color: '#1e40af', label: 'آبی' },
+  green: { color: '#166534', label: 'سبز' },
+  teal: { color: '#115e59', label: 'فیروزه‌ای' },
+  red: { color: '#991b1b', label: 'زرشکی' },
+  purple: { color: '#5b21b6', label: 'بنفش' },
+  black: { color: '#111111', label: 'مشکی' },
+};
+
+/** The document's accent as `--accent`; a classic document stays black. */
+export function accentStyle(layout: PrintLayout): CSSProperties {
+  const color = layout.template === 'classic' ? '#000000' : ACCENT_COLORS[layout.accent].color;
+  return { '--accent': color, printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' } as CSSProperties;
 }
 
 /** The column every document table drops when the store hides product codes. */

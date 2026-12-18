@@ -642,8 +642,7 @@ export function createSales({
         vatRateBp: s.tax.vatRateBp,
       });
       const priced = price(lines, { vatInclusive: retail, invoiceDiscount: inv.invoiceDiscount });
-      const customer = await parties.brief(tx, inv.customerId);
-      ensure(customer.isCustomer && customer.isActive, 'مشتری انتخاب‌شده معتبر نیست');
+      const customer = await parties.asRole(tx, actor, inv.customerId, 'customer');
       await parties.assertCredit(
         tx,
         inv.customerId,

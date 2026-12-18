@@ -37,6 +37,7 @@ const accounting = () => import('./pages/accounting.tsx');
 const reports = () => import('./pages/reports.tsx');
 const finance = () => import('./pages/reports-finance.tsx');
 const admin = () => import('./pages/admin.tsx');
+const audit = () => import('./pages/audit.tsx');
 const printSettings = () => import('./pages/print-settings.tsx');
 const moadian = () => import('./pages/moadian.tsx');
 const online = () => import('./pages/online.tsx');
@@ -147,6 +148,7 @@ const router = createBrowserRouter([
           { path: 'reports/valuation', lazy: page(reports, 'ValuationPage') },
           { path: 'reports/dead-stock', lazy: page(reports, 'DeadStockPage') },
           { path: 'reports/aging', lazy: page(finance, 'AgingPage') },
+          { path: 'reports/people', lazy: page(finance, 'PeopleReportPage') },
           { path: 'reports/cash-flow', lazy: page(finance, 'CashFlowPage') },
           { path: 'reports/pnl', lazy: page(finance, 'PnlMonthlyPage') },
           { path: 'reports/expenses', lazy: page(finance, 'ExpensesReportPage') },
@@ -155,7 +157,7 @@ const router = createBrowserRouter([
           { path: 'print-settings', lazy: page(printSettings, 'PrintSettingsPage') },
           { path: 'registers', lazy: page(admin, 'RegistersPage') },
           { path: 'users', lazy: page(admin, 'UsersPage') },
-          { path: 'audit', lazy: page(admin, 'AuditPage') },
+          { path: 'audit', lazy: page(audit, 'AuditPage') },
           { path: 'devices', lazy: page(() => import('./pages/devices.tsx'), 'DevicesPage') },
           { path: 'no-access', lazy: page(admin, 'NoAccessPage') },
           { path: '*', lazy: page(admin, 'NotFoundPage') },

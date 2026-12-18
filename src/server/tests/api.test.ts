@@ -153,7 +153,8 @@ describe('preferences', () => {
   test('each user keeps their own dashboard, checked and in Persian when wrong', async () => {
     const admin = await login('admin', 'admin1234');
     const other = await createUser(admin, 'prefs2', 'manager');
-    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual({});
+    const none = { work: { afterCreate: 'list' }, reports: { saved: [], hidden: {} } };
+    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual(none);
     const layout = {
       widgets: [
         { id: 'a', type: 'today', size: 's' },
@@ -166,7 +167,7 @@ describe('preferences', () => {
     expect(
       (await call('GET', '/api/auth/preferences', { cookie: admin })).json.dashboard.widgets,
     ).toHaveLength(2);
-    expect((await call('GET', '/api/auth/preferences', { cookie: other })).json).toEqual({});
+    expect((await call('GET', '/api/auth/preferences', { cookie: other })).json).toEqual(none);
 
     const bad = await call('PUT', '/api/auth/preferences', {
       cookie: admin,
@@ -176,7 +177,54 @@ describe('preferences', () => {
     expect(bad.json.error.message).toMatch(/[آ-ی]/);
 
     await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: null } });
-    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual({});
+    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual(none);
+  });
+
+  test('each user says where a new record leaves them, without touching their dashboard', async () => {
+    const admin = await login('admin', 'admin1234');
+    const layout = { widgets: [{ id: 'a', type: 'today', size: 's' }] };
+    await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: layout } });
+    const saved = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { work: { afterCreate: 'new' } },
+    });
+    expect(saved.json.work).toEqual({ afterCreate: 'new' });
+    const read = (await call('GET', '/api/auth/preferences', { cookie: admin })).json;
+    expect(read.work.afterCreate).toBe('new');
+    expect(read.dashboard.widgets).toHaveLength(1);
+    const bad = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { work: { afterCreate: 'somewhere' } },
+    });
+    expect(bad.status).toBe(400);
+    await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: null } });
+  });
+
+  test('each user keeps their own reports and hidden columns', async () => {
+    const admin = await login('admin', 'admin1234');
+    const mine = { id: 'r1', title: 'فروش مشتری‌ها', url: '/reports/sales?by=customer' };
+    const saved = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { saved: [mine] } },
+    });
+    expect(saved.json.reports).toEqual({ saved: [mine], hidden: {} });
+    await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { hidden: { people: ['mobile'] } } },
+    });
+    const read = (await call('GET', '/api/auth/preferences', { cookie: admin })).json;
+    expect(read.reports).toEqual({ saved: [mine], hidden: { people: ['mobile'] } });
+    // Only report pages of this app can be saved.
+    const elsewhere = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { saved: [{ ...mine, url: 'https://example.com/reports' }] } },
+    });
+    expect(elsewhere.status).toBe(400);
+    expect(elsewhere.json.error.message).toMatch(/گزارش/);
+    await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { reports: { saved: [], hidden: {} } },
+    });
   });
 
   test('needs a signed-in user', async () => {
@@ -239,6 +287,54 @@ describe('store pictures', () => {
     expect(tooBig.status).toBe(422);
     expect(((await tooBig.json()) as { error: { message: string } }).error.message).toMatch(/۳۰۰ کیلوبایت/);
     expect((await put(admin, 'cover', png)).status).toBe(404);
+  });
+});
+
+describe('event log', () => {
+  test('finds entries by Persian words, action, person and day', async () => {
+    const admin = await login('admin', 'admin1234');
+    const { id } = (
+      await call('POST', '/api/parties', {
+        cookie: admin,
+        body: { name: 'نمایشگاه رویداد', isCustomer: true },
+      })
+    ).json;
+    const find = async (query: string) =>
+      (await call('GET', `/api/audit?${query}`, { cookie: admin })).json as {
+        rows: { action: string; entity: string; entityId: string; userId: number | null }[];
+      };
+    const added = await find(`q=${encodeURIComponent('ایجاد شخص')}`);
+    expect(added.rows.some((r) => r.entity === 'party' && r.entityId === String(id))).toBe(true);
+    expect(added.rows.every((r) => r.entity === 'party' && r.action === 'create')).toBe(true);
+    const byName = await find(`q=${encodeURIComponent('نمایشگاه رویداد')}`);
+    expect(byName.rows[0]).toMatchObject({ entity: 'party', entityId: String(id), action: 'create' });
+
+    const users = (await call('GET', '/api/audit/users', { cookie: admin })).json as { id: number }[];
+    const me = byName.rows[0]!.userId!;
+    expect(users.map((u) => u.id)).toContain(me);
+    expect((await find(`userId=${me}&entity=party&entityId=${id}`)).rows).toHaveLength(1);
+    expect((await find(`from=2000-01-01&to=2000-01-02`)).rows).toHaveLength(0);
+    expect((await call('GET', '/api/audit?from=fardaa', { cookie: admin })).status).toBe(400);
+  });
+});
+
+describe('posting accounts', () => {
+  test('change only through the accounting settings, which check them', async () => {
+    const admin = await login('admin', 'admin1234');
+    const settings = (await call('GET', '/api/settings', { cookie: admin })).json;
+    // The store settings form cannot slip an unchecked account in.
+    await call('PUT', '/api/settings', {
+      cookie: admin,
+      body: { ...settings, accounts: { sales: '10101' } },
+    });
+    expect((await call('GET', '/api/settings', { cookie: admin })).json.accounts).toEqual({});
+
+    const wrong = await call('PUT', '/api/posting-accounts', { cookie: admin, body: { sales: '10101' } });
+    expect(wrong.status).toBe(422);
+    const list = (await call('GET', '/api/posting-accounts', { cookie: admin })).json;
+    expect(list.find((p: { role: string }) => p.role === 'sales').code).toBe('60101');
+    const ok = await call('PUT', '/api/posting-accounts', { cookie: admin, body: { sales: '60101' } });
+    expect(ok.status).toBe(200);
   });
 });
 

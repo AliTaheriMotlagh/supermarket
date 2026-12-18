@@ -1,6 +1,7 @@
 // Cash boxes, bank accounts, receipts, payments, transfers and cheques.
 
 import { Hono } from 'hono';
+import { StatementQueryFY } from '#contracts/accounting.ts';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
 
@@ -16,7 +17,7 @@ export function treasuryRoutes({ treasury }: System) {
       return c.json(ok);
     })
     .get('/cash-boxes/:id/book', perm('treasury.read'), async (c) =>
-      c.json(await treasury.fundBook('cash', idParam(c), params(c))),
+      c.json(await treasury.fundBook('cash', idParam(c), StatementQueryFY.parse(c.req.query()))),
     )
     .get('/bank-accounts', perm('treasury.read'), async (c) => c.json(await treasury.listBankAccounts()))
     .post('/bank-accounts', perm('treasury.write'), async (c) =>
@@ -27,7 +28,7 @@ export function treasuryRoutes({ treasury }: System) {
       return c.json(ok);
     })
     .get('/bank-accounts/:id/book', perm('treasury.read'), async (c) =>
-      c.json(await treasury.fundBook('bank', idParam(c), params(c))),
+      c.json(await treasury.fundBook('bank', idParam(c), StatementQueryFY.parse(c.req.query()))),
     )
     .get('/treasury-docs', perm('treasury.read'), async (c) => c.json(await treasury.listDocs(params(c))))
     .get('/treasury-docs/:id', perm('treasury.read'), async (c) => c.json(await treasury.getDoc(idParam(c))))

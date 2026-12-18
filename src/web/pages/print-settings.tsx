@@ -3,13 +3,21 @@
 // logo and stamp are uploaded here; they are saved as soon as they are chosen.
 
 import { useQueryClient } from '@tanstack/react-query';
-import { FileText, ImagePlus, Printer, ReceiptText, Save, Trash2, Undo2 } from 'lucide-react';
+import { FileSignature, FileText, ImagePlus, Printer, ReceiptText, Save, Trash2, Undo2 } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
-import type { Settings, StoreImageKind, StoreImages } from '#contracts/settings.ts';
+import {
+  PRINT_ACCENTS,
+  type PrintAccent,
+  type PrintTemplate,
+  type Settings,
+  type StoreImageKind,
+  type StoreImages,
+} from '#contracts/settings.ts';
 import {
   Badge,
   Button,
   Checkbox,
+  cx,
   Field,
   PageHeader,
   Segmented,
@@ -17,6 +25,7 @@ import {
   Switch,
   TextArea,
   TextInput,
+  TileChoices,
   useFeedback,
 } from '#ui/index.ts';
 import { FormSection } from '../components/page.tsx';
@@ -24,9 +33,10 @@ import { api } from '../lib/api.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi } from '../lib/hooks.ts';
 import { imageUrl, shrinkImage, useStoreImages } from '../lib/store-images.ts';
-import { type PrintLayout, PrintLayoutProvider } from '../print/layout.tsx';
-import { InvoiceA4, Receipt } from '../print/print-pages.tsx';
-import { sampleSale } from '../print/sample.ts';
+import { ACCENT_COLORS, type PrintLayout, PrintLayoutProvider } from '../print/layout.tsx';
+import { applyPreset, matchPreset, PRINT_PRESETS, type PresetValues } from '../print/presets.ts';
+import { InvoiceA4, QuoteA4, Receipt } from '../print/print-pages.tsx';
+import { sampleQuote, sampleSale } from '../print/sample.ts';
 
 type Draft = Pick<Settings, 'print' | 'pos' | 'store'>;
 
@@ -43,11 +53,12 @@ const draftOf = (s: Settings): Draft => ({ print: s.print, pos: s.pos, store: s.
 function PrintSettingsForm({ initial, images }: { initial: Settings; images: StoreImages }) {
   const [saved, setSaved] = useState<Settings>(initial);
   const [draft, setDraft] = useState<Draft>(() => draftOf(initial));
-  const [view, setView] = useState<'receipt' | 'invoice'>('receipt');
+  const [view, setView] = useState<'receipt' | 'invoice' | 'quote'>('receipt');
   const dirty = !same(draft, draftOf(saved));
   const p = draft.print;
   const setPrint = (patch: Partial<Settings['print']>) =>
     setDraft((d) => ({ ...d, print: { ...d.print, ...patch } }));
+  const preset = matchPreset(p);
 
   const save = useAction(() => api.put<Settings>('/settings', { ...saved, ...draft }), {
     success: 'قالب چاپ ذخیره شد',
@@ -93,6 +104,30 @@ function PrintSettingsForm({ initial, images }: { initial: Settings; images: Sto
       />
       <div className="grid grid-cols-1 gap-4 pb-24 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4">
+          <FormSection title="نمونه‌های آماده">
+            <TileChoices
+              label="نمونه‌های آماده"
+              columns={4}
+              value={preset?.id ?? ''}
+              onChange={(id) => {
+                const chosen = PRINT_PRESETS.find((x) => x.id === id);
+                if (!chosen) return;
+                setDraft((d) => ({ ...d, print: applyPreset(d.print, chosen) }));
+                setView((v) => (v === 'receipt' ? 'invoice' : v));
+              }}
+              options={PRINT_PRESETS.map((x) => ({
+                value: x.id,
+                label: x.name,
+                icon: <MiniSheet values={x.values} />,
+              }))}
+            />
+            <p className="mt-2 text-sm text-ink-2" aria-live="polite">
+              {preset
+                ? preset.hint
+                : 'سفارشی: تنظیم‌ها با هیچ نمونه‌ای یکی نیست. با انتخاب یک نمونه، متن‌ها و تصویرهای شما سر جایشان می‌مانند.'}
+            </p>
+          </FormSection>
+
           <FormSection title="تصویرها">
             <div className="grid grid-cols-2 gap-3">
               <ImageSlot kind="logo" label="لوگوی فروشگاه" version={images.logo} />
@@ -162,6 +197,96 @@ function PrintSettingsForm({ initial, images }: { initial: Settings; images: Sto
                 checked={p.receiptProductCode}
                 onChange={(receiptProductCode) => setPrint({ receiptProductCode })}
               />
+              <Switch
+                label="رسید فشرده (هر کالا در یک سطر، بدون نشانی)"
+                checked={p.receiptCompact}
+                onChange={(receiptCompact) => setPrint({ receiptCompact })}
+              />
+              <Switch
+                label="روش‌های پرداخت و باقی پول"
+                checked={p.receiptPayments}
+                onChange={(receiptPayments) => setPrint({ receiptPayments })}
+              />
+              <Switch
+                label="«سود شما از این خرید»"
+                checked={p.receiptSavings}
+                onChange={(receiptSavings) => setPrint({ receiptSavings })}
+              />
+            </div>
+          </FormSection>
+
+          <FormSection title="ظاهر فاکتور و اسناد">
+            <div className="flex flex-col gap-4">
+              <Field label="سبک">
+                {() => (
+                  <TileChoices<PrintTemplate>
+                    label="سبک سند"
+                    value={p.template}
+                    onChange={(template) => setPrint({ template })}
+                    options={TEMPLATES.map((t) => ({
+                      value: t.value,
+                      label: t.label,
+                      icon: <MiniSheet values={{ ...p, template: t.value }} />,
+                    }))}
+                  />
+                )}
+              </Field>
+              <Field
+                label="رنگ"
+                hint={
+                  p.template === 'classic'
+                    ? 'سبک کلاسیک سیاه‌وسفید چاپ می‌شود؛ رنگ در سبک مدرن و کم‌خط دیده می‌شود.'
+                    : 'رنگ عنوان و سر جدول. همه رنگ‌ها در چاپ سیاه‌وسفید هم خوانا هستند.'
+                }
+              >
+                {() => (
+                  <TileChoices<PrintAccent>
+                    label="رنگ سند"
+                    value={p.accent}
+                    onChange={(accent) => setPrint({ accent })}
+                    options={PRINT_ACCENTS.map((a) => ({
+                      value: a,
+                      label: ACCENT_COLORS[a].label,
+                      disabled: p.template === 'classic',
+                      icon: (
+                        <span
+                          aria-hidden
+                          className="size-5 rounded-full ring-2 ring-surface ring-offset-1 ring-offset-line"
+                          style={{ background: ACCENT_COLORS[a].color }}
+                        />
+                      ),
+                    }))}
+                  />
+                )}
+              </Field>
+              <Field label="سربرگ">
+                {() => (
+                  <Segmented
+                    label="جای نام فروشگاه"
+                    fill
+                    value={p.headerAlign}
+                    onChange={(headerAlign) => setPrint({ headerAlign })}
+                    options={[
+                      { value: 'side', label: 'نام کنار عنوان' },
+                      { value: 'center', label: 'وسط‌چین' },
+                    ]}
+                  />
+                )}
+              </Field>
+              <Field label="کادر خریدار در فاکتور فروش" hint="برای فروش بدون مشتری، کادر خالی چاپ نشود.">
+                {() => (
+                  <Segmented
+                    label="کادر خریدار"
+                    fill
+                    value={p.buyerBox}
+                    onChange={(buyerBox) => setPrint({ buyerBox })}
+                    options={[
+                      { value: 'always', label: 'همیشه' },
+                      { value: 'known', label: 'فقط وقتی مشتری دارد' },
+                    ]}
+                  />
+                )}
+              </Field>
             </div>
           </FormSection>
 
@@ -242,6 +367,7 @@ function PrintSettingsForm({ initial, images }: { initial: Settings; images: Sto
               options={[
                 { value: 'receipt', label: 'رسید صندوق', icon: <ReceiptText /> },
                 { value: 'invoice', label: 'فاکتور فروش', icon: <FileText /> },
+                { value: 'quote', label: 'پیش‌فاکتور', icon: <FileSignature /> },
               ]}
             />
             {dirty && <Badge tone="warn">پیش‌نمایش تغییرهای ذخیره‌نشده</Badge>}
@@ -260,6 +386,10 @@ function PrintSettingsForm({ initial, images }: { initial: Settings; images: Sto
                     taxid={null}
                   />
                 </div>
+              ) : view === 'quote' ? (
+                <Fit>
+                  <QuoteA4 q={sampleQuote()} settings={preview} customer={null} />
+                </Fit>
               ) : (
                 <Fit>
                   <InvoiceA4 sale={sampleSale('invoice')} settings={preview} customer={null} taxid={null} />
@@ -293,6 +423,82 @@ function PrintSettingsForm({ initial, images }: { initial: Settings; images: Sto
         </div>
       )}
     </>
+  );
+}
+
+const TEMPLATES: { value: PrintTemplate; label: string }[] = [
+  { value: 'classic', label: 'کلاسیک' },
+  { value: 'modern', label: 'مدرن' },
+  { value: 'minimal', label: 'کم‌خط' },
+];
+
+/**
+ * A thumbnail of a document in a look: where the name sits, the title, and how the table is ruled.
+ * A sketch, not the real page, so the choices read at a glance.
+ */
+function MiniSheet({
+  values,
+}: {
+  values: Pick<PresetValues, 'template' | 'accent' | 'headerAlign' | 'paper'>;
+}) {
+  const ink = values.template === 'classic' ? '#111' : ACCENT_COLORS[values.accent].color;
+  const modern = values.template === 'modern';
+  const minimal = values.template === 'minimal';
+  const bar = (w: string, color = '#d4d4d4') => (
+    <span className="block h-[3px] rounded-full" style={{ width: w, background: color }} />
+  );
+  return (
+    <span
+      aria-hidden
+      className={cx(
+        'flex flex-col gap-[3px] rounded-[3px] bg-white p-1.5 shadow-sm ring-1 ring-black/10',
+        values.paper === 'a5' ? 'h-12 w-9' : 'h-14 w-11',
+      )}
+    >
+      <span
+        className={cx(
+          'flex items-center gap-[3px] pb-[2px]',
+          values.headerAlign === 'center' ? 'flex-col' : 'justify-between',
+        )}
+        style={{ borderBottom: `${minimal ? 1 : 1.5}px solid ${ink}` }}
+      >
+        {bar('35%', '#737373')}
+        {modern ? (
+          <span className="block h-[5px] w-[40%] rounded-[1px]" style={{ background: ink }} />
+        ) : (
+          bar('35%', ink)
+        )}
+      </span>
+      <span
+        className="flex flex-col"
+        style={{ border: values.template === 'classic' ? '1px solid #111' : undefined }}
+      >
+        <span
+          className="block h-[4px]"
+          style={{
+            background: modern ? ink : minimal ? 'transparent' : '#e5e5e5',
+            borderBottom: minimal ? `1px solid ${ink}` : undefined,
+          }}
+        />
+        {[0, 1, 2, 3].map((i) => (
+          <span
+            key={i}
+            className="block h-[4px]"
+            style={{
+              background: modern && i % 2 ? `${ink}14` : 'transparent',
+              borderTop:
+                values.template === 'classic' ? '1px solid #111' : i ? '1px solid #e5e5e5' : undefined,
+            }}
+          />
+        ))}
+      </span>
+      <span className="mt-auto flex justify-end">
+        <span
+          className="block h-[5px] w-[35%] rounded-[1px]"
+          style={modern ? { background: ink } : { border: `1px solid ${ink}` }}
+        />
+      </span>
+    </span>
   );
 }
 

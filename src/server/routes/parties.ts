@@ -18,6 +18,10 @@ export function partyRoutes({ parties }: System) {
     .get('/parties/:id/statement', perm('parties.read'), async (c) =>
       c.json(await parties.statement(idParam(c), params(c))),
     )
+    .get('/parties/:id/sides', perm('parties.read'), async (c) => c.json(await parties.sides(idParam(c))))
+    .post('/parties/:id/offset', perm('accounting.write'), async (c) =>
+      c.json(await parties.offset(actor(c), idParam(c))),
+    )
     .post('/parties/import', perm('parties.write'), async (c) => {
       const who = actor(c);
       const input = PartyImportInput.parse(await body(c));

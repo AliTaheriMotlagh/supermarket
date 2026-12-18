@@ -20,6 +20,7 @@ import {
   type ExpenseRow,
   type JournalRow,
   type MonthlyPnlRow,
+  type PersonRow,
 } from '#contracts/reports.ts';
 import { type Db, rows } from '#db/client.ts';
 import {
@@ -248,6 +249,43 @@ export function createAnalytics({ db, accounting }: { db: Db; accounting: Accoun
      * Receivables (or payables) by age. Each party's charges are settled oldest first by its
      * payments and returns; what is left of each charge is aged from its date to `asOf`.
      */
+    async people(r: { from: string; to: string }, role: 'all' | 'customer' | 'supplier', active: boolean) {
+      const list = await rows<Omit<PersonRow, 'balance'> & { detailId: number | null }>(
+        db,
+        sql`with s as (
+              select s.customer_id as id, sum(${NET} * (s.total - s.vat)) as sales,
+                sum(${NET} * (s.total - s.vat - s.cost)) as profit,
+                count(*) filter (where s.kind = 'sale')::int as receipts, max(s.date) as last
+              from sales s where s.customer_id is not null and s.date between ${r.from} and ${r.to} group by 1),
+            p as (
+              select p.supplier_id as id, sum(${PNET} * (p.total - p.vat)) as purchases,
+                count(*) filter (where p.kind = 'purchase')::int as bills, max(p.date) as last
+              from purchases p where p.date between ${r.from} and ${r.to} group by 1),
+            t as (
+              select t.party_id as id, sum(t.amount) filter (where t.kind = 'receipt') as received,
+                sum(t.amount) filter (where t.kind = 'payment') as paid, max(t.date) as last
+              from treasury_docs t where t.party_id is not null and t.date between ${r.from} and ${r.to} group by 1)
+            select pa.id as "partyId", pa.name, pa.mobile, pa.is_customer as "isCustomer",
+              pa.is_supplier as "isSupplier", pa.detail_id as "detailId",
+              coalesce(s.sales, 0) as sales, coalesce(s.profit, 0) as profit, coalesce(s.receipts, 0) as receipts,
+              coalesce(p.purchases, 0) as purchases, coalesce(p.bills, 0) as bills,
+              coalesce(t.received, 0) as received, coalesce(t.paid, 0) as paid,
+              greatest(s.last, p.last, t.last)::text as last
+            from parties pa left join s on s.id = pa.id left join p on p.id = pa.id left join t on t.id = pa.id
+            where pa.is_active and not (pa.is_visitor and not pa.is_customer and not pa.is_supplier)
+              ${role === 'customer' ? sql`and pa.is_customer` : role === 'supplier' ? sql`and pa.is_supplier` : sql``}
+              ${active ? sql`and (s.id is not null or p.id is not null or t.id is not null)` : sql``}
+            order by coalesce(s.sales, 0) + coalesce(p.purchases, 0) desc, pa.name`,
+      );
+      const balances = await accounting.balances(list.flatMap((p) => (p.detailId ? [p.detailId] : [])));
+      return list.map(
+        ({ detailId, ...p }): PersonRow => ({
+          ...p,
+          balance: detailId ? (balances.get(detailId) ?? 0) : 0,
+        }),
+      );
+    },
+
     async aging(side: 'receivable' | 'payable', asOf = todayIso()): Promise<AgingRow[]> {
       const account = await accounting.accountId(side);
       const moves = await rows<{

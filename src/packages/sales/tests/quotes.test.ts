@@ -133,12 +133,14 @@ describe('quotes', () => {
         }),
       ),
     ).toMatch(/تاریخ اعتبار پیش از تاریخ پیش‌فاکتور/);
-    const { id: supplier } = await s.parties.create(s.admin, { name: 'پخش البرز', isSupplier: true });
+    const { id: gone } = await s.parties.create(s.admin, {
+      name: 'پخش البرز',
+      isCustomer: true,
+      isActive: false,
+    });
     expect(
-      await failure(
-        s.quotes.create(s.admin, { customerId: supplier, lines: [{ productId: milk, qty: 1_000 }] }),
-      ),
-    ).toMatch(/مشتری انتخاب‌شده معتبر نیست/);
+      await failure(s.quotes.create(s.admin, { customerId: gone, lines: [{ productId: milk, qty: 1_000 }] })),
+    ).toMatch(/مشتری انتخاب‌شده فعال نیست/);
     const { id: userId } = await s.auth.createUser(s.admin, {
       username: 'store1',
       fullName: 'انباردار',

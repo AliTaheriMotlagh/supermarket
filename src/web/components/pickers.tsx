@@ -109,13 +109,31 @@ export function PartyPicker({
       clearable
       placeholder={placeholder ?? `جستجوی ${label} (نام، کد یا موبایل)…`}
       search={async (q) => {
-        const list = await api.get<PartyOption[]>('/parties/options', { role, q });
-        return list.map((p) => ({
-          id: p.id,
-          label: p.name,
-          hint:
-            role === 'all' ? `${partyRoles(p) || 'شخص'} · ${fa(p.mobile ?? p.code)}` : fa(p.mobile ?? p.code),
-        }));
+        // A customer can also be found among suppliers and the other way round: one person on both
+        // sides of the store, who takes on the new role with the document.
+        const both = role === 'customer' || role === 'supplier';
+        const [list, everyone] = await Promise.all([
+          api.get<PartyOption[]>('/parties/options', { role, q }),
+          both && q.trim() ? api.get<PartyOption[]>('/parties/options', { role: 'all', q }) : [],
+        ]);
+        const own = new Set(list.map((p) => p.id));
+        return [
+          ...list.map((p) => ({
+            id: p.id,
+            label: p.name,
+            hint:
+              role === 'all'
+                ? `${partyRoles(p) || 'شخص'} · ${fa(p.mobile ?? p.code)}`
+                : fa(p.mobile ?? p.code),
+          })),
+          ...everyone
+            .filter((p) => !own.has(p.id) && !p.isVisitor)
+            .map((p) => ({
+              id: p.id,
+              label: p.name,
+              hint: `${partyRoles(p) || 'شخص'}؛ با این سند ${role === 'customer' ? ROLE_LABEL.customer : ROLE_LABEL.supplier} هم می‌شود`,
+            })),
+        ];
       }}
     />
   );

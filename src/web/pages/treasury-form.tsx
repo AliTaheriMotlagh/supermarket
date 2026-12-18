@@ -31,6 +31,7 @@ import {
 } from '#ui/index.ts';
 import { BackLink } from '../components/page.tsx';
 import { AccountPicker, FundSelect, PartyPicker, partyRoles } from '../components/pickers.tsx';
+import { useAfterCreate } from '../lib/after-create.ts';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useSettings } from '../lib/hooks.ts';
 import { fieldErrors } from '../lib/validate.ts';
@@ -122,9 +123,9 @@ export function TreasuryForm({ kind }: { kind: Kind }) {
     accountId: target === 'account' ? accountId : null,
     items: rows.map((r) => toInput(r, kind, bankNameOf)),
   };
+  const created = useAfterCreate();
   const save = useAction(() => api.post<{ id: number }>('/treasury-docs', body), {
-    success: `${WORD[kind]} ثبت شد`,
-    onSuccess: (r) => nav(`/treasury/${r.id}`, { replace: true }),
+    onSuccess: (r) => created({ noun: WORD[kind], list: '/treasury', open: `/treasury/${r.id}` }),
     onError: (e) => setErrors(e.fields),
   });
   const submit = () => {
@@ -146,8 +147,9 @@ export function TreasuryForm({ kind }: { kind: Kind }) {
         submitRef.current();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // On the document, so it runs before the shell's own Ctrl+S (on the window) and stops it.
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
   // After a failed save the first field with a problem takes the focus.
   useEffect(() => {

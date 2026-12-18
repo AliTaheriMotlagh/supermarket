@@ -1,7 +1,7 @@
 // Page furniture shared by the back-office screens.
 
-import { ArrowRight, Printer } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowRight, CopyPlus, Printer, Save } from 'lucide-react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { Button } from '#ui/index.ts';
 import { printDocument } from '../lib/desktop.ts';
@@ -53,5 +53,65 @@ export function FormSection({
       </div>
       {children}
     </section>
+  );
+}
+
+/**
+ * A form's save: one button for a record that exists; for a new one, also «ذخیره و بعدی», which saves
+ * and opens an empty form for the next (Ctrl+Shift+S). Ctrl+S presses the main one.
+ */
+export function SaveButtons({
+  creating,
+  busy,
+  save,
+  label = 'ذخیره',
+}: {
+  creating: boolean;
+  busy: boolean;
+  /** `again`: open an empty form afterwards, whatever the user's usual choice. */
+  save: (again: boolean) => void;
+  label?: string;
+}) {
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!creating) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.code === 'KeyS' &&
+        !document.querySelector('dialog[open]')
+      ) {
+        e.preventDefault();
+        saveRef.current(true);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [creating]);
+  return (
+    <>
+      {creating && (
+        <Button
+          variant="secondary"
+          icon={<CopyPlus className="size-4.5" />}
+          disabled={busy}
+          title="ذخیره و باز شدن فرم خالی برای بعدی (Ctrl+Shift+S)"
+          onClick={() => save(true)}
+        >
+          ذخیره و بعدی
+        </Button>
+      )}
+      <Button
+        data-page-save
+        icon={<Save className="size-4.5" />}
+        loading={busy}
+        title={`${label} (Ctrl+S)`}
+        onClick={() => save(false)}
+      >
+        {label}
+      </Button>
+    </>
   );
 }

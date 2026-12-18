@@ -13,9 +13,11 @@ import type {
   ExpenseRow,
   JournalRow,
   MonthlyPnlRow,
+  PersonRow,
 } from '#contracts/reports.ts';
 import { monthLabel, monthsBetween } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
+import { searchKey } from '#iran/text.ts';
 import {
   Amount,
   BarList,
@@ -28,13 +30,15 @@ import {
   JDate,
   LineChart,
   Pagination,
+  SearchBox,
   Segmented,
   SegmentedBar,
   StatTile,
 } from '#ui/index.ts';
-import { allPages, ExportButton } from '../components/export.tsx';
-import { ReportPage, share, useChoice, useRange } from '../components/report.tsx';
+import { allPages, ExportButton, type ExportColumn } from '../components/export.tsx';
+import { ColumnChooser, ReportPage, share, useChoice, useRange } from '../components/report.tsx';
 import { useApi } from '../lib/hooks.ts';
+import { useShownColumns } from '../lib/report-prefs.ts';
 import { useSession } from '../lib/session.tsx';
 
 const whole = (rial: number) => Math.round(rial / 10) * 10;
@@ -590,6 +594,156 @@ export function JournalPage() {
           ]}
         />
         {j && <Pagination page={page} pageSize={100} total={j.total} onPage={setPage} />}
+      </Card>
+    </ReportPage>
+  );
+}
+
+// ── People ─────────────────────────────────────────────────────────────────────────────
+
+const ROLES = ['all', 'customer', 'supplier'] as const;
+const ACTIVE = ['1', '0'] as const;
+
+/**
+ * گزارش اشخاص: for each customer and supplier, what they bought and sold in the period, what they
+ * paid and were paid, and where their account stands today. The user picks the columns.
+ */
+export function PeopleReportPage() {
+  const [range, setRange] = useRange();
+  const [role, setRole] = useChoice('role', ROLES, 'all');
+  const [active, setActive] = useChoice('active', ACTIVE, '1');
+  const [q, setQ] = useState('');
+  const data = useApi<PersonRow[]>('/reports/people', { ...range, role, active });
+  const key = searchKey(q);
+  const rows = (data.data ?? []).filter(
+    (r) => !key || searchKey(`${r.name} ${r.mobile ?? ''}`).includes(key),
+  );
+  const sum = (f: (r: PersonRow) => number) => rows.reduce((a, r) => a + f(r), 0);
+  const money = (k: keyof PersonRow & string, header: string, mobile?: 'hide'): Column<PersonRow> => ({
+    key: k,
+    header,
+    align: 'end',
+    mobile,
+    cell: (r) => (r[k] ? <Amount whole rial={r[k] as number} /> : <span className="text-ink-3">—</span>),
+    footer: <Amount whole rial={sum((r) => r[k] as number)} />,
+  });
+  const all: Column<PersonRow>[] = [
+    {
+      key: 'name',
+      header: 'شخص',
+      cell: (r) => (
+        <Link className="hover:text-primary" to={`/parties/${r.partyId}`}>
+          {r.name}
+          <span className="block text-xs text-ink-3">
+            {[r.isCustomer && 'مشتری', r.isSupplier && 'تأمین‌کننده'].filter(Boolean).join(' و ')}
+          </span>
+        </Link>
+      ),
+      footer: `جمع ${fa(rows.length)} نفر`,
+    },
+    {
+      key: 'mobile',
+      header: 'موبایل',
+      mobile: 'hide',
+      cell: (r) => (r.mobile ? <span className="num">{fa(r.mobile)}</span> : ''),
+    },
+    money('sales', 'فروش خالص'),
+    money('profit', 'سود فروش', 'hide'),
+    {
+      key: 'receipts',
+      header: 'تعداد خرید از ما',
+      align: 'end',
+      mobile: 'hide',
+      cell: (r) => <span className="num">{r.receipts ? fa(r.receipts) : '—'}</span>,
+    },
+    money('purchases', 'خرید خالص از او'),
+    money('received', 'دریافتی', 'hide'),
+    money('paid', 'پرداختی', 'hide'),
+    {
+      key: 'balance',
+      header: 'مانده امروز',
+      align: 'end',
+      cell: (r) =>
+        r.balance === 0 ? (
+          <span className="text-ink-3">تسویه</span>
+        ) : (
+          <span className="flex flex-col items-end">
+            <Amount whole rial={Math.abs(r.balance)} />
+            <span className="text-xs text-ink-3">{r.balance > 0 ? 'بدهکار به ما' : 'طلبکار از ما'}</span>
+          </span>
+        ),
+    },
+    { key: 'last', header: 'آخرین گردش', mobile: 'hide', cell: (r) => <JDate iso={r.last} /> },
+  ];
+  const { shown, hidden, setHidden } = useShownColumns('people', all);
+  const owed = sum((r) => Math.max(r.balance, 0));
+  const owing = sum((r) => Math.max(-r.balance, 0));
+  return (
+    <ReportPage
+      title="گزارش اشخاص"
+      subtitle="خرید و فروش، دریافت و پرداخت هر شخص در دوره، و مانده حسابش امروز؛ مبالغ بدون مالیات"
+      range={range}
+      onRange={setRange}
+      filters={
+        <>
+          <Segmented
+            label="کدام اشخاص"
+            value={role}
+            onChange={setRole}
+            options={[
+              { value: 'all', label: 'همه' },
+              { value: 'customer', label: 'مشتریان' },
+              { value: 'supplier', label: 'تأمین‌کنندگان' },
+            ]}
+          />
+          <Segmented
+            label="گردش"
+            value={active}
+            onChange={setActive}
+            options={[
+              { value: '1', label: 'با گردش در دوره' },
+              { value: '0', label: 'همه اشخاص' },
+            ]}
+          />
+          <SearchBox className="w-full sm:w-56" value={q} onChange={setQ} placeholder="نام یا موبایل…" />
+          <span className="grow" />
+          <ColumnChooser columns={all} hidden={hidden} onChange={setHidden} />
+          <ExportButton<PersonRow>
+            name="گزارش اشخاص"
+            rows={rows}
+            columns={(
+              [
+                { key: 'name', header: 'شخص', value: (r) => r.name },
+                { key: 'mobile', header: 'موبایل', value: (r) => r.mobile },
+                { key: 'sales', header: 'فروش خالص', kind: 'money', value: (r) => r.sales },
+                { key: 'profit', header: 'سود فروش', kind: 'money', value: (r) => r.profit },
+                { key: 'receipts', header: 'تعداد خرید از ما', kind: 'number', value: (r) => r.receipts },
+                { key: 'purchases', header: 'خرید خالص از او', kind: 'money', value: (r) => r.purchases },
+                { key: 'received', header: 'دریافتی', kind: 'money', value: (r) => r.received },
+                { key: 'paid', header: 'پرداختی', kind: 'money', value: (r) => r.paid },
+                { key: 'balance', header: 'مانده (بدهکار +)', kind: 'money', value: (r) => r.balance },
+                { key: 'last', header: 'آخرین گردش', kind: 'date', value: (r) => r.last },
+              ] satisfies ExportColumn<PersonRow>[]
+            ).filter((c) => !hidden.has(c.key))}
+          />
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+        <StatTile label="فروش خالص" value={<Amount whole rial={sum((r) => r.sales)} />} />
+        <StatTile label="خرید خالص" value={<Amount whole rial={sum((r) => r.purchases)} />} />
+        <StatTile label="بدهی اشخاص به ما" value={<Amount whole rial={owed} />} />
+        <StatTile label="طلب اشخاص از ما" value={<Amount whole rial={owing} />} />
+      </div>
+      <Card padded={false}>
+        <DataTable
+          columns={shown}
+          rows={rows}
+          rowKey={(r) => r.partyId}
+          loading={data.isFetching}
+          dense
+          empty={active === '1' ? 'در این دوره شخصی گردش نداشته' : 'شخصی پیدا نشد'}
+        />
       </Card>
     </ReportPage>
   );

@@ -39,9 +39,9 @@ type Deps = {
 
 export function createQuotes({ db, settings, catalog, parties, sales }: Deps) {
   /** Prices and checks the lines as an invoice would; the figures to keep with the quote. */
-  async function priceQuote(tx: Db, q: QuoteInput) {
-    const customer = await parties.brief(tx, q.customerId);
-    ensure(customer.isCustomer && customer.isActive, 'مشتری انتخاب‌شده معتبر نیست');
+  async function priceQuote(tx: Db, actor: Actor, q: QuoteInput) {
+    // A supplier the store quotes becomes a customer too.
+    await parties.asRole(tx, actor, q.customerId, 'customer');
     const s = await settings.get(tx);
     const products = await catalog.forDocument(
       tx,
@@ -87,7 +87,7 @@ export function createQuotes({ db, settings, catalog, parties, sales }: Deps) {
       requirePermission(actor, 'sales.write');
       const q = QuoteInput.parse(input);
       const id = await db.transaction(async (tx) => {
-        const priced = await priceQuote(tx, q);
+        const priced = await priceQuote(tx, actor, q);
         const number = await nextNumber(tx, 'quote');
         const [row] = await tx
           .insert(quotes)
@@ -116,7 +116,7 @@ export function createQuotes({ db, settings, catalog, parties, sales }: Deps) {
       const q = QuoteInput.parse(input);
       await db.transaction(async (tx) => {
         const current = await openQuote(tx, id);
-        const priced = await priceQuote(tx, q);
+        const priced = await priceQuote(tx, actor, q);
         await tx
           .update(quotes)
           .set({

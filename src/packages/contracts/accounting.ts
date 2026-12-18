@@ -146,6 +146,7 @@ export const VOUCHER_SOURCES: Record<string, string> = {
   closing: 'اختتامیه',
   pnl_closing: 'بستن حساب‌های موقت',
   reversal: 'سند معکوس',
+  offset: 'تهاتر حساب شخص',
 };
 
 export type VoucherLine = {
@@ -230,3 +231,57 @@ export type BalanceSheet = {
   /** Always 0 when the books balance: assets − (liabilities + equity + currentProfit). */
   difference: number;
 };
+
+/**
+ * The accounts that vouchers made by sales, purchases, payments and stock use, one per job.
+ * Each can point at another level-3 account of the same kind (settings.accounts).
+ */
+export const POSTING_GROUPS = [
+  'نقد و بانک',
+  'اشخاص و چک‌ها',
+  'کالا و مالیات',
+  'فروش و درآمد',
+  'بهای تمام‌شده و هزینه‌ها',
+  'سرمایه',
+] as const;
+
+export const POSTING_ROLES = {
+  cash: { group: 0, label: 'صندوق', hint: 'دریافت و پرداخت نقدی صندوق‌ها و فروش نقدی' },
+  bank: { group: 0, label: 'بانک', hint: 'کارتخوان، واریز و برداشت بانکی' },
+  chequesInCollection: { group: 0, label: 'چک‌های در جریان وصول', hint: 'چکی که به بانک سپرده شده' },
+  receivable: { group: 1, label: 'بدهی مشتری‌ها', hint: 'فروش نسیه و دریافت از مشتری' },
+  notesReceivable: { group: 1, label: 'چک‌های دریافتی', hint: 'چکی که از مشتری گرفته می‌شود' },
+  payable: { group: 1, label: 'طلب تأمین‌کننده‌ها', hint: 'خرید نسیه و پرداخت به تأمین‌کننده' },
+  notesPayable: { group: 1, label: 'چک‌های پرداختی', hint: 'چکی که به تأمین‌کننده داده می‌شود' },
+  commissionPayable: { group: 1, label: 'پورسانت پرداختنی بازاریاب‌ها', hint: 'پورسانت فروش ویزیتورها' },
+  inventory: { group: 2, label: 'موجودی کالا', hint: 'خرید، فروش و جابه‌جایی کالا به بهای تمام‌شده' },
+  vatIn: { group: 2, label: 'مالیات ارزش افزوده خرید', hint: 'مالیاتی که در فاکتور خرید پرداخت می‌شود' },
+  vatOut: { group: 2, label: 'مالیات ارزش افزوده فروش', hint: 'مالیاتی که از مشتری گرفته می‌شود' },
+  sales: { group: 3, label: 'فروش کالا', hint: 'مبلغ فاکتورهای فروش' },
+  salesReturns: { group: 3, label: 'برگشت از فروش', hint: 'کالایی که مشتری پس می‌آورد' },
+  salesDiscounts: { group: 3, label: 'تخفیف فروش', hint: 'تخفیف فاکتور و ردیف‌ها' },
+  otherIncome: { group: 3, label: 'سایر درآمدها', hint: 'اضافه صندوق و درآمدهای غیر فروش' },
+  cogs: { group: 4, label: 'بهای تمام‌شده کالای فروش‌رفته', hint: 'هزینه کالایی که فروخته می‌شود' },
+  shrinkage: { group: 4, label: 'کسری و ضایعات کالا', hint: 'انبارگردانی و کالای خراب' },
+  bankFees: { group: 4, label: 'کارمزد بانکی', hint: 'کارمزد کارتخوان و انتقال' },
+  commissionExpense: { group: 4, label: 'هزینه پورسانت', hint: 'پورسانت فروش ویزیتورها' },
+  cashOverShort: { group: 4, label: 'کسری صندوق', hint: 'اختلاف شمارش صندوق در بستن شیفت' },
+  loyalty: { group: 4, label: 'هزینه باشگاه مشتریان', hint: 'امتیازی که در خرید خرج می‌شود' },
+  capital: { group: 5, label: 'سرمایه', hint: 'سرمایه اول دوره' },
+  retainedEarnings: { group: 5, label: 'سود و زیان انباشته', hint: 'بستن سال مالی' },
+} as const satisfies Record<string, { group: number; label: string; hint: string }>;
+export type PostingRole = keyof typeof POSTING_ROLES;
+
+export type PostingAccount = {
+  role: PostingRole;
+  /** The account vouchers use now, and the program's own default. */
+  code: string;
+  defaultCode: string;
+  account: { id: number; name: string } | null;
+};
+
+/** role → account code; a role left out, or set to its default, goes back to the default. */
+export const PostingAccountsInput = z.partialRecord(
+  z.enum(Object.keys(POSTING_ROLES) as [PostingRole, ...PostingRole[]]),
+  z.string().regex(/^\d{5}$/, 'کد حساب معین پنج رقمی است'),
+);

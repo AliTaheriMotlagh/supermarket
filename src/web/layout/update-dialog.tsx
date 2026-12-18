@@ -4,8 +4,16 @@ import { CircleCheck, Download, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, Dialog, fa, Spinner } from '#ui/index.ts';
 import { desktop } from '../lib/desktop.ts';
+import { updateError } from '../lib/update-error.ts';
 
-type Info = { currentVersion: string; version: string | null; notes: string | null; server: boolean };
+type Info = {
+  currentVersion: string;
+  version: string | null;
+  notes: string | null;
+  server: boolean;
+  /** Why this copy cannot replace itself (older apps leave it out). */
+  blocked?: string | null;
+};
 type Progress = { phase: string; downloaded: number; total: number; error: string | null };
 type State =
   | { step: 'checking' }
@@ -28,13 +36,7 @@ export function UpdateDialog({ open, onClose }: { open: boolean; onClose: () => 
       const info = await desktop<Info>('update_check');
       setState(info.version ? { step: 'available', info } : { step: 'latest', info });
     } catch (e) {
-      const message = String(e);
-      setState({
-        step: 'failed',
-        message: /not found|unknown command/i.test(message)
-          ? 'این نسخه از برنامه خودش به‌روز نمی‌شود. نسخه تازه را یک بار از سایت برنامه دریافت و نصب کنید؛ از آن پس به‌روزرسانی از همین‌جا انجام می‌شود.'
-          : message,
-      });
+      setState({ step: 'failed', message: updateError(e) });
     }
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: checks once each time the dialog opens
@@ -52,7 +54,7 @@ export function UpdateDialog({ open, onClose }: { open: boolean; onClose: () => 
       // Resolves only on failure: on success the app restarts on the new version.
       await desktop('update_install');
     } catch (e) {
-      setState({ step: 'failed', message: String(e) });
+      setState({ step: 'failed', message: updateError(e) });
     } finally {
       clearInterval(timer);
     }
@@ -71,7 +73,11 @@ export function UpdateDialog({ open, onClose }: { open: boolean; onClose: () => 
             <Button variant="ghost" onClick={onClose}>
               بعداً
             </Button>
-            <Button icon={<Download className="size-4.5" />} onClick={install}>
+            <Button
+              icon={<Download className="size-4.5" />}
+              onClick={install}
+              disabled={!!state.info.blocked}
+            >
               دریافت و نصب
             </Button>
           </>
@@ -117,6 +123,11 @@ export function UpdateDialog({ open, onClose }: { open: boolean; onClose: () => 
             <div className="max-h-56 overflow-y-auto rounded-lg bg-surface-2 p-3 whitespace-pre-line text-ink-2">
               {state.info.notes.replace(/\*\*/g, '')}
             </div>
+          )}
+          {state.info.blocked && (
+            <p role="alert" className="rounded-lg bg-bad-soft p-3 text-bad-ink">
+              {state.info.blocked}
+            </p>
           )}
           {state.info.server && (
             <p className="rounded-lg bg-warn-soft p-3 text-warn-ink">

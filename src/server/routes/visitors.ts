@@ -1,6 +1,7 @@
 // Field sales: orders, approval, commission.
 
 import { Hono } from 'hono';
+import { OrderInvoiceInput } from '#contracts/visitors.ts';
 import type { System } from '#system/index.ts';
 import { actor, body, type Env, idParam, params, perm } from '../http.ts';
 
@@ -19,8 +20,8 @@ export function visitorRoutes({ visitors }: System) {
       c.json(await visitors.decide(actor(c), idParam(c), await body(c))),
     )
     .post('/orders/:id/invoice', perm('visitor.manage'), async (c) => {
-      const { warehouseId } = (await body(c)) as { warehouseId: number };
-      return c.json(await visitors.invoice(actor(c), idParam(c), Number(warehouseId)));
+      const { warehouseId } = OrderInvoiceInput.parse(await body(c));
+      return c.json(await visitors.invoice(actor(c), idParam(c), warehouseId));
     })
     .post('/orders/:id/cancel', perm('visitor.orders'), async (c) => {
       await visitors.cancel(actor(c), idParam(c));

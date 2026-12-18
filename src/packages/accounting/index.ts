@@ -12,13 +12,20 @@ import { and, asc, count, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm
 import type { z } from 'zod';
 import {
   ACCOUNT_LEVELS,
+  ACCOUNT_TYPES,
   type Account,
   AccountInput,
+  type AccountType,
   AccountUpdate,
+  DETAIL_KINDS,
   type DetailAccount,
   DetailInput,
   type DetailKind,
   type FiscalYear,
+  POSTING_ROLES,
+  type PostingAccount,
+  PostingAccountsInput,
+  type PostingRole,
   type Voucher,
   VoucherInput,
   type VoucherRow,
@@ -51,10 +58,30 @@ export { ACCOUNT_ROLES };
 /** Code length per level: group 1 digit, general (کل) +2, subsidiary (معین) +2, e.g. 1 → 101 → 10101. */
 const CODE_LENGTH = { 1: 1, 2: 3, 3: 5 } as const;
 
+// Every posting job the program has carries a label for the settings page, and no label is left over.
+const POSTING_LABELS: Record<AccountRole, unknown> & Record<PostingRole, unknown> = POSTING_ROLES;
+void POSTING_LABELS;
+const ROLES = Object.keys(ACCOUNT_ROLES) as AccountRole[];
+
 export function createAccounting({ db, settings }: { db: Db; settings: SettingsModule }) {
   const books = createBooks(db, settings);
   settings.onChange(() => books.invalidate());
   const closingGuards: ClosingGuard[] = [];
+
+  /** Which account each automatic voucher uses, for the accounting settings. */
+  async function postingAccounts(): Promise<PostingAccount[]> {
+    const custom = (await settings.get()).accounts;
+    const all = new Map(
+      (await db.select({ id: accounts.id, code: accounts.code, name: accounts.name }).from(accounts)).map(
+        (a) => [a.code, a],
+      ),
+    );
+    return ROLES.map((role) => {
+      const code = custom[role] ?? ACCOUNT_ROLES[role];
+      const a = all.get(code);
+      return { role, code, defaultCode: ACCOUNT_ROLES[role], account: a ? { id: a.id, name: a.name } : null };
+    });
+  }
 
   async function voucherDetail(id: number, exec: Db = db): Promise<Voucher> {
     const [v] = await exec
@@ -285,6 +312,48 @@ export function createAccounting({ db, settings }: { db: Db; settings: SettingsM
     },
 
     // ── Chart of accounts and details ──────────────────────────────────────────────────
+
+    postingAccounts,
+
+    /**
+     * Points automatic vouchers at other accounts. Each must be an active level-3 account of the
+     * same kind as the default (asset, revenue…), taking the same detail (party, bank…).
+     */
+    async setPostingAccounts(actor: Actor, input: unknown): Promise<PostingAccount[]> {
+      const next = PostingAccountsInput.parse(input);
+      const chart = new Map(DEFAULT_CHART.map((e) => [e.code, e]));
+      const rows = await db.select().from(accounts);
+      const byCode = new Map(rows.map((a) => [a.code, a]));
+      const accountsSetting: Record<string, string> = {};
+      for (const role of ROLES) {
+        const code = next[role];
+        if (!code || code === ACCOUNT_ROLES[role]) continue;
+        const label = POSTING_ROLES[role].label;
+        const a = byCode.get(code);
+        ensure(a, `حساب ${code} برای «${label}» پیدا نشد`);
+        ensure(a.level === 3, `برای «${label}» یک حساب معین (سطح سوم) انتخاب کنید`);
+        ensure(a.isActive, `حساب «${a.name}» غیرفعال است`);
+        const want = chart.get(ACCOUNT_ROLES[role]);
+        if (want) {
+          ensure(
+            a.type === want.type,
+            `«${label}» باید از نوع ${ACCOUNT_TYPES[want.type]} باشد؛ «${a.name}» ${ACCOUNT_TYPES[a.type as AccountType]} است`,
+          );
+          const kind = want.detail ?? null;
+          ensure(
+            (a.detailKind ?? null) === kind,
+            kind
+              ? `«${label}» حسابی می‌خواهد که تفصیلی ${DETAIL_KINDS[kind]} دارد`
+              : `«${label}» حسابی بدون تفصیلی می‌خواهد`,
+          );
+        }
+        accountsSetting[role] = code;
+      }
+      const current = await settings.get();
+      await settings.update(actor, { ...current, accounts: accountsSetting });
+      books.invalidate();
+      return postingAccounts();
+    },
 
     async listAccounts(): Promise<Account[]> {
       return (await db.select().from(accounts).orderBy(asc(accounts.code))) as Account[];

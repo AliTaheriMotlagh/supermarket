@@ -7,6 +7,9 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '#contracts/settings.ts';
 import { FeedbackProvider } from '#ui/index.ts';
+import { PrintLayoutProvider } from '../print/layout.tsx';
+import { InvoiceA4 } from '../print/print-pages.tsx';
+import { sampleSale } from '../print/sample.ts';
 import { PrintSettingsPage } from './print-settings.tsx';
 
 const server = vi.hoisted(() => ({
@@ -129,5 +132,89 @@ describe('قالب چاپ', () => {
       ),
     );
     expect(screen.getByRole('button', { name: 'تغییر لوگوی فروشگاه' })).toBeTruthy();
+  });
+
+  it('sets the whole look from a ready-made layout, and reads «سفارشی» once a choice is changed by hand', async () => {
+    open();
+    const presets = await screen.findByRole('radiogroup', { name: 'نمونه‌های آماده' });
+    // The defaults are the formal layout.
+    expect(within(presets).getByRole('radio', { name: 'رسمی' }).getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(within(presets).getByRole('radio', { name: 'مدرن' }));
+    expect(preview().querySelector('article')?.getAttribute('data-template')).toBe('modern');
+    expect(screen.getByText(/سربرگ وسط‌چین با عنوان رنگی/)).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'وسط‌چین' }).getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(screen.getByRole('radio', { name: 'سبز' }));
+    expect(within(presets).queryByRole('radio', { checked: true })).toBeNull();
+    expect(screen.getByText(/^سفارشی:/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'ذخیره قالب' }));
+    await waitFor(() => expect(server.puts).toHaveLength(1));
+    expect((server.puts[0]!.body as Settings).print).toMatchObject({
+      template: 'modern',
+      accent: 'green',
+      headerAlign: 'center',
+      buyerBox: 'known',
+    });
+  });
+
+  it("keeps the store's own texts when a ready-made layout is chosen", async () => {
+    open();
+    await userEvent.type(await screen.findByLabelText('زیر نام فروشگاه'), 'هر روز تا ۲۲');
+    await userEvent.click(screen.getByRole('radio', { name: 'فشرده' }));
+    const radio = screen.getByRole('radio', { name: 'A5' });
+    expect(radio.getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByLabelText('زیر نام فروشگاه') as HTMLInputElement).value).toBe('هر روز تا ۲۲');
+  });
+
+  it('has no colour for a classic document', async () => {
+    open();
+    await screen.findByRole('radiogroup', { name: 'رنگ سند' });
+    expect(screen.getByRole('radio', { name: 'آبی' }).hasAttribute('disabled')).toBe(true);
+    await userEvent.click(screen.getByRole('radio', { name: 'کم‌خط' }));
+    expect(screen.getByRole('radio', { name: 'آبی' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('prints a compact receipt with one row per item, and without the payments or the savings', async () => {
+    open();
+    await screen.findByRole('heading', { name: 'قالب چاپ' });
+    expect(within(preview()).getByText(/سود شما از این خرید/)).toBeTruthy();
+    expect(within(preview()).getByText('کارتخوان')).toBeTruthy();
+    await userEvent.click(screen.getByRole('switch', { name: /رسید فشرده/ }));
+    expect(within(preview()).getByRole('columnheader', { name: 'تعداد' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('switch', { name: 'روش‌های پرداخت و باقی پول' }));
+    await userEvent.click(screen.getByRole('switch', { name: '«سود شما از این خرید»' }));
+    expect(within(preview()).queryByText(/سود شما از این خرید/)).toBeNull();
+    expect(within(preview()).queryByText('کارتخوان')).toBeNull();
+  });
+
+  it('previews a quote too', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('radio', { name: /پیش‌فاکتور/ }));
+    expect(within(preview()).getByRole('heading', { name: 'پیش‌فاکتور' })).toBeTruthy();
+    expect(within(preview()).getByText(/این پیش‌فاکتور تا .* معتبر است/)).toBeTruthy();
+  });
+});
+
+describe('the buyer box', () => {
+  const invoice = (buyerBox: 'always' | 'known', customerName: string | null) => {
+    const layout = { ...DEFAULT_SETTINGS.print, buyerBox, logoUrl: null, stampUrl: null };
+    render(
+      <PrintLayoutProvider layout={layout}>
+        <InvoiceA4
+          sale={{ ...sampleSale('invoice'), customerName }}
+          settings={DEFAULT_SETTINGS}
+          customer={null}
+          taxid={null}
+        />
+      </PrintLayoutProvider>,
+    );
+    return !!screen.queryByRole('heading', { name: 'مشخصات خریدار' });
+  };
+
+  it('is left off a sale with no customer only when the store asks', () => {
+    expect(invoice('always', null)).toBe(true);
+    cleanup();
+    expect(invoice('known', null)).toBe(false);
+    cleanup();
+    expect(invoice('known', 'رستوران نمونه')).toBe(true);
   });
 });

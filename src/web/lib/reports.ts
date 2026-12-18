@@ -57,6 +57,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
     title: 'اشخاص',
     reports: [
       {
+        to: '/reports/people',
+        title: 'گزارش اشخاص',
+        description: 'فروش، خرید، دریافت، پرداخت و مانده هر مشتری و تأمین‌کننده؛ ستون‌ها را خودتان انتخاب کنید',
+        perm: 'reports.read',
+        keywords: ['مشتریان', 'تأمین‌کنندگان', 'مانده اشخاص', 'گردش شخص', 'بهترین مشتری'],
+      },
+      {
         to: '/reports/aging?side=receivable',
         title: 'سن مطالبات',
         description: 'بدهی هر مشتری به تفکیک قدمت: تا ۳۰، ۶۰، ۹۰ و بیش از ۹۰ روز',

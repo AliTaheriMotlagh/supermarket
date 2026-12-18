@@ -96,6 +96,11 @@ struct AppState {
     quiet_prints: Mutex<HashMap<String, bool>>,
     /// The main window's place as it moves, saved when the app closes.
     place: Mutex<Option<WindowPlace>>,
+    /// Files the pages saved in the Downloads folder: only these may be opened or shown from a page.
+    saved: Mutex<Vec<PathBuf>>,
+    /// A store server still shutting down after a change of mode: a new one waits for it, so the
+    /// port is free again.
+    stopping: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 static PRINT_JOBS: AtomicU64 = AtomicU64::new(0);
@@ -159,6 +164,17 @@ fn may_navigate(app: &AppHandle, url: &Url) -> bool {
     allowed.is_some() && origin_of(url) == allowed
 }
 
+/// The store's pages that may print, open windows and save files: the store server's, and the demo
+/// store's (its own window, on this computer only).
+fn is_store_page(app: &AppHandle, url: &Url) -> bool {
+    let target = origin_of(url);
+    if target.is_none() {
+        return false;
+    }
+    let allowed = app.state::<AppState>().origin.lock().unwrap().clone();
+    target == allowed || target == Some(format!("http://127.0.0.1:{DEMO_PORT}"))
+}
+
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
@@ -186,6 +202,37 @@ fn downloads_handler(app: AppHandle) -> impl Fn(tauri::Webview, DownloadEvent<'_
         }
         true
     }
+}
+
+/// A file name a page asked for, safe to use in the Downloads folder: no folders, no characters
+/// Windows or macOS refuse, never empty or hidden.
+fn safe_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.').trim_end_matches(['.', ' ']);
+    let short: String = trimmed.chars().take(150).collect();
+    if short.is_empty() { "download".into() } else { short }
+}
+
+/// %D8%A7… → the text it encodes (header values carry only ASCII).
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(&input[i + 1..i + 3], 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn unique_path(dir: &std::path::Path, name: &str) -> PathBuf {
@@ -331,6 +378,10 @@ fn node_path() -> PathBuf {
 fn stop_server(app: &AppHandle) {
     let child = app.state::<AppState>().server.lock().unwrap().take();
     stop_child(child);
+    let stopping = app.state::<AppState>().stopping.lock().unwrap().take();
+    if let Some(handle) = stopping {
+        let _ = handle.join();
+    }
 }
 
 /// Closes a server's stdin (it then shuts its database down cleanly), and kills it after 10 seconds.
@@ -744,9 +795,24 @@ fn reset_mode(app: AppHandle) -> Result<(), String> {
     let mut config = load_config(&app);
     config.mode = None;
     save_config(&app, &config)?;
+    // The store server stops at once as far as the window is concerned (it may no longer show its
+    // pages), and shuts down in the background; a server chosen again on the setup page waits for it.
+    let state = app.state::<AppState>();
+    let child = state.server.lock().unwrap().take();
+    *state.origin.lock().unwrap() = None;
+    *state.stopping.lock().unwrap() = Some(std::thread::spawn(move || stop_child(child)));
     std::thread::spawn(move || {
-        stop_server(&app);
-        *app.state::<AppState>().origin.lock().unwrap() = None;
+        // The choice of mode shows in the main window: bring it forward (it may sit behind the demo
+        // store's window, or be minimized), and close windows of the store's pages it opened.
+        for (label, w) in app.webview_windows() {
+            if label.starts_with("page-") {
+                let _ = w.close();
+            }
+        }
+        if let Some(w) = main_window(&app) {
+            let _ = w.unminimize();
+            let _ = w.show();
+        }
         show_setup(&app, None);
     });
     Ok(())
@@ -861,8 +927,7 @@ async fn choose_backup_copy_dir(app: AppHandle, clear: Option<bool>) -> Result<O
 #[tauri::command]
 fn print_url(app: AppHandle, url: String, quiet: Option<bool>) -> Result<(), String> {
     let target = Url::parse(&url).map_err(|e| e.to_string())?;
-    let allowed = app.state::<AppState>().origin.lock().unwrap().clone();
-    if allowed.is_none() || origin_of(&target) != allowed {
+    if !is_store_page(&app, &target) {
         return Err("only the store server's pages can be printed".into());
     }
     let quiet = quiet.unwrap_or(false) && cfg!(windows);
@@ -887,8 +952,7 @@ fn print_url(app: AppHandle, url: String, quiet: Option<bool>) -> Result<(), Str
 #[tauri::command]
 fn open_window(app: AppHandle, url: String, label: String, title: String, second_screen: Option<bool>) -> Result<(), String> {
     let target = Url::parse(&url).map_err(|e| e.to_string())?;
-    let allowed = app.state::<AppState>().origin.lock().unwrap().clone();
-    if allowed.is_none() || origin_of(&target) != allowed {
+    if !is_store_page(&app, &target) {
         return Err("only the store server's pages can be opened".into());
     }
     if !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -996,11 +1060,50 @@ struct UpdateInfo {
     notes: Option<String>,
     /// This computer is the store server: registers lose the server while it updates.
     server: bool,
+    /// Why this copy of the app cannot replace itself, if it cannot (then it says what to do).
+    blocked: Option<&'static str>,
 }
 
 fn update_failed(e: impl std::fmt::Display) -> String {
-    format!(
-        "ارتباط با سایت به‌روزرسانی برقرار نشد. اینترنت این رایانه را بررسی کنید و دوباره تلاش کنید؛ یا نسخه تازه را از سایت برنامه دریافت و نصب کنید.\n\n({e})"
+    let detail = e.to_string();
+    format!("{}\n\n({detail})", update_advice(&detail))
+}
+
+/// What to do about an update that failed, in words the store's staff can act on.
+fn update_advice(detail: &str) -> &'static str {
+    let low = detail.to_lowercase();
+    if low.contains("signature") || low.contains("minisign") || low.contains("public key") {
+        "فایل دریافت‌شده امضای معتبر برنامه را ندارد و نصب نشد. چند دقیقه بعد دوباره تلاش کنید؛ اگر باز هم شد، نسخه تازه را از سایت برنامه دریافت و نصب کنید."
+    } else if low.contains("read-only")
+        || low.contains("permission denied")
+        || low.contains("operation not permitted")
+        || low.contains("access is denied")
+        || low.contains("translocat")
+    {
+        if cfg!(target_os = "macos") {
+            "برنامه اجازه نوشتن روی پوشه خودش را ندارد. برنامه را به پوشه Applications بکشید، از همان‌جا باز کنید و دوباره به‌روزرسانی کنید."
+        } else {
+            "برنامه اجازه نوشتن روی پوشه نصب را ندارد. برنامه را ببندید، با دسترسی مدیر سیستم باز کنید و دوباره تلاش کنید؛ یا نسخه تازه را از سایت برنامه نصب کنید."
+        }
+    } else if low.contains("404") || low.contains("not found") {
+        "نسخه تازه هنوز روی سایت به‌روزرسانی آماده نشده است. کمی بعد دوباره تلاش کنید."
+    } else if low.contains("space") || low.contains("disk full") {
+        "فضای خالی دیسک برای دریافت نسخه تازه کافی نیست. کمی فضا آزاد کنید و دوباره تلاش کنید."
+    } else {
+        "ارتباط با سایت به‌روزرسانی برقرار نشد. اینترنت این رایانه را بررسی کنید و دوباره تلاش کنید؛ یا نسخه تازه را از سایت برنامه دریافت و نصب کنید."
+    }
+}
+
+/// On macOS an app opened straight from the downloaded disk image, or from Downloads before it was
+/// moved, runs from a read-only copy (App Translocation): an update could never replace it.
+fn update_blocked_reason() -> Option<&'static str> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let path = exe.to_string_lossy();
+    (path.contains("/AppTranslocation/") || path.starts_with("/Volumes/")).then_some(
+        "برنامه از روی فایل دانلودشده یا پوشه موقت اجرا شده و نمی‌تواند خودش را به‌روز کند. برنامه را ببندید، به پوشه Applications بکشید، از همان‌جا باز کنید و دوباره به‌روزرسانی کنید.",
     )
 }
 
@@ -1015,6 +1118,7 @@ async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
         version: update.as_ref().map(|u| u.version.clone()),
         notes: update.and_then(|u| u.body),
         server: load_config(&app).mode.as_deref() == Some("server"),
+        blocked: update_blocked_reason(),
     })
 }
 
@@ -1043,6 +1147,9 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
 }
 
 async fn download_and_restart(app: &AppHandle) -> Result<(), String> {
+    if let Some(reason) = update_blocked_reason() {
+        return Err(reason.into());
+    }
     // No overall timeout: the installer is tens of megabytes and the line may be slow.
     let updater = app.updater().map_err(update_failed)?;
     let update = updater.check().await.map_err(update_failed)?.ok_or("این نسخه، تازه‌ترین نسخه است")?;
@@ -1072,7 +1179,7 @@ async fn download_and_restart(app: &AppHandle) -> Result<(), String> {
     if let Err(e) = update.install(bytes) {
         let handle = app.clone();
         std::thread::spawn(move || start(&handle));
-        return Err(format!("نصب نسخه تازه انجام نشد؛ برنامه با نسخه فعلی ادامه می‌دهد.\n\n({e})"));
+        return Err(format!("نصب نسخه تازه انجام نشد؛ برنامه با نسخه فعلی ادامه می‌دهد. {}\n\n({e})", update_advice(&e.to_string())));
     }
     app.restart();
 }
@@ -1096,6 +1203,66 @@ fn update_progress(app: AppHandle) -> UpdateProgressView {
         error: p.error.lock().unwrap().clone(),
     };
     view
+}
+
+/// Saves a file a page made (an Excel export, a backup) in the Downloads folder, next to (never over)
+/// a file of the same name, and returns where. The page sends the bytes as the request body and the
+/// name in the `x-file-name` header (percent-encoded). Webview downloads of in-page files are not
+/// reliable everywhere (on macOS a file could arrive empty and not open), so pages save through here.
+#[tauri::command]
+fn save_download(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("فایل به برنامه نرسید".into());
+    };
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .unwrap_or_else(|| "download".into());
+    let dir = app.path().download_dir().map_err(|e| format!("پوشه Downloads پیدا نشد: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("پوشه Downloads ساخته نشد: {e}"))?;
+    let path = unique_path(&dir, &safe_file_name(&name));
+    fs::write(&path, bytes).map_err(|e| format!("فایل ذخیره نشد: {e}"))?;
+    app.state::<AppState>().saved.lock().unwrap().push(path.clone());
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Opens a file saved by `save_download` with its program (Excel for .xlsx), or shows it in its folder.
+#[tauri::command]
+fn open_download(app: AppHandle, path: String, reveal: Option<bool>) -> Result<(), String> {
+    let path = PathBuf::from(path);
+    if !app.state::<AppState>().saved.lock().unwrap().contains(&path) {
+        return Err("only files this app saved can be opened".into());
+    }
+    let reveal = reveal.unwrap_or(false);
+    let mut cmd;
+    #[cfg(target_os = "macos")]
+    {
+        cmd = Command::new("/usr/bin/open");
+        if reveal {
+            cmd.arg("-R");
+        }
+        cmd.arg(&path);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if reveal {
+            cmd = Command::new("explorer.exe");
+            cmd.raw_arg(format!("/select,\"{}\"", path.display()));
+        } else {
+            cmd = Command::new("cmd");
+            cmd.args(["/C", "start", ""]).arg(&path);
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        cmd = Command::new("xdg-open");
+        cmd.arg(if reveal { path.parent().map(|p| p.to_path_buf()).unwrap_or(path.clone()) } else { path.clone() });
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| format!("فایل باز نشد: {e}"))
 }
 
 pub fn run() {
@@ -1125,7 +1292,9 @@ pub fn run() {
             open_demo_store,
             update_check,
             update_install,
-            update_progress
+            update_progress,
+            save_download,
+            open_download
         ])
         .setup(|app| {
             clear_web_cache(app.handle());
@@ -1162,6 +1331,24 @@ mod tests {
         fs::write(dir.join("README"), b"").unwrap();
         assert_eq!(unique_path(&dir, "README"), dir.join("README (2)"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_failures_say_what_to_do() {
+        assert!(update_advice("signature verification failed").contains("امضای معتبر"));
+        assert!(update_advice("Read-only file system (os error 30)").contains("اجازه نوشتن"));
+        assert!(update_advice("error sending request: dns error").contains("اینترنت"));
+        assert!(update_failed("404 Not Found").contains("(404 Not Found)"));
+    }
+
+    #[test]
+    fn saved_file_names_are_safe() {
+        assert_eq!(safe_file_name("کالاها.xlsx"), "کالاها.xlsx");
+        assert_eq!(safe_file_name("../a/b:c.csv"), "_a_b_c.csv");
+        assert_eq!(safe_file_name("  .hidden "), "hidden");
+        assert_eq!(safe_file_name("..."), "download");
+        assert_eq!(percent_decode("%DA%A9%D8%A7%D9%84%D8%A7.xlsx"), "کالا.xlsx");
+        assert_eq!(percent_decode("a%2"), "a%2");
     }
 
     #[test]

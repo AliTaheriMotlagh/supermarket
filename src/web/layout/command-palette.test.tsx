@@ -109,6 +109,36 @@ describe('the other keys', () => {
   });
 });
 
+function Page({ onSave, onNew }: { onSave: () => void; onNew: () => void }) {
+  useShellKeys({ palette: () => {}, shortcuts: () => {} });
+  return (
+    <div data-page-actions>
+      <button type="button" onClick={onNew}>
+        شخص جدید
+      </button>
+      <button type="button" onClick={onSave}>
+        ذخیره
+      </button>
+      <input aria-label="نام" />
+    </div>
+  );
+}
+
+describe('page keys', () => {
+  it('Ctrl+S saves the page even from a field, and «N» starts a new one outside fields', () => {
+    const onSave = vi.fn();
+    const onNew = vi.fn();
+    render(<Page onSave={onSave} onNew={onNew} />);
+    const name = screen.getByRole('textbox', { name: 'نام' });
+    fireEvent.keyDown(name, { key: 's', code: 'KeyS', ctrlKey: true });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(name, { key: 'د', code: 'KeyN' });
+    expect(onNew).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'د', code: 'KeyN' });
+    expect(onNew).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('«+ جدید»', () => {
   it('offers the new documents of the role and opens one', async () => {
     open();

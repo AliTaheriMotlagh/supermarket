@@ -1,12 +1,13 @@
 // Customers, suppliers and visitors: one record per person or company, a running balance from the
 // books, credit limits, the visitor who serves a customer, and the account statement.
 
-import { Plus, Save, Upload } from 'lucide-react';
+import { ListPlus, Plus, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Ledger } from '#contracts/accounting.ts';
 import type { Page } from '#contracts/common.ts';
-import type { Party } from '#contracts/parties.ts';
+import type { Party, PartySides } from '#contracts/parties.ts';
+import { formatMoney } from '#iran/money.ts';
 import { amountToWords } from '#iran/words.ts';
 import {
   Amount,
@@ -29,10 +30,13 @@ import {
   Tabs,
   TextArea,
   TextInput,
+  useFeedback,
 } from '#ui/index.ts';
 import { allPages, ExportButton } from '../components/export.tsx';
-import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
+import { BackLink, FormSection, SaveButtons, Toolbar } from '../components/page.tsx';
 import { PartyPicker } from '../components/pickers.tsx';
+import { QuickRows } from '../components/quick-rows.tsx';
+import { useAfterCreate, useFreshKey } from '../lib/after-create.ts';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useForm, useListState, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
@@ -58,6 +62,8 @@ export function PartiesPage() {
   const features = useSettings()?.features;
   const s = useListState({ role: '' as Role, status: 'active' });
   const list = useApi<Page<Party>>('/parties', s.query);
+  const [bulk, setBulk] = useState(false);
+  const [bulkRoles, setBulkRoles] = useState({ isCustomer: true, isSupplier: false });
   const columns: Column<Party>[] = [
     { key: 'code', header: 'کد', cell: (p) => <span className="num text-ink-2">{fa(p.code)}</span> },
     {
@@ -149,11 +155,57 @@ export function PartiesPage() {
               >
                 ورود از اکسل
               </Button>
+              <Button
+                variant="secondary"
+                icon={<ListPlus className="size-4.5" />}
+                onClick={() => {
+                  setBulkRoles({
+                    isCustomer: s.filters.role !== 'supplier',
+                    isSupplier: s.filters.role === 'supplier',
+                  });
+                  setBulk(true);
+                }}
+              >
+                تعریف چندتایی
+              </Button>
               <Button icon={<Plus className="size-4.5" />} onClick={() => nav('/parties/new')}>
                 شخص جدید
               </Button>
             </>
           )
+        }
+      />
+      <QuickRows
+        open={bulk}
+        onClose={() => setBulk(false)}
+        title="تعریف چند شخص با هم"
+        noun="شخص"
+        endpoint="/parties/import"
+        body={bulkRoles}
+        columns={[
+          { key: 'name', label: 'نام', required: true, width: 'min-w-48' },
+          { key: 'mobile', label: 'موبایل', kind: 'ltr' },
+          { key: 'phone', label: 'تلفن', kind: 'ltr' },
+          { key: 'nationalId', label: 'کد ملی / شناسه ملی', kind: 'ltr' },
+          { key: 'code', label: 'کد (خالی: شماره بعدی)', kind: 'ltr' },
+          { key: 'address', label: 'نشانی', width: 'min-w-48' },
+        ]}
+        options={
+          <fieldset className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <legend className="sr-only">همه این اشخاص</legend>
+            <span className="text-sm text-ink-2">همه این اشخاص:</span>
+            <Checkbox
+              label="مشتری"
+              checked={bulkRoles.isCustomer}
+              onChange={(x) => setBulkRoles((r) => ({ ...r, isCustomer: x }))}
+            />
+            <Checkbox
+              label="تأمین‌کننده"
+              checked={bulkRoles.isSupplier}
+              onChange={(x) => setBulkRoles((r) => ({ ...r, isSupplier: x }))}
+            />
+            <span className="text-xs text-ink-3">یک شخص می‌تواند هم مشتری باشد هم تأمین‌کننده</span>
+          </fieldset>
         }
       />
       <Tabs
@@ -243,13 +295,13 @@ const BLANK: PartyForm = {
 export function PartyPage() {
   const { id } = useParams();
   const isNew = id === 'new';
+  const fresh = useFreshKey();
   const party = useApi<Party>(isNew ? null : `/parties/${id}`);
   if (!isNew && !party.data) return <div className="py-20 text-center text-ink-3">در حال بارگذاری…</div>;
-  return <PartyEditor key={party.data?.id ?? 'new'} party={party.data ?? null} />;
+  return <PartyEditor key={party.data?.id ?? fresh} party={party.data ?? null} />;
 }
 
 function PartyEditor({ party }: { party: Party | null }) {
-  const nav = useNavigate();
   const { can } = useSession();
   const visitors = useSettings()?.features.visitors ?? true;
   const [tab, setTab] = useState<'info' | 'statement'>(party ? 'statement' : 'info');
@@ -273,8 +325,9 @@ function PartyEditor({ party }: { party: Party | null }) {
   );
   const v = form.values;
   const e = form.errors;
+  const created = useAfterCreate();
   const save = useAction(
-    () => {
+    (_again: boolean) => {
       const { limited, visitor, ...rest } = v;
       const body = {
         ...rest,
@@ -288,9 +341,14 @@ function PartyEditor({ party }: { party: Party | null }) {
         : api.post<{ id: number }>('/parties', body);
     },
     {
-      success: 'ذخیره شد',
+      success: party ? 'ذخیره شد' : undefined,
       onError: form.fail,
-      onSuccess: (r) => !party && nav(`/parties/${r.id}`, { replace: true }),
+      onSuccess: (r, again) =>
+        !party &&
+        created(
+          { noun: 'شخص', name: v.name, list: '/parties', open: `/parties/${r.id}` },
+          again ? 'new' : undefined,
+        ),
     },
   );
   const text = (k: keyof PartyForm, label: string, opts: { ltr?: boolean; hint?: string } = {}) => (
@@ -320,13 +378,7 @@ function PartyEditor({ party }: { party: Party | null }) {
         }
         actions={
           can('parties.write') && (
-            <Button
-              icon={<Save className="size-4.5" />}
-              loading={save.isPending}
-              onClick={() => save.mutate(undefined)}
-            >
-              ذخیره
-            </Button>
+            <SaveButtons creating={!party} busy={save.isPending} save={(again) => save.mutate(again)} />
           )
         }
       />
@@ -341,7 +393,10 @@ function PartyEditor({ party }: { party: Party | null }) {
         />
       )}
       {tab === 'statement' && party ? (
-        <Statement party={party} />
+        <div className="flex flex-col gap-4">
+          <BothSides party={party} />
+          <Statement party={party} />
+        </div>
       ) : (
         <fieldset disabled={!can('parties.write')} className="flex flex-col gap-4">
           <FormSection title="مشخصات">
@@ -464,6 +519,54 @@ function PartyEditor({ party }: { party: Party | null }) {
         </fieldset>
       )}
     </>
+  );
+}
+
+/**
+ * For one who both buys from and sells to the store: what each side owes, and setting one against the
+ * other (تهاتر) in one voucher.
+ */
+function BothSides({ party }: { party: Party }) {
+  const { can } = useSession();
+  const { confirm } = useFeedback();
+  const sides = useApi<PartySides>(`/parties/${party.id}/sides`).data;
+  const offset = useAction(() => api.post<{ voucherId: number }>(`/parties/${party.id}/offset`), {
+    success: 'تهاتر ثبت شد',
+  });
+  if (!sides || (!(party.isCustomer && party.isSupplier) && !(sides.receivable > 0 && sides.payable > 0)))
+    return null;
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div>
+          <div className="text-xs text-ink-3">طلب فروشگاه از او (فروش نسیه)</div>
+          <Amount rial={sides.receivable} className="text-lg font-bold" />
+        </div>
+        <div>
+          <div className="text-xs text-ink-3">بدهی فروشگاه به او (خرید نسیه)</div>
+          <Amount rial={sides.payable} className="text-lg font-bold" />
+        </div>
+        {sides.offsettable > 0 && can('accounting.write') && (
+          <Button
+            variant="soft"
+            className="ms-auto"
+            loading={offset.isPending}
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'تهاتر طلب و بدهی',
+                  message: `${formatMoney(sides.offsettable)} از بدهی فروشگاه به «${party.name}» با طلب از او تسویه می‌شود و یک سند حسابداری ثبت می‌شود.`,
+                  confirmLabel: 'ثبت تهاتر',
+                })
+              )
+                offset.mutate(undefined);
+            }}
+          >
+            تهاتر {formatMoney(sides.offsettable)}
+          </Button>
+        )}
+      </div>
+    </Card>
   );
 }
 

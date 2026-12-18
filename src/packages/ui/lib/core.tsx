@@ -57,6 +57,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-variant={variant}
       className={cx(
         'inline-flex shrink-0 items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,filter,transform] duration-150 select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50',
         VARIANTS[variant],
@@ -147,7 +148,11 @@ export function Card({
               {subtitle && <p className="truncate text-xs text-ink-3">{subtitle}</p>}
             </div>
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && (
+            <div data-page-actions className="flex flex-wrap items-center gap-2">
+              {actions}
+            </div>
+          )}
         </header>
       )}
       <div className={padded ? 'p-4 sm:p-5' : undefined}>{children}</div>
@@ -604,6 +609,59 @@ export function Segmented<T extends string>({
 }
 
 /** Choices that need a sentence each: a grid of cards, one picked. */
+/**
+ * Small picture tiles to choose one of (a chart type, a size): the picture above a short name, in a
+ * grid; arrow keys move the choice. For choices that are easier to recognise than to read.
+ */
+export function TileChoices<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  columns = 3,
+}: {
+  options: (ChoiceOption<T> & { icon: ReactNode })[];
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+  columns?: 2 | 3 | 4;
+}) {
+  const r = useRovingRadio(options, value, onChange);
+  const cols = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' }[columns];
+  return (
+    <div role="radiogroup" aria-label={label} onKeyDown={r.onKeyDown} className={cx('grid gap-2', cols)}>
+      {options.map((o, i) => {
+        const on = o.value === value;
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: a styled radio; arrow keys move the choice (useRovingRadio)
+          <button
+            key={o.value}
+            ref={(el) => {
+              r.refs.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={o.ariaLabel}
+            tabIndex={r.focusable(i)}
+            disabled={o.disabled}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              'flex min-h-18 flex-col items-center justify-center gap-1.5 rounded-xl border p-2 text-xs transition-all disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-6',
+              on
+                ? 'border-primary bg-primary-soft font-semibold text-primary-soft-ink shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_16%,transparent)]'
+                : 'border-line text-ink-2 hover:border-ink-3/50 hover:bg-surface-2/60',
+            )}
+          >
+            {o.icon}
+            <span className="max-w-full truncate">{o.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ChoiceCards<T extends string>({
   options,
   value,

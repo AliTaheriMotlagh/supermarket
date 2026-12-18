@@ -79,6 +79,10 @@ export type PartyOption = {
   isVisitor: boolean;
 };
 
+/** A party's two sides apart, in Rial: what they owe the store, what the store owes them, and how much
+ * of the two can be set against each other (تهاتر). */
+export type PartySides = { receivable: number; payable: number; offsettable: number };
+
 export type Party = {
   id: number;
   code: string;

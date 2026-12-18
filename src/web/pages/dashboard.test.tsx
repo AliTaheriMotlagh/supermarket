@@ -105,7 +105,7 @@ function ui() {
 
 const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 const lastSaved = () =>
-  server.saved.at(-1) as { dashboard: { widgets: { id: string; chart?: string }[] } | null };
+  server.saved.at(-1) as { dashboard: { widgets: { id: string; type?: string; chart?: string }[] } | null };
 
 describe('dashboard', () => {
   it('starts from the default widgets and draws their figures', async () => {
@@ -147,9 +147,11 @@ describe('dashboard', () => {
     ui();
     await userEvent.click(await screen.findByRole('button', { name: 'چیدمان' }));
     await userEvent.click(screen.getByRole('button', { name: 'تنظیم روند فروش و سود' }));
-    const dialog = screen.getByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'ستونی' }));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'تمام' }));
+    // A panel beside the widget, not a dialog over it: the widget stays in view while it changes.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const panel = screen.getByRole('complementary', { name: 'تنظیم «روند فروش و سود»' });
+    await userEvent.click(within(panel).getByRole('radio', { name: 'ستونی' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'تمام' }));
     await userEvent.click(screen.getByRole('button', { name: 'حذف شاخص‌های امروز' }));
     expect(titles()).not.toContain('شاخص‌های امروز');
     await userEvent.click(screen.getByRole('button', { name: 'افزودن ویجت' }));
@@ -173,5 +175,47 @@ describe('dashboard', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'برگرداندن' }));
     expect(titles()[0]).toBe('فروش امروز');
     await waitFor(() => expect(lastSaved()).toEqual({ dashboard: null }));
+  });
+
+  it('builds a widget of one’s own from a formula, renames it, and copies it', async () => {
+    ui();
+    await userEvent.click(await screen.findByRole('button', { name: 'چیدمان' }));
+    await userEvent.click(screen.getByRole('button', { name: 'افزودن ویجت' }));
+    await userEvent.click(screen.getByRole('button', { name: /ویجت سفارشی/ }));
+    const panel = await screen.findByRole('complementary');
+    const formula = within(panel).getByRole('textbox', { name: 'فرمول' });
+    await userEvent.clear(formula);
+    await userEvent.type(formula, 'سود / فروش');
+    await userEvent.click(within(panel).getByRole('button', { name: '×' }));
+    await userEvent.type(formula, '۱۰۰');
+    await userEvent.click(within(panel).getByRole('radio', { name: 'درصد' }));
+    await waitFor(() => expect(within(panel).getByRole('status').textContent).toContain('۲۲٫۷٪'));
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'نام ویجت' }), 'حاشیه سود');
+    expect(titles().at(-1)).toBe('حاشیه سود');
+    await userEvent.type(formula, ' +');
+    expect(within(panel).getByRole('status').textContent).toBe('فرمول ناتمام است');
+    await userEvent.type(formula, ' ۱');
+    await userEvent.click(within(panel).getByRole('button', { name: 'نسخه دوم' }));
+    expect(titles().slice(-2)).toEqual(['حاشیه سود', 'حاشیه سود']);
+    await userEvent.click(screen.getByRole('button', { name: 'پایان چیدمان' }));
+    await waitFor(() => {
+      const custom = (lastSaved()?.dashboard?.widgets ?? []).filter((w) => w.type === 'custom');
+      expect(custom).toHaveLength(2);
+      expect(custom[0]).toMatchObject({
+        title: 'حاشیه سود',
+        format: 'percent',
+        formula: 'سود / فروش × ۱۰۰ + ۱',
+      });
+    });
+  });
+
+  it('brings a removed widget back to its place from the message', async () => {
+    ui();
+    await userEvent.click(await screen.findByRole('button', { name: 'چیدمان' }));
+    const before = titles();
+    await userEvent.click(screen.getByRole('button', { name: 'حذف شاخص‌های امروز' }));
+    expect(titles()).not.toContain('شاخص‌های امروز');
+    await userEvent.click(await screen.findByRole('button', { name: 'برگرداندن' }));
+    expect(titles()).toEqual(before);
   });
 });

@@ -71,6 +71,20 @@ export function Dialog({
         e.preventDefault();
         request();
       }}
+      onKeyDown={(e) => {
+        // Ctrl+Enter or Ctrl+S anywhere in the window saves it: its form, else its main footer button.
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || !(e.key === 'Enter' || e.code === 'KeyS')) return;
+        e.preventDefault();
+        if (busyRef.current) return;
+        const el = ref.current;
+        const form = el?.querySelector('form');
+        if (form) form.requestSubmit();
+        else
+          [...(el?.querySelectorAll<HTMLButtonElement>('footer button[data-variant="primary"]') ?? [])]
+            .filter((b) => !b.disabled)
+            .at(-1)
+            ?.click();
+      }}
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       aria-busy={busy || undefined}
@@ -114,22 +128,57 @@ export function Dialog({
 }
 
 type ConfirmRequest = { title: string; message?: ReactNode; confirmLabel?: string; danger?: boolean };
-type ToastTone = 'success' | 'error' | 'info' | 'warn';
-type ToastAction = { label: string; onClick: () => void };
-type Toast = { id: number; tone: ToastTone; message: string; action?: ToastAction };
+export type ToastTone = 'success' | 'error' | 'info' | 'warn';
+export type ToastAction = { label: string; onClick: () => void };
+export type ToastOptions = {
+  /** One button beside the message (kept for older callers). */
+  action?: ToastAction;
+  /** Buttons beside the message, the first one the main one. */
+  actions?: ToastAction[];
+  /** A bold line above the message. */
+  title?: string;
+  /** How long it stays, in milliseconds (paused while the pointer or the focus is on it). */
+  duration?: number;
+};
+type Toast = {
+  id: number;
+  tone: ToastTone;
+  message: string;
+  title?: string;
+  actions: ToastAction[];
+  duration: number;
+  leaving: boolean;
+};
 
 const FeedbackContext = createContext<{
   confirm: (r: ConfirmRequest) => Promise<boolean>;
-  toast: (message: string, tone?: ToastTone, opts?: { action?: ToastAction }) => void;
+  toast: (message: string, tone?: ToastTone, opts?: ToastOptions) => void;
 } | null>(null);
 
 const TOAST_STYLE: Record<ToastTone, string> = {
-  success: 'border-good/30 bg-surface text-ink [&>svg]:text-good',
-  error: 'border-bad/40 bg-bad-soft text-bad-ink',
-  info: 'border-line bg-surface text-ink [&>svg]:text-info',
-  warn: 'border-warn/40 bg-warn-soft text-warn-ink',
+  success: 'border-good/30 bg-surface text-ink',
+  error: 'border-bad/40 bg-surface text-ink',
+  info: 'border-line bg-surface text-ink',
+  warn: 'border-warn/40 bg-surface text-ink',
+};
+const TOAST_BADGE: Record<ToastTone, string> = {
+  success: 'bg-good-soft text-good-ink',
+  error: 'bg-bad-soft text-bad-ink',
+  info: 'bg-info-soft text-info-ink',
+  warn: 'bg-warn-soft text-warn-ink',
+};
+const TOAST_BAR: Record<ToastTone, string> = {
+  success: 'bg-good',
+  error: 'bg-bad',
+  info: 'bg-info',
+  warn: 'bg-warn',
 };
 const TOAST_ICON = { success: CheckCircle2, error: CircleAlert, info: Info, warn: AlertTriangle };
+/** Time to read: errors and toasts with a button stay longer. */
+const toastDuration = (tone: ToastTone, opts: ToastOptions) =>
+  opts.duration ?? (tone === 'error' || opts.action || opts.actions?.length ? 7000 : 4000);
+/** The exit animation's length; the toast leaves the page when it ends. */
+const LEAVE_MS = 220;
 
 /** Hosts toasts and the confirmation dialog; wrap the app once. */
 export function FeedbackProvider({ children }: { children: ReactNode }) {
@@ -137,15 +186,31 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<(ConfirmRequest & { resolve: (ok: boolean) => void }) | null>(null);
   const seq = useRef(0);
 
-  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
-  const toast = useCallback(
-    (message: string, tone: ToastTone = 'success', opts: { action?: ToastAction } = {}) => {
-      const id = ++seq.current;
-      setToasts((t) => [...t.slice(-3), { id, tone, message, action: opts.action }]);
-      setTimeout(() => dismiss(id), tone === 'error' || opts.action ? 7000 : 3500);
-    },
-    [dismiss],
-  );
+  const dismiss = useCallback((id: number) => {
+    setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), LEAVE_MS);
+  }, []);
+  const toast = useCallback((message: string, tone: ToastTone = 'success', opts: ToastOptions = {}) => {
+    const id = ++seq.current;
+    const actions = [...(opts.action ? [opts.action] : []), ...(opts.actions ?? [])];
+    setToasts((t) => {
+      // The same message twice in a row (a button pressed twice) shows once, its time started again.
+      const same = t.find((x) => !x.leaving && x.message === message && x.tone === tone);
+      const rest = same ? t.filter((x) => x !== same) : t;
+      return [
+        ...rest.slice(-3),
+        {
+          id,
+          tone,
+          message,
+          title: opts.title,
+          actions,
+          duration: toastDuration(tone, opts),
+          leaving: false,
+        },
+      ];
+    });
+  }, []);
   const confirm = useCallback(
     (r: ConfirmRequest) => new Promise<boolean>((resolve) => setPending({ ...r, resolve })),
     [],
@@ -181,40 +246,90 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       >
         <div className="text-sm leading-7 text-ink-2">{pending?.message}</div>
       </Dialog>
-      <div
+      <section
+        aria-label="پیام‌ها"
         aria-live="polite"
-        className="no-print pointer-events-none fixed bottom-4 left-4 z-[100] flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2 max-sm:bottom-[max(1rem,env(safe-area-inset-bottom))]"
+        className="no-print pointer-events-none fixed bottom-4 left-4 z-[100] flex w-[min(25rem,calc(100%-2rem))] flex-col gap-2 max-sm:bottom-[max(1rem,env(safe-area-inset-bottom))]"
       >
-        {toasts.map((t) => {
-          const Icon = TOAST_ICON[t.tone];
-          return (
-            <div
-              key={t.id}
-              role={t.tone === 'error' ? 'alert' : 'status'}
-              className={cx(
-                'pointer-events-auto flex animate-rise-in items-start gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-pop',
-                TOAST_STYLE[t.tone],
-              )}
-            >
-              <Icon className="mt-0.5 size-4.5 shrink-0" />
-              <span className="grow leading-6">{t.message}</span>
-              {t.action && (
-                <button
-                  type="button"
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-sm font-semibold text-primary hover:bg-surface-2"
-                  onClick={() => {
-                    t.action!.onClick();
-                    dismiss(t.id);
-                  }}
-                >
-                  {t.action.label}
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+        {toasts.map((t) => (
+          <ToastItem key={t.id} toast={t} onDismiss={() => dismiss(t.id)} />
+        ))}
+      </section>
     </FeedbackContext.Provider>
+  );
+}
+
+/** One message: slides in, counts down (paused under the pointer or the focus), slides out. */
+function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: () => void }) {
+  const Icon = TOAST_ICON[t.tone];
+  const [paused, setPaused] = useState(false);
+  const left = useRef(t.duration);
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
+  useEffect(() => {
+    if (paused || t.leaving) return;
+    const started = Date.now();
+    const timer = setTimeout(() => dismissRef.current(), left.current);
+    return () => {
+      clearTimeout(timer);
+      left.current = Math.max(0, left.current - (Date.now() - started));
+    };
+  }, [paused, t.leaving]);
+  return (
+    <div
+      role={t.tone === 'error' ? 'alert' : 'status'}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      className={cx(
+        'group pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-2xl border py-3 ps-3 pe-2 text-sm shadow-pop backdrop-blur-sm',
+        t.leaving ? 'animate-toast-out' : 'animate-toast-in',
+        TOAST_STYLE[t.tone],
+      )}
+    >
+      <span className={cx('grid size-8 shrink-0 place-items-center rounded-full', TOAST_BADGE[t.tone])}>
+        <Icon className="size-4.5" aria-hidden />
+      </span>
+      <div className="min-w-0 grow pt-1">
+        {t.title && <p className="font-semibold leading-6">{t.title}</p>}
+        <p className={cx('leading-6 break-words', t.title && 'text-ink-2')}>{t.message}</p>
+        {t.actions.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {t.actions.map((a, i) => (
+              <button
+                key={a.label}
+                type="button"
+                className={cx(
+                  'rounded-lg px-2.5 py-1 text-sm font-semibold transition-colors pointer-coarse:py-2',
+                  i === 0
+                    ? 'bg-primary text-primary-ink hover:bg-primary-hover'
+                    : 'bg-surface-2 text-ink hover:bg-surface-3',
+                )}
+                onClick={() => {
+                  a.onClick();
+                  onDismiss();
+                }}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <IconButton label="بستن پیام" onClick={onDismiss} className="-mt-1 size-8 shrink-0 text-ink-3">
+        <X className="size-4" />
+      </IconButton>
+      {/* Time left before it goes; still while the pointer or the focus rests on the message. */}
+      <span
+        aria-hidden
+        className={cx(
+          'absolute inset-x-0 bottom-0 h-0.5 origin-left animate-toast-timer opacity-60 motion-reduce:hidden',
+          TOAST_BAR[t.tone],
+        )}
+        style={{ animationDuration: `${t.duration}ms`, animationPlayState: paused ? 'paused' : 'running' }}
+      />
+    </div>
   );
 }
 

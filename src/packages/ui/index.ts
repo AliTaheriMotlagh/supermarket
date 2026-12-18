@@ -42,6 +42,7 @@ export {
   Tabs,
   TextArea,
   TextInput,
+  TileChoices,
   type Tone,
 } from './lib/core.tsx';
 export { type Column, DataTable, Pagination, Picker, type PickerOption, SearchBox } from './lib/data.tsx';
@@ -60,6 +61,13 @@ export {
   Qty,
   QtyInput,
 } from './lib/iran.tsx';
-export { Dialog, FeedbackProvider, useFeedback } from './lib/overlay.tsx';
+export {
+  Dialog,
+  FeedbackProvider,
+  type ToastAction,
+  type ToastOptions,
+  type ToastTone,
+  useFeedback,
+} from './lib/overlay.tsx';
 export { QrCode } from './lib/qr.tsx';
 export { Select } from './lib/select.tsx';

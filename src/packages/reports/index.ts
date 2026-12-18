@@ -7,6 +7,7 @@
 import { type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { AccountingModule } from '#accounting/index.ts';
+import { DateRangeQuery } from '#contracts/common.ts';
 import {
   AgingQuery,
   BreakdownQuery,
@@ -15,6 +16,7 @@ import {
   DeadStockQuery,
   type GroupSalesRow,
   JournalQuery,
+  PeopleQuery,
   type ProductSalesRow,
   SalesReportQuery,
   type ValuationRow,
@@ -28,6 +30,8 @@ type Range = { from?: string; to?: string };
 const NET = sql`case when s.kind = 'sale' then 1 else -1 end`;
 
 function range(q: Range) {
+  // A date typed into the address is checked here, so a wrong one is a Persian message, not a crash.
+  q = DateRangeQuery.parse({ from: q.from || undefined, to: q.to || undefined });
   const today = todayIso();
   const month = isoToJalali(today);
   return { from: q.from ?? jalaliMonthBounds(month.jy, month.jm).start, to: q.to ?? today };
@@ -88,6 +92,10 @@ export function createReports({ db, accounting }: { db: Db; accounting: Accounti
     async breakdown(q: z.input<typeof BreakdownQuery>) {
       const b = BreakdownQuery.parse(q);
       return analytics.breakdown(b.by, period(b), b.limit);
+    },
+    async people(q: z.input<typeof PeopleQuery> = {}) {
+      const p = PeopleQuery.parse(q);
+      return analytics.people(period(p), p.role, p.active);
     },
     async aging(q: z.input<typeof AgingQuery> = {}) {
       const a = AgingQuery.parse(q);

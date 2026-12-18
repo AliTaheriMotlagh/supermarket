@@ -1,35 +1,49 @@
 // The dashboard: widgets each user arranges for themselves (which, in what order, how wide, drawn how,
-// over what period), kept on the server so they follow the user to any device. «چیدمان» switches to
-// arranging: drag a widget by its handle with a mouse or finger (or move it with the keys), change it,
-// remove it, add another, or go back to the default.
+// over what period, and widgets of their own built from a formula), kept on the server so they follow
+// the user to any device. «چیدمان» switches to arranging: drag a widget by its handle with a mouse or
+// finger (or move it with the keys) and the others glide out of its way; change it in a side panel
+// that leaves it in view; copy it, remove it, add another, or go back to the default.
 
-import { Check, GripVertical, LayoutGrid, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import {
+  ChartArea,
+  ChartBar,
+  ChartColumn,
+  Check,
+  CircleDollarSign,
+  Clock3,
+  Copy,
+  GripVertical,
+  Hourglass,
+  LayoutGrid,
+  ListChecks,
+  PackageOpen,
+  Plus,
+  RotateCcw,
+  ScrollText,
+  Sigma,
+  SlidersHorizontal,
+  Sun,
+  Wallet,
+  X,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
   type DashboardLayout,
   type Preferences,
-  WIDGET_SIZES,
   WIDGETS,
   type Widget,
   type WidgetSize,
   type WidgetType,
 } from '#contracts/preferences.ts';
-import { BREAKDOWNS, type BreakdownBy } from '#contracts/reports.ts';
-import { formatJalali, PERIODS, type PeriodKey, todayIso } from '#iran/jalali.ts';
-import {
-  Button,
-  cx,
-  Dialog,
-  IconButton,
-  PageHeader,
-  PageSkeleton,
-  Segmented,
-  Select,
-  useFeedback,
-} from '#ui/index.ts';
+import { formatJalali, todayIso } from '#iran/jalali.ts';
+import { Button, cx, Dialog, IconButton, PageHeader, PageSkeleton, useFeedback } from '#ui/index.ts';
 import { SetupChecklist } from '../components/setup-checklist.tsx';
-import { chartOptions, defaultLayout, newWidget, SPECS, titleOf } from '../dashboard/layout.ts';
+import { PRESETS } from '../dashboard/figures.ts';
+import { useFlip } from '../dashboard/flip.ts';
+import { defaultLayout, duplicate, newWidget, titleOf } from '../dashboard/layout.ts';
 import { useSortable } from '../dashboard/sortable.ts';
+import { TunePanel } from '../dashboard/tune-panel.tsx';
 import { WidgetView } from '../dashboard/widgets.tsx';
 import { api } from '../lib/api.ts';
 import { useApi, useSettings } from '../lib/hooks.ts';
@@ -47,6 +61,21 @@ const DESCRIPTION: Record<WidgetType, string> = {
   lowStock: 'کالاهایی که موجودی‌شان به حداقل رسیده',
   cheques: 'چک‌های دریافتی و پرداختی نزدیک سررسید',
   tasks: 'شیفت‌های باز، سفارش‌های در انتظار و چک‌های سررسید',
+  custom: 'هر عددی که بخواهید با فرمول از فروش، سود، خرید، هزینه و مانده‌ها؛ با هدف و رنگ شرطی',
+};
+const ICON: Record<WidgetType, ReactNode> = {
+  today: <Sun />,
+  kpis: <ListChecks />,
+  balances: <Wallet />,
+  trend: <ChartArea />,
+  breakdown: <ChartBar />,
+  cashFlow: <CircleDollarSign />,
+  pnl: <ChartColumn />,
+  aging: <Hourglass />,
+  lowStock: <PackageOpen />,
+  cheques: <ScrollText />,
+  tasks: <Clock3 />,
+  custom: <Sigma />,
 };
 
 export function DashboardPage() {
@@ -55,6 +84,7 @@ export function DashboardPage() {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [tuning, setTuning] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const { toast, confirm } = useFeedback();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,6 +118,9 @@ export function DashboardPage() {
   // at the next change); it can be added again once the part is back on.
   const features = useSettings()?.features;
   const list = (widgets ?? []).filter((w) => w.type !== 'cheques' || features?.cheques !== false);
+  // The layout as it stands now, for an undo pressed after other changes.
+  const current = useRef(list);
+  current.current = list;
   const byId = new Map(list.map((w) => [w.id, w]));
   const sortable = useSortable(
     list.map((w) => w.id),
@@ -96,8 +129,48 @@ export function DashboardPage() {
   );
   const update = (id: string, patch: Partial<Widget>) =>
     change(list.map((w) => (w.id === id ? { ...w, ...patch } : w)));
-  const remove = (id: string) => change(list.filter((w) => w.id !== id));
+  const remove = (id: string) => {
+    if (tuning === id) setTuning(null);
+    const removed = list.find((w) => w.id === id);
+    const at = list.findIndex((w) => w.id === id);
+    change(list.filter((w) => w.id !== id));
+    if (removed)
+      toast(`«${titleOf(removed)}» حذف شد`, 'info', {
+        action: {
+          label: 'برگرداندن',
+          onClick: () => {
+            const now = current.current;
+            if (now.some((w) => w.id === removed.id)) return;
+            change([...now.slice(0, at), removed, ...now.slice(at)]);
+          },
+        },
+      });
+  };
+  const copy = (id: string) => {
+    const next = duplicate(list, id);
+    change(next);
+    const added = next[next.findIndex((w) => w.id === id) + 1];
+    if (added) reveal(added.id, tuning === id);
+  };
+  /** Scrolls to a widget (just added or copied) and, if asked, opens its settings. */
+  const reveal = (id: string, tune = false) => {
+    setFresh(id);
+    if (tune) setTuning(id);
+    requestAnimationFrame(() =>
+      document
+        .querySelector(`[data-widget-id="${id}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    );
+  };
   const tuned = tuning ? byId.get(tuning) : undefined;
+  useFlip(grid);
+  // The widget being changed stays in view beside the panel.
+  useEffect(() => {
+    if (tuning)
+      document
+        .querySelector(`[data-widget-id="${tuning}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [tuning]);
 
   if (!widgets) return <PageSkeleton />;
   return (
@@ -137,6 +210,7 @@ export function DashboardPage() {
                 onClick={() => {
                   flush();
                   setEditing(false);
+                  setTuning(null);
                 }}
               >
                 پایان چیدمان
@@ -158,8 +232,8 @@ export function DashboardPage() {
         <p className="mb-3 rounded-lg bg-info-soft px-3 py-2 text-sm text-info-ink">
           ویجت را با دستگیره <GripVertical className="inline size-4 align-text-bottom" aria-hidden /> بکشید،
           یا دستگیره را انتخاب کنید و با فاصله و کلیدهای جهت جابه‌جا کنید. با{' '}
-          <SlidersHorizontal className="inline size-4 align-text-bottom" aria-hidden /> نمودار، دوره و اندازه
-          را عوض کنید.
+          <SlidersHorizontal className="inline size-4 align-text-bottom" aria-hidden /> نام، نمودار، دوره و
+          اندازه را عوض کنید؛ تغییرها همان لحظه روی ویجت دیده می‌شود.
         </p>
       )}
       {list.length === 0 && (
@@ -177,7 +251,14 @@ export function DashboardPage() {
           </Button>
         </div>
       )}
-      <div ref={grid} className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div
+        ref={grid}
+        className={cx(
+          'grid grid-cols-1 gap-4 transition-[margin] duration-200 md:grid-cols-2 xl:grid-cols-4',
+          // Room beside the open settings panel, so the widget being changed is never under it.
+          tuned && 'md:me-[24rem] max-md:mb-[62dvh]',
+        )}
+      >
         {sortable.order.map((id) => {
           const w = byId.get(id);
           if (!w) return null;
@@ -186,10 +267,15 @@ export function DashboardPage() {
             <div
               key={id}
               data-widget-id={id}
+              data-dragging={sortable.active === id || undefined}
+              onAnimationEnd={() => fresh === id && setFresh(null)}
               className={cx(
-                'min-w-0 transition-[opacity,box-shadow]',
+                'min-w-0 rounded-xl transition-[opacity,box-shadow,scale] duration-200',
                 SPAN[w.size],
-                sortable.active === id && 'z-10 rounded-xl opacity-80 shadow-lg ring-2 ring-primary',
+                fresh === id && 'animate-rise-in',
+                sortable.active === id && 'z-10 scale-[1.02] opacity-90 shadow-pop ring-2 ring-primary',
+                tuning === id && 'ring-2 ring-primary ring-offset-2 ring-offset-page',
+                tuning && tuning !== id && 'opacity-60 hover:opacity-100',
               )}
             >
               <WidgetView
@@ -197,8 +283,15 @@ export function DashboardPage() {
                 controls={
                   editing && (
                     <>
-                      <IconButton label={`تنظیم ${title}`} onClick={() => setTuning(id)}>
+                      <IconButton
+                        label={`تنظیم ${title}`}
+                        onClick={() => setTuning(tuning === id ? null : id)}
+                        aria-pressed={tuning === id}
+                      >
                         <SlidersHorizontal className="size-4" />
+                      </IconButton>
+                      <IconButton label={`نسخه دوم از ${title}`} onClick={() => copy(id)}>
+                        <Copy className="size-4" />
                       </IconButton>
                       <IconButton label={`حذف ${title}`} onClick={() => remove(id)}>
                         <X className="size-4" />
@@ -227,20 +320,35 @@ export function DashboardPage() {
         <AddWidget
           hidden={features?.cheques === false ? ['cheques'] : []}
           onClose={() => setAdding(false)}
-          onAdd={(type) => {
-            const w = newWidget(type, list);
+          onAdd={(type, over) => {
+            const w = newWidget(type, list, over);
             change([...list, w]);
             setAdding(false);
-            requestAnimationFrame(() =>
-              document
-                .querySelector(`[data-widget-id="${w.id}"]`)
-                ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
-            );
+            // A widget of one's own is built in its settings straight away.
+            reveal(w.id, type === 'custom');
           }}
         />
       )}
-      {tuned && (
-        <TuneWidget widget={tuned} onChange={(p) => update(tuned.id, p)} onClose={() => setTuning(null)} />
+      {tuned && editing && (
+        <TunePanel
+          widget={tuned}
+          onChange={(p) => update(tuned.id, p)}
+          onClose={() => {
+            const id = tuned.id;
+            setTuning(null);
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLElement>(`[data-widget-id="${id}"] [aria-label^="تنظیم"]`)?.focus(),
+            );
+          }}
+          onRemove={() => remove(tuned.id)}
+          onDuplicate={() => copy(tuned.id)}
+          onStep={(by) => {
+            const order = sortable.order.filter((x) => byId.has(x));
+            const next = order[order.indexOf(tuned.id) + by];
+            if (next) setTuning(next);
+          }}
+          position={{ index: sortable.order.indexOf(tuned.id), count: list.length }}
+        />
       )}
     </>
   );
@@ -251,11 +359,13 @@ function AddWidget({
   onClose,
   hidden,
 }: {
-  onAdd: (t: WidgetType) => void;
+  onAdd: (t: WidgetType, over?: Partial<Widget>) => void;
   onClose: () => void;
   /** Kinds of widget for parts of the program the store switched off. */
   hidden: WidgetType[];
 }) {
+  const tile =
+    'flex h-full w-full items-start gap-3 rounded-xl border border-line p-3 text-start transition-colors hover:border-primary/50 hover:bg-primary-soft/40 focus-visible:outline-2 focus-visible:outline-focus';
   return (
     <Dialog
       open
@@ -269,137 +379,37 @@ function AddWidget({
           .filter((t) => !hidden.includes(t))
           .map((t) => (
             <li key={t}>
-              <button
-                type="button"
-                onClick={() => onAdd(t)}
-                className="flex h-full w-full flex-col items-start gap-1 rounded-xl border border-line p-3 text-start transition-colors hover:border-primary/50 hover:bg-primary-soft/40 focus-visible:outline-2 focus-visible:outline-focus"
-              >
-                <span className="font-semibold">{WIDGETS[t]}</span>
-                <span className="text-xs leading-5 text-ink-2">{DESCRIPTION[t]}</span>
+              <button type="button" onClick={() => onAdd(t)} className={tile}>
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink-2 [&_svg]:size-4.5">
+                  {ICON[t]}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold">{WIDGETS[t]}</span>
+                  <span className="mt-0.5 block text-xs leading-5 text-ink-2">{DESCRIPTION[t]}</span>
+                </span>
               </button>
             </li>
           ))}
       </ul>
-    </Dialog>
-  );
-}
-
-const SALES_DIMS: BreakdownBy[] = [
-  'product',
-  'category',
-  'brand',
-  'customer',
-  'cashier',
-  'register',
-  'payment',
-  'hour',
-  'weekday',
-];
-const OTHER_DIMS: BreakdownBy[] = ['supplier', 'purchaseProduct', 'expense'];
-
-function TuneWidget({
-  widget,
-  onChange,
-  onClose,
-}: {
-  widget: Widget;
-  onChange: (patch: Partial<Widget>) => void;
-  onClose: () => void;
-}) {
-  const spec = SPECS[widget.type];
-  const charts = chartOptions(widget);
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={`تنظیم «${titleOf(widget)}»`}
-      footer={<Button onClick={onClose}>تمام</Button>}
-    >
-      <div className="flex flex-col gap-4">
-        {widget.type === 'breakdown' && (
-          <Labelled label="بر حسب">
-            <Select
-              aria-label="بر حسب"
-              value={widget.by ?? 'product'}
-              onChange={(e) => onChange({ by: e.target.value as BreakdownBy })}
+      <h3 className="mt-5 mb-2 text-sm font-semibold text-ink-2">ویجت‌های آماده با فرمول</h3>
+      <ul className="grid gap-2 sm:grid-cols-3">
+        {PRESETS.map((p) => (
+          <li key={p.title}>
+            <button
+              type="button"
+              onClick={() =>
+                onAdd('custom', { title: p.title, formula: p.formula, format: p.format, chart: 'number' })
+              }
+              className={tile}
             >
-              {SALES_DIMS.map((d) => (
-                <option key={d} value={d}>
-                  فروش بر حسب {BREAKDOWNS[d]}
-                </option>
-              ))}
-              {OTHER_DIMS.map((d) => (
-                <option key={d} value={d}>
-                  {d === 'expense'
-                    ? 'هزینه بر حسب حساب'
-                    : `خرید بر حسب ${BREAKDOWNS[d].replace(/ \(.*\)$/, '')}`}
-                </option>
-              ))}
-            </Select>
-          </Labelled>
-        )}
-        {widget.type === 'aging' && (
-          <Labelled label="کدام حساب">
-            <Segmented
-              label="کدام حساب"
-              fill
-              value={widget.side ?? 'receivable'}
-              onChange={(side) => onChange({ side })}
-              options={[
-                { value: 'receivable', label: 'مطالبات از مشتریان' },
-                { value: 'payable', label: 'بدهی به تأمین‌کنندگان' },
-              ]}
-            />
-          </Labelled>
-        )}
-        {charts.length > 0 && (
-          <Labelled label="نوع نمودار">
-            <Segmented
-              label="نوع نمودار"
-              fill
-              value={widget.chart ?? charts[0]!.value}
-              onChange={(chart) => onChange({ chart })}
-              options={charts}
-            />
-          </Labelled>
-        )}
-        {spec.period && (
-          <Labelled label="دوره">
-            <Select
-              aria-label="دوره"
-              value={widget.period ?? spec.period}
-              onChange={(e) => onChange({ period: e.target.value as PeriodKey })}
-            >
-              {(Object.keys(PERIODS) as PeriodKey[]).map((p) => (
-                <option key={p} value={p}>
-                  {PERIODS[p]}
-                </option>
-              ))}
-            </Select>
-          </Labelled>
-        )}
-        <Labelled label="اندازه">
-          <Segmented
-            label="اندازه"
-            fill
-            value={widget.size}
-            onChange={(size) => onChange({ size })}
-            options={(Object.keys(WIDGET_SIZES) as WidgetSize[]).map((s) => ({
-              value: s,
-              label: WIDGET_SIZES[s],
-            }))}
-          />
-        </Labelled>
-      </div>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{p.title}</span>
+                <span className="mt-0.5 block text-xs leading-5 text-ink-2">{p.hint}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </Dialog>
-  );
-}
-
-function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium text-ink-2">{label}</span>
-      {children}
-    </div>
   );
 }

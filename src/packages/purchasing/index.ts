@@ -36,8 +36,7 @@ export function createPurchasing({ db, settings, accounting, catalog, inventory,
     async create(actor: Actor, input: z.input<typeof PurchaseInput>): Promise<Purchase> {
       const p = PurchaseInput.parse(input);
       const id = await db.transaction(async (tx) => {
-        const supplier = await parties.brief(tx, p.supplierId);
-        ensure(supplier.isSupplier && supplier.isActive, 'تأمین‌کننده انتخاب‌شده معتبر نیست');
+        const supplier = await parties.asRole(tx, actor, p.supplierId, 'supplier');
         const s = await settings.get(tx);
         const products = await catalog.forDocument(
           tx,

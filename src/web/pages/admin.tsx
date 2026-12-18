@@ -4,8 +4,7 @@
 import { Compass, DatabaseBackup, FolderInput, Lock, Pencil, Plus, RotateCcw, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { AuditEntry, Role, User } from '#contracts/auth.ts';
-import type { Page } from '#contracts/common.ts';
+import type { Role, User } from '#contracts/auth.ts';
 import { GATEWAY_PROVIDERS } from '#contracts/gateway.ts';
 import type { Warehouse } from '#contracts/inventory.ts';
 import { PERMISSION_GROUPS, PERMISSIONS, type Permission } from '#contracts/permissions.ts';
@@ -13,14 +12,12 @@ import { CARD_READER_DRIVERS, type Register } from '#contracts/sales.ts';
 import { FEATURES, type Feature, type Settings } from '#contracts/settings.ts';
 import type { BankAccount, CashBox } from '#contracts/treasury.ts';
 import {
-  Amount,
   Badge,
   Button,
   Card,
   Checkbox,
   DataTable,
   DateInput,
-  DescriptionList,
   Dialog,
   EmptyState,
   Field,
@@ -28,9 +25,7 @@ import {
   JDateTime,
   MoneyInput,
   PageHeader,
-  Pagination,
   PercentInput,
-  SearchBox,
   Select,
   Switch,
   Tabs,
@@ -39,11 +34,11 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { EntityDialog, EntityPage } from '../components/crud.tsx';
-import { allPages, ExportButton } from '../components/export.tsx';
 import { FormSection, Toolbar } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
 import { desktop, isDesktop } from '../lib/desktop.ts';
-import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
+import { saveUrl } from '../lib/downloads.ts';
+import { useAction, useApi, useForm } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
 // ———————————————————————————————— Settings
@@ -91,12 +86,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
             <Button
               variant="secondary"
               icon={<DatabaseBackup className="size-4" />}
-              onClick={() => {
-                const a = document.createElement('a');
-                a.href = '/api/system/backup';
-                a.download = '';
-                a.click();
-              }}
+              onClick={() => void saveUrl('/api/system/backup', 'backup.tar.gz')}
             >
               دریافت نسخه پشتیبان
             </Button>
@@ -827,185 +817,6 @@ function RoleDialog({ role, onClose }: { role: Role | null; onClose: () => void 
         ))}
       </div>
     </Dialog>
-  );
-}
-
-// ———————————————————————————————— Audit log
-
-const ACTIONS: Record<string, string> = {
-  create: 'ایجاد',
-  update: 'ویرایش',
-  delete: 'حذف',
-  post: 'قطعی کردن',
-  reverse: 'معکوس',
-  login: 'ورود',
-  logout: 'خروج',
-  login_failed: 'ورود ناموفق',
-  approve: 'تأیید',
-  reject: 'رد',
-  cancel: 'لغو',
-  close: 'بستن',
-  invoice: 'صدور فاکتور',
-  reset_password: 'بازنشانی رمز',
-  change_password: 'تغییر رمز',
-};
-
-/** What each kind of record is called on screen. */
-export const ENTITY_LABEL: Record<string, string> = {
-  account: 'حساب',
-  bank_account: 'حساب بانکی',
-  brand: 'برند',
-  cash_box: 'صندوق',
-  category: 'گروه کالا',
-  cheque: 'چک',
-  commission: 'کمیسیون',
-  detail: 'حساب تفصیلی',
-  fiscal_year: 'سال مالی',
-  invoice: 'فاکتور فروش',
-  invoice_return: 'برگشت از فروش',
-  order: 'سفارش ویزیتور',
-  party: 'شخص',
-  payment: 'پرداخت وجه',
-  product: 'کالا',
-  purchase: 'فاکتور خرید',
-  purchase_return: 'برگشت از خرید',
-  receipt: 'دریافت وجه',
-  register: 'صندوق فروش',
-  role: 'نقش',
-  sale_return: 'مرجوعی',
-  settings: 'تنظیمات',
-  shift: 'شیفت',
-  stock_doc: 'سند انبار',
-  stocktake: 'انبارگردانی',
-  tax_invoice: 'صورتحساب مؤدیان',
-  transfer: 'انتقال وجه',
-  unit: 'واحد',
-  user: 'کاربر',
-  voucher: 'سند حسابداری',
-  warehouse: 'انبار',
-};
-const entityName = (e: string) => ENTITY_LABEL[e] ?? e;
-
-/** What an audit entry recorded, in words (the raw data stays one click away). */
-const DATA_LABEL: Record<string, string> = {
-  amount: 'مبلغ',
-  number: 'شماره',
-  name: 'نام',
-  code: 'کد',
-  total: 'جمع',
-  status: 'وضعیت',
-  username: 'نام کاربری',
-  reason: 'دلیل',
-};
-
-export function AuditPage() {
-  const s = useListState({ entity: '' });
-  const list = useApi<Page<AuditEntry>>('/audit', s.query);
-  const [open, setOpen] = useState<AuditEntry | null>(null);
-  return (
-    <>
-      <PageHeader
-        title="رویدادنگاری"
-        subtitle="چه کسی، چه زمانی، چه کاری کرد؛ این فهرست ویرایش‌پذیر نیست"
-        actions={
-          <ExportButton<AuditEntry>
-            name="رویدادنگاری"
-            rows={() => allPages<AuditEntry>('/audit', s.query)}
-            defaults={{ totals: false }}
-            columns={[
-              { key: 'at', header: 'زمان', kind: 'datetime', value: (r) => r.at },
-              { key: 'user', header: 'کاربر', value: (r) => r.userName ?? 'سیستم' },
-              { key: 'action', header: 'عمل', value: (r) => ACTIONS[r.action] ?? r.action },
-              { key: 'entity', header: 'رکورد', value: (r) => entityName(r.entity) },
-              { key: 'id', header: 'شناسه', value: (r) => r.entityId },
-              {
-                key: 'data',
-                header: 'جزئیات',
-                optional: true,
-                value: (r) => (r.data === null || r.data === undefined ? null : JSON.stringify(r.data)),
-              },
-            ]}
-          />
-        }
-      />
-      <Card padded={false}>
-        <Toolbar>
-          <SearchBox className="w-full sm:w-64" value={s.q} onChange={s.setQ} placeholder="کاربر یا عمل…" />
-          <Select
-            className="w-auto"
-            aria-label="نوع رکورد"
-            value={s.filters.entity}
-            onChange={(e) => s.setFilter('entity', e.target.value)}
-          >
-            <option value="">همه رکوردها</option>
-            {Object.entries(ENTITY_LABEL)
-              .sort((a, b) => a[1].localeCompare(b[1], 'fa'))
-              .map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-          </Select>
-        </Toolbar>
-        <DataTable
-          rows={list.data?.rows}
-          rowKey={(r) => r.id}
-          loading={list.isFetching}
-          dense
-          onRowClick={setOpen}
-          columns={[
-            { key: 't', header: 'زمان', cell: (r) => <JDateTime at={r.at} /> },
-            {
-              key: 'u',
-              header: 'کاربر',
-              cell: (r) => r.userName ?? <span className="text-ink-3">سیستم</span>,
-            },
-            { key: 'a', header: 'عمل', cell: (r) => <Badge>{ACTIONS[r.action] ?? r.action}</Badge> },
-            {
-              key: 'e',
-              header: 'رکورد',
-              cell: (r) => (
-                <span className="text-ink-2">
-                  {entityName(r.entity)}
-                  {r.entityId ? <span className="num"> {fa(r.entityId)}</span> : ''}
-                </span>
-              ),
-            },
-          ]}
-        />
-        {list.data && <Pagination page={s.page} pageSize={50} total={list.data.total} onPage={s.setPage} />}
-      </Card>
-      {open && (
-        <Dialog
-          open
-          onClose={() => setOpen(null)}
-          title={`${ACTIONS[open.action] ?? open.action} — ${entityName(open.entity)}`}
-        >
-          <DescriptionList
-            columns={2}
-            items={[
-              { label: 'زمان', value: <JDateTime at={open.at} /> },
-              { label: 'کاربر', value: open.userName ?? 'سیستم' },
-              ...(open.entityId ? [{ label: 'شناسه', value: fa(open.entityId) }] : []),
-              ...Object.entries((open.data ?? {}) as Record<string, unknown>)
-                .filter(([k, v]) => DATA_LABEL[k] && (typeof v === 'string' || typeof v === 'number'))
-                .map(([k, v]) => ({
-                  label: DATA_LABEL[k]!,
-                  value: k === 'amount' || k === 'total' ? <Amount rial={Number(v)} label /> : fa(String(v)),
-                })),
-            ]}
-          />
-          {open.data != null && (
-            <details className="mt-4 text-sm">
-              <summary className="cursor-pointer text-ink-3">جزئیات فنی</summary>
-              <pre dir="ltr" className="mt-2 max-h-72 overflow-auto rounded-lg bg-surface-2 p-3 text-xs">
-                {JSON.stringify(open.data, null, 2)}
-              </pre>
-            </details>
-          )}
-        </Dialog>
-      )}
-    </>
   );
 }
 

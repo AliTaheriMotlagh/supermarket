@@ -1,7 +1,7 @@
 // Products (list, form with units, barcodes and price history), categories and coding, brands and
 // units, bulk repricing, and label printing.
 
-import { FolderTree, Plus, Printer, Save, Tag, Trash2, Upload } from 'lucide-react';
+import { FolderTree, ListPlus, Plus, Printer, Tag, Trash2, Upload } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { Brand, Category, PriceChange, Product, ProductRow, Unit } from '#contracts/catalog.ts';
@@ -38,8 +38,10 @@ import {
 import { CameraScanButton } from '../components/camera-scan.tsx';
 import { EntityPage } from '../components/crud.tsx';
 import { allPages, ExportButton } from '../components/export.tsx';
-import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
+import { BackLink, FormSection, SaveButtons, Toolbar } from '../components/page.tsx';
 import { ProductPicker } from '../components/pickers.tsx';
+import { QuickRows } from '../components/quick-rows.tsx';
+import { useAfterCreate, useFreshKey } from '../lib/after-create.ts';
 import { api } from '../lib/api.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
@@ -80,6 +82,7 @@ export function ProductsPage() {
   const s = useListState({ categoryId: null as number | null, status: 'active' });
   const categories = useCategoryOptions();
   const list = useApi<Page<ProductRow>>('/products', s.query);
+  const [bulk, setBulk] = useState(false);
   const columns: Column<ProductRow>[] = [
     { key: 'code', header: 'کد', cell: (p) => <span className="num text-ink-2">{fa(p.code)}</span> },
     {
@@ -165,12 +168,34 @@ export function ProductsPage() {
               >
                 ورود از اکسل
               </Button>
+              <Button
+                variant="secondary"
+                icon={<ListPlus className="size-4.5" />}
+                onClick={() => setBulk(true)}
+              >
+                تعریف چندتایی
+              </Button>
               <Button icon={<Plus className="size-4.5" />} onClick={() => nav('/products/new')}>
                 کالای جدید
               </Button>
             </>
           )
         }
+      />
+      <QuickRows
+        open={bulk}
+        onClose={() => setBulk(false)}
+        title="تعریف چند کالا با هم"
+        noun="کالا"
+        endpoint="/products/import"
+        columns={[
+          { key: 'name', label: 'نام کالا', required: true, width: 'min-w-48' },
+          { key: 'barcode', label: 'بارکد', kind: 'ltr' },
+          { key: 'salePrice', label: 'قیمت فروش (تومان)', kind: 'toman' },
+          { key: 'consumerPrice', label: 'قیمت مصرف‌کننده (تومان)', kind: 'toman' },
+          { key: 'unit', label: 'واحد (خالی: واحد پیش‌فرض)' },
+          { key: 'category', label: 'گروه' },
+        ]}
       />
       <Card padded={false}>
         <Toolbar>
@@ -273,13 +298,13 @@ const toForm = (p: Product): ProductForm => ({
 export function ProductPage() {
   const { id } = useParams();
   const isNew = id === 'new';
+  const fresh = useFreshKey();
   const product = useApi<Product>(isNew ? null : `/products/${id}`);
   if (!isNew && !product.data) return <div className="py-20 text-center text-ink-3">در حال بارگذاری…</div>;
-  return <ProductEditor key={product.data?.id ?? 'new'} product={product.data ?? null} />;
+  return <ProductEditor key={product.data?.id ?? fresh} product={product.data ?? null} />;
 }
 
 function ProductEditor({ product }: { product: Product | null }) {
-  const nav = useNavigate();
   const { can } = useSession();
   const [tab, setTab] = useState<'main' | 'units' | 'prices'>('main');
   const form = useForm<ProductForm>(product ? toForm(product) : BLANK);
@@ -290,8 +315,9 @@ function ProductEditor({ product }: { product: Product | null }) {
   const categories = useCategoryOptions();
   const history = useApi<PriceChange[]>(product ? `/products/${product.id}/prices` : null);
   const readOnly = !can('catalog.write');
+  const created = useAfterCreate();
   const save = useAction(
-    () => {
+    (_again: boolean) => {
       const body = {
         ...v,
         code: v.code || undefined,
@@ -305,9 +331,14 @@ function ProductEditor({ product }: { product: Product | null }) {
         : api.post<{ id: number }>('/products', body);
     },
     {
-      success: 'کالا ذخیره شد',
+      success: product ? 'کالا ذخیره شد' : undefined,
       onError: form.fail,
-      onSuccess: (r) => !product && nav(`/products/${r.id}`, { replace: true }),
+      onSuccess: (r, again) =>
+        !product &&
+        created(
+          { noun: 'کالا', name: v.name, list: '/products', open: `/products/${r.id}` },
+          again ? 'new' : undefined,
+        ),
     },
   );
   const baseUnit = units.find((u) => u.id === v.unitId);
@@ -327,13 +358,7 @@ function ProductEditor({ product }: { product: Product | null }) {
         }
         actions={
           !readOnly && (
-            <Button
-              icon={<Save className="size-4.5" />}
-              loading={save.isPending}
-              onClick={() => save.mutate(undefined)}
-            >
-              ذخیره
-            </Button>
+            <SaveButtons creating={!product} busy={save.isPending} save={(again) => save.mutate(again)} />
           )
         }
       />

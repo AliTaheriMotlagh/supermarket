@@ -4,10 +4,17 @@
  * `resolve(token)` is on the hot path of every request and is cached for 30 seconds.
  */
 
-import { and, count, desc, eq, gt, ilike, lt, or, sql } from 'drizzle-orm';
-import type { AuditEntry, Me, Role, User } from '#contracts/auth.ts';
-import { ChangePasswordInput, LoginInput, RoleInput, UserInput } from '#contracts/auth.ts';
-import type { ListQuery, Page } from '#contracts/common.ts';
+import { and, asc, count, desc, eq, gt, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import type { AuditEntry, AuditQuery, Me, Role, User } from '#contracts/auth.ts';
+import {
+  AUDIT_ACTIONS,
+  AUDIT_ENTITIES,
+  ChangePasswordInput,
+  LoginInput,
+  RoleInput,
+  UserInput,
+} from '#contracts/auth.ts';
+import type { Page } from '#contracts/common.ts';
 import { DEFAULT_ROLES, type Permission } from '#contracts/permissions.ts';
 import {
   DashboardLayout,
@@ -17,6 +24,8 @@ import {
 } from '#contracts/preferences.ts';
 import { containing, type Db } from '#db/client.ts';
 import { auditLog, roles, sessions, users } from '#db/schema.ts';
+import { TEHRAN } from '#iran/jalali.ts';
+import { normalizeFa, toEnDigits } from '#iran/text.ts';
 import type { Actor } from '#platform/actor.ts';
 import { audit } from '#platform/audit.ts';
 import { LruCache } from '#platform/cache.ts';
@@ -276,16 +285,42 @@ export function createAuth({ db }: { db: Db }) {
 
     roleIdByCode,
 
-    async auditLog(query: ListQuery & { entity?: string }): Promise<Page<AuditEntry>> {
+    /** The people who appear in the log, for its filter. */
+    async auditUsers(): Promise<{ id: number; name: string }[]> {
+      return db
+        .selectDistinct({ id: users.id, name: users.fullName })
+        .from(auditLog)
+        .innerJoin(users, eq(users.id, auditLog.userId))
+        .orderBy(asc(users.fullName));
+    },
+
+    async auditLog(query: AuditQuery): Promise<Page<AuditEntry>> {
+      // Each word must match: a Persian word finds the actions and records it names, besides users
+      // and the recorded data, so «ایجاد شخص» lists the people added.
+      const words = (query.q ?? '').trim().split(/\s+/).filter(Boolean);
+      const actionLabels = Object.entries(AUDIT_ACTIONS).map(([k, v]) => [k, v.label] as const);
+      const named = (labels: (readonly [string, string])[], word: string) =>
+        labels.filter(([, l]) => normalizeFa(l).includes(normalizeFa(word))).map(([k]) => k);
+      const matches = (word: string) => {
+        const actions = named(actionLabels, word);
+        const entities = named(Object.entries(AUDIT_ENTITIES), word);
+        return or(
+          ilike(auditLog.action, containing(word)),
+          ilike(auditLog.entity, containing(word)),
+          ilike(users.fullName, containing(word)),
+          ilike(sql`${auditLog.data}::text`, containing(toEnDigits(word))),
+          actions.length ? inArray(auditLog.action, actions) : undefined,
+          entities.length ? inArray(auditLog.entity, entities) : undefined,
+        );
+      };
       const where = and(
         query.entity ? eq(auditLog.entity, query.entity) : undefined,
-        query.q?.trim()
-          ? or(
-              ilike(auditLog.action, containing(query.q)),
-              ilike(auditLog.entity, containing(query.q)),
-              ilike(users.fullName, containing(query.q)),
-            )
-          : undefined,
+        query.entityId ? eq(auditLog.entityId, query.entityId) : undefined,
+        query.action ? eq(auditLog.action, query.action) : undefined,
+        query.userId ? eq(auditLog.userId, query.userId) : undefined,
+        query.from ? sql`(${auditLog.at} at time zone ${TEHRAN})::date >= ${query.from}::date` : undefined,
+        query.to ? sql`(${auditLog.at} at time zone ${TEHRAN})::date <= ${query.to}::date` : undefined,
+        ...words.map(matches),
       );
       const [total] = await db
         .select({ n: count() })
@@ -296,6 +331,7 @@ export function createAuth({ db }: { db: Db }) {
         .select({
           id: auditLog.id,
           at: sql<string>`${auditLog.at}`,
+          userId: auditLog.userId,
           userName: users.fullName,
           action: auditLog.action,
           entity: auditLog.entity,

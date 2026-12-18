@@ -263,6 +263,34 @@ describe('store pictures', () => {
   });
 });
 
+describe('event log', () => {
+  test('finds entries by Persian words, action, person and day', async () => {
+    const admin = await login('admin', 'admin1234');
+    const { id } = (
+      await call('POST', '/api/parties', {
+        cookie: admin,
+        body: { name: 'نمایشگاه رویداد', isCustomer: true },
+      })
+    ).json;
+    const find = async (query: string) =>
+      (await call('GET', `/api/audit?${query}`, { cookie: admin })).json as {
+        rows: { action: string; entity: string; entityId: string; userId: number | null }[];
+      };
+    const added = await find(`q=${encodeURIComponent('ایجاد شخص')}`);
+    expect(added.rows.some((r) => r.entity === 'party' && r.entityId === String(id))).toBe(true);
+    expect(added.rows.every((r) => r.entity === 'party' && r.action === 'create')).toBe(true);
+    const byName = await find(`q=${encodeURIComponent('نمایشگاه رویداد')}`);
+    expect(byName.rows[0]).toMatchObject({ entity: 'party', entityId: String(id), action: 'create' });
+
+    const users = (await call('GET', '/api/audit/users', { cookie: admin })).json as { id: number }[];
+    const me = byName.rows[0]!.userId!;
+    expect(users.map((u) => u.id)).toContain(me);
+    expect((await find(`userId=${me}&entity=party&entityId=${id}`)).rows).toHaveLength(1);
+    expect((await find(`from=2000-01-01&to=2000-01-02`)).rows).toHaveLength(0);
+    expect((await call('GET', '/api/audit?from=fardaa', { cookie: admin })).status).toBe(400);
+  });
+});
+
 describe('posting accounts', () => {
   test('change only through the accounting settings, which check them', async () => {
     const admin = await login('admin', 'admin1234');

@@ -37,6 +37,7 @@ const accounting = () => import('./pages/accounting.tsx');
 const reports = () => import('./pages/reports.tsx');
 const finance = () => import('./pages/reports-finance.tsx');
 const admin = () => import('./pages/admin.tsx');
+const audit = () => import('./pages/audit.tsx');
 const printSettings = () => import('./pages/print-settings.tsx');
 const moadian = () => import('./pages/moadian.tsx');
 const online = () => import('./pages/online.tsx');
@@ -155,7 +156,7 @@ const router = createBrowserRouter([
           { path: 'print-settings', lazy: page(printSettings, 'PrintSettingsPage') },
           { path: 'registers', lazy: page(admin, 'RegistersPage') },
           { path: 'users', lazy: page(admin, 'UsersPage') },
-          { path: 'audit', lazy: page(admin, 'AuditPage') },
+          { path: 'audit', lazy: page(audit, 'AuditPage') },
           { path: 'devices', lazy: page(() => import('./pages/devices.tsx'), 'DevicesPage') },
           { path: 'no-access', lazy: page(admin, 'NoAccessPage') },
           { path: '*', lazy: page(admin, 'NotFoundPage') },

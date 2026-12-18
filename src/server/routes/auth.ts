@@ -2,8 +2,9 @@
 
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { AuditQuery } from '#contracts/auth.ts';
 import type { System } from '#system/index.ts';
-import { actor, body, type Env, idParam, params, perm, SESSION_COOKIE } from '../http.ts';
+import { actor, body, type Env, idParam, perm, SESSION_COOKIE } from '../http.ts';
 
 export function authRoutes({ auth }: System, { secureCookies = false } = {}) {
   return new Hono<Env>()
@@ -49,15 +50,8 @@ export function authRoutes({ auth }: System, { secureCookies = false } = {}) {
       await auth.updateRole(actor(c), idParam(c), await body(c));
       return c.json({ ok: true });
     })
-    .get('/audit', perm('audit.read'), async (c) => {
-      const q = params(c);
-      return c.json(
-        await auth.auditLog({
-          q: q.q,
-          entity: q.entity,
-          page: Number(q.page ?? 1),
-          pageSize: Math.min(Number(q.pageSize ?? 50), 500),
-        }),
-      );
-    });
+    .get('/audit/users', perm('audit.read'), async (c) => c.json(await auth.auditUsers()))
+    .get('/audit', perm('audit.read'), async (c) =>
+      c.json(await auth.auditLog(AuditQuery.parse(c.req.query()))),
+    );
 }

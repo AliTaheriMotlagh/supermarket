@@ -16,11 +16,17 @@ export const WIDGETS = {
   lowStock: 'کالاهای زیر حداقل موجودی',
   cheques: 'چک‌های نزدیک سررسید',
   tasks: 'کارهای امروز',
+  custom: 'ویجت سفارشی (فرمول)',
 } as const;
 export type WidgetType = keyof typeof WIDGETS;
 
-/** How a widget's figures are drawn. «سهم از کل» is a bar split into parts (what a donut would show). */
+/**
+ * How a widget's figures are drawn. «سهم از کل» is a bar split into parts (what a donut would show);
+ * «عدد» is one figure with its change and trend; «نسبت به هدف» a meter against a target.
+ */
 export const CHARTS = {
+  number: 'عدد',
+  meter: 'نسبت به هدف',
   line: 'خطی',
   area: 'سطحی',
   column: 'ستونی',
@@ -34,6 +40,25 @@ export type ChartType = keyof typeof CHARTS;
 export const WIDGET_SIZES = { s: 'کوچک', m: 'متوسط', l: 'تمام عرض' } as const;
 export type WidgetSize = keyof typeof WIDGET_SIZES;
 
+/** How a custom widget's figure reads. */
+export const FORMATS = { money: 'مبلغ (تومان)', number: 'عدد', percent: 'درصد' } as const;
+export type FigureFormat = keyof typeof FORMATS;
+
+/** Days, weeks or months on a custom widget's chart. */
+export const GROUPS = { day: 'روزانه', week: 'هفتگی', month: 'ماهانه' } as const;
+export type Group = keyof typeof GROUPS;
+
+/** Tones a rule can give a figure: they show with an icon and a word, never colour alone. */
+export const TONES = { good: 'خوب', warn: 'هشدار', bad: 'بد' } as const;
+export type Tone = keyof typeof TONES;
+
+export const Rule = z.object({
+  op: z.enum(['lt', 'gt']),
+  value: z.number().finite(),
+  tone: z.enum(['good', 'warn', 'bad']),
+});
+export type Rule = z.infer<typeof Rule>;
+
 const keys = <T extends string>(o: Record<T, unknown>) => Object.keys(o) as [T, ...T[]];
 
 export const Widget = z.object({
@@ -44,6 +69,18 @@ export const Widget = z.object({
   period: z.enum(keys<PeriodKey>(PERIODS)).optional(),
   by: z.enum(keys<BreakdownBy>(BREAKDOWNS)).optional(),
   side: z.enum(['receivable', 'payable']).optional(),
+  /** The user's own name for the widget. */
+  title: z.string().trim().max(60).optional(),
+  /** A custom widget's formula over the store's figures (dashboard/formula.ts). */
+  formula: z.string().max(300).optional(),
+  format: z.enum(keys(FORMATS)).optional(),
+  group: z.enum(keys(GROUPS)).optional(),
+  /** What a meter measures against. */
+  target: z.number().finite().positive().optional(),
+  /** Show the change from the period before. */
+  compare: z.boolean().optional(),
+  /** Tones for the figure: the first rule that holds wins. */
+  rules: z.array(Rule).max(4).optional(),
 });
 export type Widget = z.infer<typeof Widget>;
 

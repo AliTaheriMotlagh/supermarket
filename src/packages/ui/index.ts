@@ -42,6 +42,7 @@ export {
   Tabs,
   TextArea,
   TextInput,
+  TileChoices,
   type Tone,
 } from './lib/core.tsx';
 export { type Column, DataTable, Pagination, Picker, type PickerOption, SearchBox } from './lib/data.tsx';

@@ -305,6 +305,26 @@
     box-shadow: 0 0 0 3px var(--focus);
   }
 }
+/* A side panel sliding in from the page's end (left in Persian), or up from the bottom on a phone. */
+@keyframes panel-in {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(32px);
+    opacity: 0;
+  }
+}
+/* A widget or card that was just added: rises into place. */
+@keyframes rise-in {
+  from {
+    transform: translateY(12px) scale(0.98);
+    opacity: 0;
+  }
+}
 /* The camera's scan line sweeping the frame. */
 @keyframes scan-sweep {
   from {
@@ -338,6 +358,17 @@
   }
   .animate-toast-timer {
     animation: toast-timer linear forwards;
+  }
+  .animate-panel-in {
+    animation: panel-in 0.24s cubic-bezier(0.2, 0, 0, 1) backwards;
+  }
+  @media (width < 48rem) {
+    .animate-panel-in {
+      animation-name: sheet-in;
+    }
+  }
+  .animate-rise-in {
+    animation: rise-in 0.32s cubic-bezier(0.2, 0, 0, 1) backwards;
   }
   .animate-settle {
     animation: settle 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;

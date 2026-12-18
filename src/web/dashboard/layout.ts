@@ -12,6 +12,7 @@ import {
 } from '#contracts/preferences.ts';
 import { BREAKDOWNS, type BreakdownBy } from '#contracts/reports.ts';
 import { PERIODS, type PeriodKey } from '#iran/jalali.ts';
+import { isDaily, tryParse } from './formula.ts';
 
 /** What a kind of widget can be set to; the first chart and the period are its defaults. */
 export type WidgetSpec = {
@@ -34,14 +35,24 @@ export const SPECS: Record<WidgetType, WidgetSpec> = {
   lowStock: { charts: [], size: 's' },
   cheques: { charts: [], size: 's' },
   tasks: { charts: [], size: 's' },
+  custom: { charts: ['number', 'line', 'area', 'column', 'meter', 'table'], period: 'month', size: 's' },
 };
+
+/** A new custom widget's formula: the average receipt. */
+export const DEFAULT_FORMULA = 'فروش / رسید';
 
 /** Dimensions in a natural order (hours, weekdays) read best as columns in that order. */
 export const ORDERED_BY: BreakdownBy[] = ['hour', 'weekday'];
 
 /** The charts a widget can be drawn as: hours and weekdays keep their order, as columns or a table. */
 function chartsOf(w: Widget): ChartType[] {
-  return w.type === 'breakdown' && ORDERED_BY.includes(byOf(w)) ? ['column', 'table'] : SPECS[w.type].charts;
+  if (w.type === 'breakdown' && ORDERED_BY.includes(byOf(w))) return ['column', 'table'];
+  // Balances are known only as of now: a formula with them is one figure, not a trend.
+  if (w.type === 'custom') {
+    const { expr } = tryParse(w.formula ?? DEFAULT_FORMULA);
+    if (expr && !isDaily(expr)) return ['number', 'meter'];
+  }
+  return SPECS[w.type].charts;
 }
 
 /** The chart a widget is drawn as: its own choice if it can be drawn so, else the first it can. */
@@ -62,6 +73,7 @@ export function byOf(w: Widget): BreakdownBy {
 
 /** «فروش بر حسب کالا — ۷ روز اخیر» and the like. */
 export function titleOf(w: Widget): string {
+  if (w.title?.trim()) return w.title.trim();
   switch (w.type) {
     case 'breakdown': {
       const by = byOf(w);
@@ -83,7 +95,7 @@ export function subtitleOf(w: Widget): string | null {
 
 let seq = 0;
 /** A fresh id for a new widget, unique within the layout. */
-export function newId(list: { id: string }[]): string {
+export function newId(list: readonly { id: string }[]): string {
   const taken = new Set(list.map((w) => w.id));
   let id: string;
   do id = `w${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -91,7 +103,11 @@ export function newId(list: { id: string }[]): string {
   return id;
 }
 
-export function newWidget(type: WidgetType, list: { id: string }[], over: Partial<Widget> = {}): Widget {
+export function newWidget(
+  type: WidgetType,
+  list: readonly { id: string }[],
+  over: Partial<Widget> = {},
+): Widget {
   const spec = SPECS[type];
   return {
     id: newId(list),
@@ -101,6 +117,9 @@ export function newWidget(type: WidgetType, list: { id: string }[], over: Partia
     ...(spec.period ? { period: spec.period } : {}),
     ...(spec.by ? { by: spec.by } : {}),
     ...(spec.side ? { side: spec.side } : {}),
+    ...(type === 'custom'
+      ? { formula: DEFAULT_FORMULA, format: 'money' as const, group: 'day' as const, compare: true }
+      : {}),
     ...over,
   };
 }
@@ -157,6 +176,14 @@ export function dropTarget(boxes: Box[], dragged: string, x: number, y: number):
   });
   if (best < 0 || boxes[best]!.id === dragged) return null;
   return best;
+}
+
+/** A copy of a widget, placed right after it. */
+export function duplicate(list: readonly Widget[], id: string): Widget[] {
+  const at = list.findIndex((w) => w.id === id);
+  if (at < 0) return [...list];
+  const copy = { ...list[at]!, id: newId(list) };
+  return [...list.slice(0, at + 1), copy, ...list.slice(at + 1)];
 }
 
 /** Labels of the chart choices a widget offers. */

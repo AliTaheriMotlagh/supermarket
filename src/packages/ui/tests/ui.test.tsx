@@ -299,4 +299,50 @@ describe('Picker', () => {
     await userEvent.click(screen.getByRole('textbox', { name: 'دیگر' }));
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
   });
+
+  it('is worked from the keyboard alone: arrows go round, Tab takes the highlighted match', async () => {
+    const onPick = vi.fn();
+    render(
+      <>
+        <label htmlFor="who">مشتری</label>
+        <Picker
+          id="who"
+          selected={null}
+          onPick={onPick}
+          search={async () => [
+            { id: 1, label: 'آقای محمدی' },
+            { id: 2, label: 'آقای کریمی' },
+          ]}
+        />
+        <input aria-label="بعدی" />
+      </>,
+    );
+    const box = screen.getByRole('combobox', { name: 'مشتری' });
+    await userEvent.type(box, 'آقا');
+    await screen.findByRole('option', { name: 'آقای کریمی' });
+    await userEvent.keyboard('{ArrowUp}');
+    expect(box.getAttribute('aria-activedescendant')).toBe(
+      screen.getByRole('option', { name: 'آقای کریمی' }).id,
+    );
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('option', { name: 'آقای محمدی' }).getAttribute('aria-selected')).toBe('true');
+    await userEvent.tab();
+    expect(onPick).toHaveBeenCalledWith({ id: 1, label: 'آقای محمدی' });
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'بعدی' }));
+  });
+
+  it('says the search failed rather than that nothing was found', async () => {
+    render(
+      <Picker
+        selected={null}
+        onPick={() => {}}
+        search={async () => {
+          throw new Error('offline');
+        }}
+      />,
+    );
+    await userEvent.type(screen.getByRole('combobox'), 'محمد');
+    expect(await screen.findByText(/جستجو انجام نشد/)).toBeTruthy();
+    expect(screen.queryByText('موردی یافت نشد')).toBeNull();
+  });
 });

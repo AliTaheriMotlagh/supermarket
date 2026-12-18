@@ -277,6 +277,7 @@ export function Picker({
   const [options, setOptions] = useState<PickerOption[]>([]);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const listId = useId();
   const searchRef = useRef(search);
   searchRef.current = search;
@@ -298,12 +299,21 @@ export function Picker({
         const found = await searchRef.current(q);
         if (live) {
           setOptions(found);
+          setFailed(false);
           setActive(0);
           optionsFor.current = q;
           if (enterWaiting.current) {
             enterWaiting.current = false;
             if (found[0]) pickRef.current(found[0]);
           }
+        }
+      } catch {
+        // Offline or the server refused: say so in the list rather than «nothing found».
+        if (live) {
+          setOptions([]);
+          setFailed(true);
+          optionsFor.current = null;
+          enterWaiting.current = false;
         }
       } finally {
         if (live) setBusy(false);
@@ -322,20 +332,35 @@ export function Picker({
   };
   pickRef.current = pick;
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    const last = Math.max(options.length - 1, 0);
     if (e.key === 'ArrowDown' && !editing) {
       e.preventDefault();
       setEditing(true);
-    } else if (e.key === 'ArrowDown') {
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((a) => Math.min(a + 1, options.length - 1));
-    } else if (e.key === 'ArrowUp') {
+      // Past either end the highlight goes round to the other.
+      setActive((a) => (e.key === 'ArrowDown' ? (a >= last ? 0 : a + 1) : a <= 0 ? last : a - 1));
+    } else if (e.key === 'PageDown' && editing) {
       e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
+      setActive((a) => Math.min(a + 6, last));
+    } else if (e.key === 'PageUp' && editing) {
+      e.preventDefault();
+      setActive((a) => Math.max(a - 6, 0));
     } else if (e.key === 'Enter' && editing && q !== '' && optionsFor.current !== q) {
       e.preventDefault();
       enterWaiting.current = true;
     } else if (e.key === 'Enter' && editing && options[active]) {
       e.preventDefault();
+      pick(options[active]!);
+    } else if (
+      e.key === 'Tab' &&
+      !e.shiftKey &&
+      editing &&
+      q !== '' &&
+      optionsFor.current === q &&
+      options[active]
+    ) {
+      // Typed, then Tab to the next field: the highlighted match is taken, as in accounting apps.
       pick(options[active]!);
     } else if (e.key === 'Escape' && editing) {
       e.stopPropagation();
@@ -351,6 +376,8 @@ export function Picker({
         role="combobox"
         aria-expanded={editing}
         aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={editing && options[active] ? `${listId}-${active}` : undefined}
         aria-invalid={invalid || undefined}
         autoComplete="off"
         autoFocus={autoFocus}
@@ -389,11 +416,15 @@ export function Picker({
             </div>
           )}
           {!busy && options.length === 0 && (
-            <div className="px-3 py-2 text-sm text-ink-3">موردی یافت نشد</div>
+            <div className={cx('px-3 py-2 text-sm', failed ? 'text-bad-ink' : 'text-ink-3')}>
+              {failed ? 'جستجو انجام نشد؛ اتصال را بررسی کنید و دوباره بنویسید' : 'موردی یافت نشد'}
+            </div>
           )}
           {options.map((o, i) => (
             <div
               key={o.id}
+              id={`${listId}-${i}`}
+              ref={i === active ? (el) => el?.scrollIntoView?.({ block: 'nearest' }) : undefined}
               role="option"
               tabIndex={-1}
               aria-selected={i === active}

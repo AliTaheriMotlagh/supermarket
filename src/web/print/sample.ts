@@ -1,7 +1,7 @@
 // A made-up sale for the print settings preview and its sample print: a few everyday lines with a
 // discount, VAT and two payments, so every part of a receipt and an invoice shows.
 
-import type { SaleDetail } from '#contracts/sales.ts';
+import type { Quote, SaleDetail } from '#contracts/sales.ts';
 
 const line = (
   lineNo: number,
@@ -70,5 +70,39 @@ export function sampleSale(channel: 'pos' | 'invoice'): SaleDetail {
     ],
     voucherId: null,
     note: null,
+  };
+}
+
+/** The same lines as a quote for a customer, valid for a week. */
+export function sampleQuote(): Quote {
+  const today = new Date();
+  const week = new Date(today.getTime() + 7 * 86_400_000);
+  return {
+    id: 0,
+    number: 87,
+    date: today.toISOString().slice(0, 10),
+    validUntil: week.toISOString().slice(0, 10),
+    customerId: 0,
+    customerName: 'رستوران نمونه',
+    status: 'open',
+    invoiceDiscount: 0,
+    base: sum('gross') - sum('discount'),
+    vat: sum('vat'),
+    total: sum('total'),
+    saleId: null,
+    saleNumber: null,
+    note: null,
+    lines: lines.map((l) => ({
+      productId: l.productId,
+      productName: l.name,
+      productCode: l.code,
+      unitId: null,
+      unitName: l.unitName,
+      qty: l.qty,
+      unitPrice: l.unitPrice,
+      discount: l.discount,
+      vat: l.vat,
+      total: l.total,
+    })),
   };
 }

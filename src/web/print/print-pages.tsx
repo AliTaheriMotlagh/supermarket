@@ -12,7 +12,7 @@ import type { OnlineOrder } from '#contracts/online.ts';
 import type { Party } from '#contracts/parties.ts';
 import type { Purchase } from '#contracts/purchasing.ts';
 import { PAYMENT_METHODS, type Quote, type SaleDetail, type ShiftSummary } from '#contracts/sales.ts';
-import type { Settings } from '#contracts/settings.ts';
+import type { PrintTemplate, Settings } from '#contracts/settings.ts';
 import type { TreasuryDoc } from '#contracts/treasury.ts';
 import { formatJalali, formatJalaliDateTime } from '#iran/jalali.ts';
 import { formatMoney, lineAmount } from '#iran/money.ts';
@@ -25,6 +25,7 @@ import { LABEL_SIZES, type LabelItem, readLabelJob, TEST_BARCODE } from '../lib/
 import { readTableJob } from '../lib/print-job.ts';
 import { useSession } from '../lib/session.tsx';
 import {
+  accentStyle,
   documentPage,
   documentStyle,
   PRODUCT_CODE,
@@ -33,7 +34,7 @@ import {
   usePrintLayout,
   useStorePrintLayout,
 } from './layout.tsx';
-import { sampleSale } from './sample.ts';
+import { sampleQuote, sampleSale } from './sample.ts';
 
 const money = (rial: number) => formatMoney(rial, { label: false });
 
@@ -157,7 +158,7 @@ export function Receipt({
         )}
         <div className="text-[1.35em] font-black">{s.name}</div>
         {layout.receiptHeader && <div>{fa(layout.receiptHeader)}</div>}
-        {s.address && <div>{s.address}</div>}
+        {s.address && !layout.receiptCompact && <div>{s.address}</div>}
         {s.phone && <div className="num">تلفن: {fa(s.phone)}</div>}
         {s.economicCode && <div className="num">کد اقتصادی: {fa(s.economicCode)}</div>}
       </header>
@@ -180,31 +181,35 @@ export function Receipt({
           </span>
         </div>
       )}
-      <table className="mt-1 w-full border-y border-dashed border-black">
-        <thead>
-          <tr className="border-b border-dashed border-black">
-            <th className="text-start font-bold">کالا</th>
-            <th className="text-end font-bold">مبلغ</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sale.lines.map((l) => (
-            <tr key={l.id} className="align-top">
-              <td className="py-0.5">
-                <div>
-                  {layout.receiptProductCode && <span className="num">{fa(l.code)} · </span>}
-                  {l.name}
-                </div>
-                <div className="num text-[0.9em]">
-                  {fa(formatQty(l.qty))} {l.unitName} × {money(l.unitPrice)}
-                  {l.discount > 0 && ` − تخفیف ${money(l.discount)}`}
-                </div>
-              </td>
-              <td className="num py-0.5 text-end">{money(l.total)}</td>
+      {layout.receiptCompact ? (
+        <CompactLines lines={sale.lines} codes={layout.receiptProductCode} />
+      ) : (
+        <table className="mt-1 w-full border-y border-dashed border-black">
+          <thead>
+            <tr className="border-b border-dashed border-black">
+              <th className="text-start font-bold">کالا</th>
+              <th className="text-end font-bold">مبلغ</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {sale.lines.map((l) => (
+              <tr key={l.id} className="align-top">
+                <td className="py-0.5">
+                  <div>
+                    {layout.receiptProductCode && <span className="num">{fa(l.code)} · </span>}
+                    {l.name}
+                  </div>
+                  <div className="num text-[0.9em]">
+                    {fa(formatQty(l.qty))} {l.unitName} × {money(l.unitPrice)}
+                    {l.discount > 0 && ` − تخفیف ${money(l.discount)}`}
+                  </div>
+                </td>
+                <td className="num py-0.5 text-end">{money(l.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <dl className="mt-1 flex flex-col">
         <Line label="جمع کل" value={money(sale.gross)} />
         {sale.discount > 0 && <Line label="تخفیف" value={money(sale.discount)} />}
@@ -217,12 +222,13 @@ export function Receipt({
           <dt>{isReturn ? 'مبلغ برگشتی' : 'قابل پرداخت'}</dt>
           <dd className="num">{money(sale.total)} تومان</dd>
         </div>
-        {sale.payments.map((p, i) => (
-          <Line key={i} label={PAYMENT_METHODS[p.method]} value={money(p.amount)} />
-        ))}
-        {sale.change > 0 && <Line label="باقی پول" value={money(sale.change)} />}
+        {layout.receiptPayments &&
+          sale.payments.map((p, i) => (
+            <Line key={i} label={PAYMENT_METHODS[p.method]} value={money(p.amount)} />
+          ))}
+        {layout.receiptPayments && sale.change > 0 && <Line label="باقی پول" value={money(sale.change)} />}
       </dl>
-      {sale.savings > 0 && (
+      {layout.receiptSavings && sale.savings > 0 && (
         <p className="mt-1 border border-black px-1 text-center font-bold">
           سود شما از این خرید: {money(sale.savings)} تومان
         </p>
@@ -234,6 +240,33 @@ export function Receipt({
       )}
       {s.receiptFooter && <p className="mt-1 text-center">{s.receiptFooter}</p>}
     </article>
+  );
+}
+
+/** The compact receipt's lines: one row each, with the quantity in its own column. */
+function CompactLines({ lines, codes }: { lines: SaleDetail['lines']; codes: boolean }) {
+  return (
+    <table className="mt-1 w-full border-y border-dashed border-black">
+      <thead>
+        <tr className="border-b border-dashed border-black">
+          <th className="text-start font-bold">کالا</th>
+          <th className="px-1 text-center font-bold">تعداد</th>
+          <th className="text-end font-bold">مبلغ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((l) => (
+          <tr key={l.id} className="align-top">
+            <td>
+              {codes && <span className="num">{fa(l.code)} · </span>}
+              {l.name}
+            </td>
+            <td className="num px-1 text-center whitespace-nowrap">{fa(formatQty(l.qty))}</td>
+            <td className="num text-end">{money(l.total)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -259,7 +292,9 @@ export function InvoiceA4({
   taxid: string | null;
 }) {
   const s = settings.store;
+  const layout = usePrintLayout();
   const title = sale.kind === 'return' ? 'صورتحساب برگشت از فروش' : 'صورتحساب فروش کالا و خدمات';
+  const buyer = !!customer || !!sale.customerName || layout.buyerBox === 'always';
   return (
     <A4 title={title} number={sale.number} date={sale.date} storeName={s.name} taxid={taxid}>
       <PartyBox
@@ -274,17 +309,19 @@ export function InvoiceA4({
           ['نشانی', s.address],
         ]}
       />
-      <PartyBox
-        title="مشخصات خریدار"
-        rows={[
-          ['نام', customer?.name ?? sale.customerName ?? ''],
-          ['کد / شناسه ملی', customer?.nationalId ?? ''],
-          ['کد اقتصادی', customer?.economicCode ?? ''],
-          ['کد پستی', customer?.postalCode ?? ''],
-          ['تلفن', customer?.mobile ?? customer?.phone ?? ''],
-          ['نشانی', customer?.address ?? ''],
-        ]}
-      />
+      {buyer && (
+        <PartyBox
+          title="مشخصات خریدار"
+          rows={[
+            ['نام', customer?.name ?? sale.customerName ?? ''],
+            ['کد / شناسه ملی', customer?.nationalId ?? ''],
+            ['کد اقتصادی', customer?.economicCode ?? ''],
+            ['کد پستی', customer?.postalCode ?? ''],
+            ['تلفن', customer?.mobile ?? customer?.phone ?? ''],
+            ['نشانی', customer?.address ?? ''],
+          ]}
+        />
+      )}
       <DocTable
         head={[
           'ردیف',
@@ -345,7 +382,7 @@ export function QuotePrint() {
   );
 }
 
-function QuoteA4({ q, settings, customer }: { q: Quote; settings: Settings; customer: Party | null }) {
+export function QuoteA4({ q, settings, customer }: { q: Quote; settings: Settings; customer: Party | null }) {
   const s = settings.store;
   const lines = q.lines.map((l) => {
     const gross = lineAmount(l.unitPrice, l.qty);
@@ -446,46 +483,98 @@ function A4({
   children: ReactNode;
 }) {
   const layout = usePrintLayout();
+  const modern = layout.template === 'modern';
+  const centered = layout.headerAlign === 'center';
+  const store = (
+    <div className={cx('flex items-center gap-2 font-bold', centered && 'flex-col gap-1 text-sm')}>
+      {layout.logoUrl && (
+        <img src={layout.logoUrl} alt="" className="max-h-[16mm] max-w-[30mm] object-contain" />
+      )}
+      <span>{storeName}</span>
+    </div>
+  );
+  const facts = (
+    <div className={cx(centered ? 'flex flex-wrap justify-center gap-x-6' : 'text-end')}>
+      <div>
+        شماره: <span className="num font-bold">{fa(number)}</span>
+      </div>
+      <div>
+        تاریخ: <span className="num">{formatJalali(date)}</span>
+      </div>
+      {taxid && (
+        <div>
+          شماره مالیاتی:{' '}
+          <span dir="ltr" className="num">
+            {taxid}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+  const heading = (
+    <h1
+      className={cx(
+        'text-center text-base font-black',
+        modern ? 'rounded bg-(--accent) px-3 py-1 text-white' : 'text-(--accent)',
+      )}
+    >
+      {title}
+    </h1>
+  );
   return (
     <article
-      style={widthMm ? sheetStyle(layout, widthMm) : documentStyle(layout)}
+      data-template={layout.template}
+      style={{ ...(widthMm ? sheetStyle(layout, widthMm) : documentStyle(layout)), ...accentStyle(layout) }}
       className="mx-auto my-4 flex w-(--sheet) flex-col gap-3 bg-white p-[10mm] text-[11px] text-black shadow-pop print:my-0 print:w-auto print:p-0 print:shadow-none"
     >
-      <header className="grid grid-cols-3 items-center border-b-2 border-black pb-2">
-        <div className="flex items-center gap-2 font-bold">
-          {layout.logoUrl && (
-            <img src={layout.logoUrl} alt="" className="max-h-[16mm] max-w-[30mm] object-contain" />
+      {centered ? (
+        <header
+          className={cx(
+            'flex flex-col items-center gap-1.5 pb-2',
+            layout.template === 'minimal' ? 'border-b border-(--accent)' : 'border-b-2 border-(--accent)',
           )}
-          <span>{storeName}</span>
-        </div>
-        <h1 className="text-center text-base font-black">{title}</h1>
-        <div className="text-end">
-          <div>
-            شماره: <span className="num font-bold">{fa(number)}</span>
-          </div>
-          <div>
-            تاریخ: <span className="num">{formatJalali(date)}</span>
-          </div>
-          {taxid && (
-            <div>
-              شماره مالیاتی:{' '}
-              <span dir="ltr" className="num">
-                {taxid}
-              </span>
-            </div>
+        >
+          {store}
+          {heading}
+          {facts}
+        </header>
+      ) : (
+        <header
+          className={cx(
+            'grid grid-cols-3 items-center pb-2',
+            layout.template === 'minimal' ? 'border-b border-(--accent)' : 'border-b-2 border-(--accent)',
           )}
-        </div>
-      </header>
+        >
+          {store}
+          {heading}
+          {facts}
+        </header>
+      )}
       {children}
     </article>
   );
 }
 
 function PartyBox({ title, rows }: { title: string; rows: [string, string | null | undefined][] }) {
+  const { template } = usePrintLayout();
   return (
-    <section className="rounded border border-black">
-      <h2 className="border-b border-black bg-neutral-100 px-2 py-0.5 font-bold">{title}</h2>
-      <dl className="grid grid-cols-3 gap-x-4 gap-y-0.5 px-2 py-1">
+    <section
+      className={cx(
+        template === 'classic' && 'rounded border border-black',
+        template === 'modern' && 'overflow-hidden rounded-md border border-(--accent)/40',
+      )}
+    >
+      <h2
+        className={cx(
+          'px-2 py-0.5 font-bold',
+          template === 'classic' && 'border-b border-black bg-neutral-100',
+          template === 'modern' && 'bg-(--accent)/10 text-(--accent)',
+          template === 'minimal' && 'border-b border-neutral-300 px-0 text-(--accent)',
+        )}
+      >
+        {title}
+      </h2>
+      <dl className={cx('grid grid-cols-3 gap-x-4 gap-y-0.5 py-1', template === 'minimal' ? 'px-0' : 'px-2')}>
         {rows.map(([k, v]) => (
           <div key={k} className={cx('flex gap-1', k === 'نشانی' && 'col-span-3')}>
             <dt className="text-neutral-600">{k}:</dt>
@@ -508,12 +597,13 @@ function DocTable(props: { head: string[]; rows: ReactNode[][]; foot?: ReactNode
   const head = keep(props.head);
   const rows = props.rows.map(keep);
   const foot = props.foot && keep(props.foot);
+  const t = TABLE_LOOK[layout.template];
   return (
     <table className="w-full border-collapse text-[10.5px]">
       <thead>
-        <tr className="bg-neutral-100">
+        <tr className={t.headRow}>
           {head.map((h) => (
-            <th key={h} className="border border-black px-1 py-0.5 font-bold">
+            <th key={h} className={cx('px-1 py-0.5 font-bold', t.head)}>
               {h}
             </th>
           ))}
@@ -521,12 +611,13 @@ function DocTable(props: { head: string[]; rows: ReactNode[][]; foot?: ReactNode
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <tr key={i}>
+          <tr key={i} className={cx(t.row, i % 2 === 1 && t.stripe)}>
             {r.map((c, j) => (
               <td
                 key={j}
                 className={cx(
-                  'num border border-black px-1 py-0.5',
+                  'num px-1 py-0.5',
+                  t.cell,
                   typeof c === 'string' && /^[\d۰-۹,−().\s-]+$/.test(c) ? 'text-end' : 'text-start',
                 )}
               >
@@ -536,9 +627,9 @@ function DocTable(props: { head: string[]; rows: ReactNode[][]; foot?: ReactNode
           </tr>
         ))}
         {foot && (
-          <tr className="break-inside-avoid bg-neutral-100 font-bold">
+          <tr className={cx('break-inside-avoid font-bold', t.footRow)}>
             {foot.map((c, j) => (
-              <td key={j} className="num border border-black px-1 py-0.5 text-end">
+              <td key={j} className={cx('num px-1 py-0.5 text-end', t.foot)}>
                 {c}
               </td>
             ))}
@@ -549,6 +640,40 @@ function DocTable(props: { head: string[]; rows: ReactNode[][]; foot?: ReactNode
   );
 }
 
+/** How each document look draws a table: every cell boxed, a coloured head with stripes, or rules only. */
+const TABLE_LOOK: Record<
+  PrintTemplate,
+  { headRow: string; head: string; row: string; stripe: string; cell: string; footRow: string; foot: string }
+> = {
+  classic: {
+    headRow: 'bg-neutral-100',
+    head: 'border border-black',
+    row: '',
+    stripe: '',
+    cell: 'border border-black',
+    footRow: 'bg-neutral-100',
+    foot: 'border border-black',
+  },
+  modern: {
+    headRow: 'bg-(--accent) text-white',
+    head: 'border-x border-white/40',
+    row: 'border-b border-neutral-300',
+    stripe: 'bg-(--accent)/5',
+    cell: '',
+    footRow: 'border-t-2 border-(--accent) bg-(--accent)/10',
+    foot: '',
+  },
+  minimal: {
+    headRow: 'border-b-[1.5px] border-(--accent) text-(--accent)',
+    head: '',
+    row: 'border-b border-neutral-200',
+    stripe: '',
+    cell: '',
+    footRow: 'border-t-[1.5px] border-black',
+    foot: '',
+  },
+};
+
 function Totals({ total, note }: { total: number; note?: string | null }) {
   const layout = usePrintLayout();
   return (
@@ -557,7 +682,16 @@ function Totals({ total, note }: { total: number; note?: string | null }) {
         {layout.amountInWords && <div>مبلغ به حروف: {amountToWords(total)}</div>}
         {note && <div className="mt-1">توضیحات: {note}</div>}
       </div>
-      <div className="shrink-0 rounded border-2 border-black px-3 py-1 text-sm font-black">
+      <div
+        className={cx(
+          'shrink-0 rounded px-3 py-1 text-sm font-black',
+          layout.template === 'modern'
+            ? 'bg-(--accent) text-white'
+            : layout.template === 'minimal'
+              ? 'border border-(--accent) text-(--accent)'
+              : 'border-2 border-black',
+        )}
+      >
         <span className="num">{money(total)}</span> تومان
       </div>
     </div>
@@ -1090,6 +1224,12 @@ export function SamplePrint() {
   const { kind } = useParams();
   const settings = useSettings();
   const width = settings?.pos.receiptWidthMm ?? 80;
+  if (kind === 'quote')
+    return (
+      <PrintShell ready={!!settings} page="document">
+        {settings && <QuoteA4 q={sampleQuote()} settings={settings} customer={null} />}
+      </PrintShell>
+    );
   if (kind === 'invoice')
     return (
       <PrintShell ready={!!settings} page="document">

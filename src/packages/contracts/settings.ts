@@ -2,6 +2,13 @@ import { z } from 'zod';
 import { ClubRules } from './loyalty.ts';
 
 /** Store-wide settings. Every field has a default, so `SettingsSchema.parse({})` is a valid config. */
+/** The looks a printed document can take (قالب چاپ). */
+export const PRINT_TEMPLATES = ['classic', 'modern', 'minimal'] as const;
+/** The colours a modern or minimal document can use; dark enough for any printer. */
+export const PRINT_ACCENTS = ['blue', 'green', 'teal', 'red', 'purple', 'black'] as const;
+export type PrintTemplate = (typeof PRINT_TEMPLATES)[number];
+export type PrintAccent = (typeof PRINT_ACCENTS)[number];
+
 export const SettingsSchema = z.object({
   store: z
     .object({
@@ -84,6 +91,20 @@ export const SettingsSchema = z.object({
       receiptBarcode: z.boolean().default(true),
       /** Each line's code on the receipt. */
       receiptProductCode: z.boolean().default(false),
+      /** One line per item (name, quantity, amount) and no address: a shorter receipt. */
+      receiptCompact: z.boolean().default(false),
+      /** «سود شما از این خرید» under the total, when the sale had discounts. */
+      receiptSavings: z.boolean().default(true),
+      /** Each payment method and the change under the total. */
+      receiptPayments: z.boolean().default(true),
+      /** The look of invoices and other documents: lines and boxes (classic), a coloured head (modern), or few lines (minimal). */
+      template: z.enum(PRINT_TEMPLATES).default('classic'),
+      /** The colour of a modern or minimal document's title and table head; classic prints in black. */
+      accent: z.enum(PRINT_ACCENTS).default('blue'),
+      /** The store's name and logo at the side of the title, or centred above it. */
+      headerAlign: z.enum(['side', 'center']).default('side'),
+      /** The buyer's box on a sales invoice: always, or only when the sale has a customer. */
+      buyerBox: z.enum(['always', 'known']).default('always'),
     })
     .prefault({}),
   /** Payment by QR code through an internet payment gateway (درگاه پرداخت شاپرک). */

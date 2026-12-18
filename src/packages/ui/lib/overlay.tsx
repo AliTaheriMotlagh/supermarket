@@ -71,6 +71,20 @@ export function Dialog({
         e.preventDefault();
         request();
       }}
+      onKeyDown={(e) => {
+        // Ctrl+Enter or Ctrl+S anywhere in the window saves it: its form, else its main footer button.
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || !(e.key === 'Enter' || e.code === 'KeyS')) return;
+        e.preventDefault();
+        if (busyRef.current) return;
+        const el = ref.current;
+        const form = el?.querySelector('form');
+        if (form) form.requestSubmit();
+        else
+          [...(el?.querySelectorAll<HTMLButtonElement>('footer button[data-variant="primary"]') ?? [])]
+            .filter((b) => !b.disabled)
+            .at(-1)
+            ?.click();
+      }}
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       aria-busy={busy || undefined}

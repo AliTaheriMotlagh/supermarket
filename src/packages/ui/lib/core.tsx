@@ -57,6 +57,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-variant={variant}
       className={cx(
         'inline-flex shrink-0 items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,filter,transform] duration-150 select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50',
         VARIANTS[variant],
@@ -147,7 +148,11 @@ export function Card({
               {subtitle && <p className="truncate text-xs text-ink-3">{subtitle}</p>}
             </div>
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && (
+            <div data-page-actions className="flex flex-wrap items-center gap-2">
+              {actions}
+            </div>
+          )}
         </header>
       )}
       <div className={padded ? 'p-4 sm:p-5' : undefined}>{children}</div>

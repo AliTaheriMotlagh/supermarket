@@ -166,6 +166,29 @@ describe('DataTable', () => {
     await userEvent.keyboard('{Enter}');
     expect(onRowClick).toHaveBeenCalledWith({ n: 'شیر' });
   });
+  it('steps through the rows with the arrows, Home and End', async () => {
+    const onRowClick = vi.fn();
+    render(
+      <DataTable
+        columns={[{ key: 'n', header: 'نام', cell: (r: { n: string }) => r.n }]}
+        rows={[{ n: 'شیر' }, { n: 'ماست' }, { n: 'پنیر' }]}
+        rowKey={(r) => r.n}
+        onRowClick={onRowClick}
+      />,
+    );
+    const row = (n: string) => screen.getByText(n).closest('tr');
+    row('شیر')!.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(row('ماست'));
+    await userEvent.keyboard('{End}');
+    expect(document.activeElement).toBe(row('پنیر'));
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(row('پنیر'));
+    await userEvent.keyboard('{Home}{ArrowUp}');
+    expect(document.activeElement).toBe(row('شیر'));
+    await userEvent.keyboard(' ');
+    expect(onRowClick).toHaveBeenCalledWith({ n: 'شیر' });
+  });
 });
 
 describe('Dialog', () => {
@@ -178,6 +201,36 @@ describe('Dialog', () => {
     );
     expect(screen.getByRole('dialog', { name: 'دریافت وجه' })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText('دوم'));
+  });
+  it('saves with Ctrl+Enter or Ctrl+S: its form, or else its main button', async () => {
+    const submit = vi.fn((e: React.FormEvent) => e.preventDefault());
+    const { rerender } = render(
+      <Dialog open onClose={() => {}} title="واحد">
+        <form onSubmit={submit}>
+          <input aria-label="نام" />
+        </form>
+      </Dialog>,
+    );
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(submit).toHaveBeenCalledTimes(1);
+    const confirm = vi.fn();
+    rerender(
+      <Dialog
+        open
+        onClose={() => {}}
+        title="واحد"
+        footer={
+          <button type="button" data-variant="primary" onClick={confirm}>
+            تأیید
+          </button>
+        }
+      >
+        <input aria-label="نام" />
+      </Dialog>,
+    );
+    screen.getByLabelText('نام').focus();
+    await userEvent.keyboard('{Control>}s{/Control}');
+    expect(confirm).toHaveBeenCalledTimes(1);
   });
 });
 

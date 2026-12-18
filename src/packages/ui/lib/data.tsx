@@ -19,6 +19,28 @@ export type Column<T> = {
 /** The column's name beside its value in a phone card (a header that is not text names nothing). */
 const labelOf = (header: ReactNode) => (typeof header === 'string' ? header : undefined);
 
+/** ↑↓ step through a table's openable rows, Home and End go to the first and the last. */
+function moveRow(e: KeyboardEvent<HTMLTableSectionElement>) {
+  const row = (e.target as HTMLElement).closest('tr');
+  if (!row || row !== e.target) return;
+  const rows = [...e.currentTarget.querySelectorAll<HTMLTableRowElement>('tr[tabindex]')];
+  const i = rows.indexOf(row);
+  const next =
+    e.key === 'ArrowDown'
+      ? rows[i + 1]
+      : e.key === 'ArrowUp'
+        ? rows[i - 1]
+        : e.key === 'Home'
+          ? rows[0]
+          : e.key === 'End'
+            ? rows.at(-1)
+            : undefined;
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+  next.scrollIntoView?.({ block: 'nearest' });
+}
+
 export function DataTable<T>({
   columns,
   rows,
@@ -67,13 +89,21 @@ export function DataTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody className={cx(loading && rows && 'opacity-50 transition-opacity')}>
+        <tbody className={cx(loading && rows && 'opacity-50 transition-opacity')} onKeyDown={moveRow}>
           {rows?.map((row, i) => (
             <tr
               key={rowKey(row, i)}
               tabIndex={onRowClick ? 0 : undefined}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              onKeyDown={onRowClick ? (e) => e.key === 'Enter' && onRowClick(row) : undefined}
+              onKeyDown={
+                onRowClick
+                  ? (e) => {
+                      if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                      e.preventDefault();
+                      onRowClick(row);
+                    }
+                  : undefined
+              }
               className={cx(
                 'border-b border-line transition-colors last:border-b-0',
                 onRowClick &&

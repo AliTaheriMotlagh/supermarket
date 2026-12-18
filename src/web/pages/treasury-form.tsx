@@ -146,8 +146,9 @@ export function TreasuryForm({ kind }: { kind: Kind }) {
         submitRef.current();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // On the document, so it runs before the shell's own Ctrl+S (on the window) and stops it.
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
   // After a failed save the first field with a problem takes the focus.
   useEffect(() => {

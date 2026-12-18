@@ -33,9 +33,19 @@ export function useShellKeys(open: { palette: () => void; shortcuts: () => void 
   ref.current = open;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyK' || e.key === 'k')) {
         e.preventDefault();
         ref.current.palette();
+        return;
+      }
+      // Ctrl+S or Ctrl+Enter saves the page, even from inside one of its fields; a browser's own
+      // «save page» never helps here.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyS' || e.key === 'Enter')) {
+        if (document.querySelector('dialog[open]')) return;
+        const save = pageButton('[data-page-save]', /^(ذخیره|ثبت)/);
+        if (save || e.code === 'KeyS') e.preventDefault();
+        save?.click();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || document.querySelector('dialog[open]'))
@@ -50,11 +60,28 @@ export function useShellKeys(open: { palette: () => void; shortcuts: () => void 
       } else if (e.key === '?' || e.key === '؟' || (e.code === 'Slash' && e.shiftKey)) {
         e.preventDefault();
         ref.current.shortcuts();
+      } else if (e.code === 'KeyN' && !e.shiftKey) {
+        // «N» (the same key on a Persian keyboard) starts a new one of what the page lists.
+        const add = pageButton('[data-page-new]', /جدید|^افزودن/);
+        if (add) {
+          e.preventDefault();
+          add.click();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+}
+
+/** The page's button marked for a key, else the header button whose words say it. */
+function pageButton(marked: string, words: RegExp): HTMLElement | null {
+  const own = document.querySelector<HTMLElement>(`${marked}:not(:disabled)`);
+  if (own) return own;
+  const header = [...document.querySelectorAll<HTMLElement>('[data-page-actions] :is(button, a)')];
+  return (
+    header.find((b) => !(b as HTMLButtonElement).disabled && words.test((b.textContent ?? '').trim())) ?? null
+  );
 }
 
 /** Products and people that match, from the server; both spellings of an English-layout query. */
@@ -360,7 +387,18 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['/', 'رفتن به جستجوی همین صفحه'],
       ['?', 'همین راهنمای میانبرها'],
       ['Esc', 'بستن پنجره یا فهرست باز'],
-      ['Ctrl Enter', 'ثبت فرم (دریافت و پرداخت وجه و فرم‌های دیگر)'],
+      ['Ctrl S / Ctrl Enter', 'ذخیره صفحه یا پنجره باز'],
+      ['N', 'تعریف یا سند جدید در همان صفحه'],
+    ],
+  },
+  {
+    title: 'فهرست‌ها و فرم‌ها',
+    keys: [
+      ['↑ / ↓', 'رفتن به ردیف قبلی یا بعدی جدول'],
+      ['Home / End', 'اولین یا آخرین ردیف'],
+      ['Enter', 'باز کردن ردیف'],
+      ['Tab', 'رفتن به فیلد بعدی؛ در فهرست پیشنهاد، انتخاب گزینه'],
+      ['← / →', 'جابه‌جایی میان زبانه‌ها و گزینه‌ها'],
     ],
   },
   {

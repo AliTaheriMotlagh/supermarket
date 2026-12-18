@@ -108,7 +108,7 @@ describe('receiving money', () => {
     await userEvent.click(screen.getByRole('button', { name: /دریافت کل بدهی/ }));
     expect(screen.getByTestId('treasury-total').textContent).toContain('۲۵۰,۰۰۰');
     expect(screen.getByTestId('balance-after').textContent).toContain('تسویه');
-    fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(document, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(server.posted).toHaveLength(1));
     expect(server.posted[0]).toMatchObject({
       kind: 'receipt',

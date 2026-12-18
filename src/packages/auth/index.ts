@@ -9,7 +9,12 @@ import type { AuditEntry, Me, Role, User } from '#contracts/auth.ts';
 import { ChangePasswordInput, LoginInput, RoleInput, UserInput } from '#contracts/auth.ts';
 import type { ListQuery, Page } from '#contracts/common.ts';
 import { DEFAULT_ROLES, type Permission } from '#contracts/permissions.ts';
-import { DashboardLayout, type Preferences, PreferencesInput } from '#contracts/preferences.ts';
+import {
+  DashboardLayout,
+  type Preferences,
+  PreferencesInput,
+  WorkPreferences,
+} from '#contracts/preferences.ts';
 import { containing, type Db } from '#db/client.ts';
 import { auditLog, roles, sessions, users } from '#db/schema.ts';
 import type { Actor } from '#platform/actor.ts';
@@ -152,7 +157,11 @@ export function createAuth({ db }: { db: Db }) {
     async preferences(actor: Actor): Promise<Preferences> {
       const [u] = await db.select({ p: users.preferences }).from(users).where(eq(users.id, actor.userId));
       const dashboard = DashboardLayout.safeParse(u?.p?.dashboard);
-      return dashboard.success ? { dashboard: dashboard.data } : {};
+      const work = WorkPreferences.safeParse(u?.p?.work ?? {});
+      return {
+        ...(dashboard.success ? { dashboard: dashboard.data } : {}),
+        work: work.success ? work.data : WorkPreferences.parse({}),
+      };
     },
 
     /** Saves the parts given; `dashboard: null` forgets the dashboard (back to the default). */
@@ -162,6 +171,7 @@ export function createAuth({ db }: { db: Db }) {
       const next: Preferences = { ...current };
       if (patch.dashboard === null) delete next.dashboard;
       else if (patch.dashboard) next.dashboard = patch.dashboard;
+      if (patch.work) next.work = WorkPreferences.parse({ ...next.work, ...patch.work });
       await db.update(users).set({ preferences: next }).where(eq(users.id, actor.userId));
       return next;
     },

@@ -87,6 +87,23 @@ export type Widget = z.infer<typeof Widget>;
 export const DashboardLayout = z.object({ widgets: z.array(Widget).max(40, 'حداکثر ۴۰ ویجت') });
 export type DashboardLayout = z.infer<typeof DashboardLayout>;
 
+/** Where a user goes once a new person, product or document is saved. */
+export const AFTER_CREATE = {
+  list: 'برگشت به فهرست',
+  open: 'ماندن روی همان مورد',
+  new: 'فرم خالی برای ثبت بعدی',
+} as const;
+export type AfterCreate = keyof typeof AFTER_CREATE;
+
+/** How the user likes to work: each one sets these for themselves. */
+export const WorkPreferences = z.object({
+  afterCreate: z.enum(keys(AFTER_CREATE)).default('list'),
+});
+export type WorkPreferences = z.infer<typeof WorkPreferences>;
+
 /** Saving sends only what changed; `dashboard: null` goes back to the default layout. */
-export const PreferencesInput = z.object({ dashboard: DashboardLayout.nullable().optional() });
-export type Preferences = { dashboard?: DashboardLayout };
+export const PreferencesInput = z.object({
+  dashboard: DashboardLayout.nullable().optional(),
+  work: WorkPreferences.partial().optional(),
+});
+export type Preferences = { dashboard?: DashboardLayout; work?: WorkPreferences };

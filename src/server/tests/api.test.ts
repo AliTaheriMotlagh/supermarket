@@ -153,7 +153,8 @@ describe('preferences', () => {
   test('each user keeps their own dashboard, checked and in Persian when wrong', async () => {
     const admin = await login('admin', 'admin1234');
     const other = await createUser(admin, 'prefs2', 'manager');
-    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual({});
+    const none = { work: { afterCreate: 'list' } };
+    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual(none);
     const layout = {
       widgets: [
         { id: 'a', type: 'today', size: 's' },
@@ -166,7 +167,7 @@ describe('preferences', () => {
     expect(
       (await call('GET', '/api/auth/preferences', { cookie: admin })).json.dashboard.widgets,
     ).toHaveLength(2);
-    expect((await call('GET', '/api/auth/preferences', { cookie: other })).json).toEqual({});
+    expect((await call('GET', '/api/auth/preferences', { cookie: other })).json).toEqual(none);
 
     const bad = await call('PUT', '/api/auth/preferences', {
       cookie: admin,
@@ -176,7 +177,27 @@ describe('preferences', () => {
     expect(bad.json.error.message).toMatch(/[آ-ی]/);
 
     await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: null } });
-    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual({});
+    expect((await call('GET', '/api/auth/preferences', { cookie: admin })).json).toEqual(none);
+  });
+
+  test('each user says where a new record leaves them, without touching their dashboard', async () => {
+    const admin = await login('admin', 'admin1234');
+    const layout = { widgets: [{ id: 'a', type: 'today', size: 's' }] };
+    await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: layout } });
+    const saved = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { work: { afterCreate: 'new' } },
+    });
+    expect(saved.json.work).toEqual({ afterCreate: 'new' });
+    const read = (await call('GET', '/api/auth/preferences', { cookie: admin })).json;
+    expect(read.work.afterCreate).toBe('new');
+    expect(read.dashboard.widgets).toHaveLength(1);
+    const bad = await call('PUT', '/api/auth/preferences', {
+      cookie: admin,
+      body: { work: { afterCreate: 'somewhere' } },
+    });
+    expect(bad.status).toBe(400);
+    await call('PUT', '/api/auth/preferences', { cookie: admin, body: { dashboard: null } });
   });
 
   test('needs a signed-in user', async () => {

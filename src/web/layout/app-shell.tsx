@@ -16,6 +16,7 @@ import {
   Moon,
   ScanBarcode,
   ShoppingBasket,
+  SlidersHorizontal,
   Smartphone,
   Sun,
   X,
@@ -49,6 +50,7 @@ import {
   ShortcutsDialog,
   useShellKeys,
 } from './command-palette.tsx';
+import { MyPreferences } from './my-preferences.tsx';
 import { OnlineBell } from './online-bell.tsx';
 import { HelpButton, useFirstVisitTour, WelcomeTour } from './page-help.tsx';
 import { UpdateDialog } from './update-dialog.tsx';
@@ -214,7 +216,7 @@ function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const settings = useSettings();
   const { confirm, toast } = useFeedback();
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<'password' | 'update' | null>(null);
+  const [dialog, setDialog] = useState<'password' | 'update' | 'preferences' | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [dark, setDark] = useState(
     () =>
@@ -311,6 +313,15 @@ function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
               اپ ویزیتور
             </a>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className={item}
+            onClick={run(() => setDialog('preferences'))}
+          >
+            <SlidersHorizontal />
+            ترجیحات من
+          </button>
           <button type="button" role="menuitem" className={item} onClick={run(() => setDialog('password'))}>
             <KeyRound />
             تغییر رمز عبور
@@ -362,6 +373,7 @@ function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
         </div>
       )}
       <ChangePassword open={dialog === 'password'} onClose={() => setDialog(null)} />
+      <MyPreferences open={dialog === 'preferences'} onClose={() => setDialog(null)} />
       <UpdateDialog open={dialog === 'update'} onClose={() => setDialog(null)} />
     </div>
   );

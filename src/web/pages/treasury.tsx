@@ -45,6 +45,7 @@ import { EntityDialog } from '../components/crud.tsx';
 import { allPages, ExportButton } from '../components/export.tsx';
 import { BackLink, PrintButton, Toolbar } from '../components/page.tsx';
 import { FundSelect } from '../components/pickers.tsx';
+import { useFreshKey } from '../lib/after-create.ts';
 import { api } from '../lib/api.ts';
 import { printDocument } from '../lib/desktop.ts';
 import { useAction, useApi, useListState } from '../lib/hooks.ts';
@@ -472,10 +473,11 @@ export function TreasuryPage() {
 export function TreasuryDocPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const fresh = useFreshKey();
   if (id === 'new')
     return (
       <TreasuryForm
-        key={params.get('kind')}
+        key={`${params.get('kind')}-${fresh}`}
         kind={params.get('kind') === 'payment' ? 'payment' : 'receipt'}
       />
     );

@@ -31,6 +31,7 @@ import { allPages, ExportButton } from '../components/export.tsx';
 import { costOf, type DocLine, LinesEditor, linesProblem, TotalsBox } from '../components/lines-editor.tsx';
 import { BackLink, FormSection, PrintButton, Toolbar } from '../components/page.tsx';
 import { PartyPicker, WarehouseSelect } from '../components/pickers.tsx';
+import { useAfterCreate, useFreshKey } from '../lib/after-create.ts';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useListState, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
@@ -156,7 +157,8 @@ export function PurchasesPage() {
 
 export function PurchasePage() {
   const { id } = useParams();
-  if (id === 'new') return <PurchaseForm />;
+  const fresh = useFreshKey();
+  if (id === 'new') return <PurchaseForm key={fresh} />;
   return <PurchaseView id={Number(id)} />;
 }
 
@@ -240,7 +242,6 @@ function PurchaseView({ id }: { id: number }) {
 }
 
 function PurchaseForm() {
-  const nav = useNavigate();
   const settings = useSettings();
   const returnOf = Number(new URLSearchParams(location.search).get('returnOf')) || null;
   const original = useApi<Purchase>(returnOf ? `/purchases/${returnOf}` : null).data;
@@ -261,6 +262,7 @@ function PurchaseForm() {
   const supplierOption =
     supplier ?? (original ? { id: original.supplierId, label: original.supplierName } : null);
   const problem = linesProblem(lines, config, invoiceDiscount ?? 0);
+  const created = useAfterCreate();
   const save = useAction(
     () =>
       api.post<{ id: number }>('/purchases', {
@@ -280,8 +282,12 @@ function PurchaseForm() {
         })),
       }),
     {
-      success: 'ثبت شد',
-      onSuccess: (r) => nav(`/purchases/${r.id}`, { replace: true }),
+      onSuccess: (r) =>
+        created({
+          noun: returnOf ? 'برگشت از خرید' : 'فاکتور خرید',
+          list: '/purchases',
+          open: `/purchases/${r.id}`,
+        }),
       onError: (e) => setErrors(e.fields),
     },
   );

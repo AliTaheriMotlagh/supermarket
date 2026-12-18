@@ -87,6 +87,7 @@ function open(url = '/treasury/new?kind=receipt', kind: 'receipt' | 'payment' = 
         <MemoryRouter initialEntries={[url]}>
           <Routes>
             <Route path="/treasury/new" element={<TreasuryForm kind={kind} />} />
+            <Route path="/treasury" element={<p>فهرست دریافت و پرداخت</p>} />
             <Route path="/treasury/:id" element={<p>سند ثبت‌شده</p>} />
           </Routes>
         </MemoryRouter>
@@ -116,6 +117,9 @@ describe('receiving money', () => {
       accountId: null,
       items: [{ method: 'cash', cashBoxId: 4, amount: 2_500_000 }],
     });
+    // Back to the list; the message opens the new document.
+    expect(await screen.findByText('فهرست دریافت و پرداخت')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'باز کردن' }));
     expect(await screen.findByText('سند ثبت‌شده')).toBeTruthy();
   });
 

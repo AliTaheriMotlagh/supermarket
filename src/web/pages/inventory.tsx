@@ -46,6 +46,7 @@ import { allPages, ExportButton } from '../components/export.tsx';
 import { costOf, type DocLine, LinesEditor } from '../components/lines-editor.tsx';
 import { BackLink, FormSection, Toolbar } from '../components/page.tsx';
 import { ProductPicker, WarehouseSelect } from '../components/pickers.tsx';
+import { useAfterCreate, useFreshKey } from '../lib/after-create.ts';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
@@ -414,7 +415,8 @@ export function StockDocsPage() {
 
 export function StockDocPage() {
   const { id } = useParams();
-  if (id === 'new') return <StockDocForm />;
+  const fresh = useFreshKey();
+  if (id === 'new') return <StockDocForm key={fresh} />;
   return <StockDocView id={Number(id)} />;
 }
 
@@ -486,7 +488,6 @@ function StockDocView({ id }: { id: number }) {
 }
 
 function StockDocForm() {
-  const nav = useNavigate();
   const [kind, setKind] = useState<Exclude<StockDocKind, 'stocktake'>>('adjust_out');
   const [warehouseId, setWarehouseId] = useState<number | null>(null);
   const [toWarehouseId, setToWarehouseId] = useState<number | null>(null);
@@ -503,6 +504,7 @@ function StockDocForm() {
     priceLabel: 'بهای واحد',
     pickerPrice: 'lastCost' as const,
   };
+  const created = useAfterCreate();
   const save = useAction(
     () =>
       api.post<{ id: number }>('/stock-docs', {
@@ -518,8 +520,7 @@ function StockDocForm() {
         })),
       }),
     {
-      success: 'سند انبار ثبت شد',
-      onSuccess: (r) => nav(`/stock-docs/${r.id}`, { replace: true }),
+      onSuccess: (r) => created({ noun: 'سند انبار', list: '/stock-docs', open: `/stock-docs/${r.id}` }),
       onError: (e) => setErrors(e.fields),
     },
   );

@@ -19,6 +19,10 @@ export function accountingRoutes({ accounting }: System) {
       await accounting.updateAccount(actor(c), idParam(c), await body(c));
       return c.json(ok);
     })
+    .get('/posting-accounts', read, async (c) => c.json(await accounting.postingAccounts()))
+    .put('/posting-accounts', write, async (c) =>
+      c.json(await accounting.setPostingAccounts(actor(c), await body(c))),
+    )
     .get('/details', read, async (c) => {
       const kind = c.req.query('kind') as 'party' | 'cash_box' | 'bank' | 'cost_center' | undefined;
       return c.json(await accounting.listDetails({ kind, q: c.req.query('q') }));

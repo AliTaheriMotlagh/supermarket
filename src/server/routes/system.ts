@@ -14,7 +14,10 @@ export function systemRoutes(system: System, database?: Pick<Database, 'kind' | 
     new Hono<Env>()
       .get('/settings', async (c) => c.json(await settings.get()))
       .put('/settings', perm('settings.manage'), async (c) =>
-        c.json(await settings.update(actor(c), await body(c))),
+        // Posting accounts are changed only through the accounting settings, which check them.
+        c.json(
+          await settings.update(actor(c), { ...(await body(c)), accounts: (await settings.get()).accounts }),
+        ),
       )
       // The store's logo and stamp, for prints: any signed-in screen may show them.
       .get('/settings/images', async (c) => c.json(await settings.images()))

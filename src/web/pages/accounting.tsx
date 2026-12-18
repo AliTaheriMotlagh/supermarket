@@ -26,6 +26,10 @@ import {
   type IncomeStatement,
   type Ledger,
   type LedgerRow,
+  POSTING_GROUPS,
+  POSTING_ROLES,
+  type PostingAccount,
+  type PostingRole,
   type StatementSection,
   type TrialBalanceRow,
   VOUCHER_SOURCES,
@@ -651,7 +655,7 @@ function VoucherEditor({ voucher }: { voucher?: Voucher }) {
 const NATURE = { debit: 'بدهکار', credit: 'بستانکار', none: '—' } as const;
 
 export function AccountsPage() {
-  const [tab, setTab] = useState<'chart' | 'details'>('chart');
+  const [tab, setTab] = useState<'chart' | 'details' | 'posting'>('chart');
   return (
     <>
       <PageHeader
@@ -664,10 +668,111 @@ export function AccountsPage() {
         items={[
           { value: 'chart', label: 'کدینگ حساب‌ها' },
           { value: 'details', label: 'حساب‌های تفصیلی' },
+          { value: 'posting', label: 'حساب‌های سندهای خودکار' },
         ]}
       />
-      {tab === 'chart' ? <ChartOfAccounts /> : <DetailAccounts />}
+      {tab === 'chart' ? <ChartOfAccounts /> : tab === 'details' ? <DetailAccounts /> : <PostingAccounts />}
     </>
+  );
+}
+
+/**
+ * Which account each automatic voucher (sale, purchase, payment, stock…) uses. Changing one affects
+ * vouchers from now on; earlier ones keep their accounts.
+ */
+function PostingAccounts() {
+  const { can } = useSession();
+  const editable = can('accounting.write');
+  const list = useApi<PostingAccount[]>('/posting-accounts');
+  const accounts = useApi<Account[]>('/accounts', undefined, { staleTime: 60_000 }).data ?? [];
+  // Only what the user changed on this screen; everything else shows as the server has it.
+  const [edits, setEdits] = useState<Partial<Record<PostingRole, string>>>({});
+  const rows = list.data ?? [];
+  const codeOf = (p: PostingAccount) => edits[p.role] ?? p.code;
+  const changed = rows.filter((p) => codeOf(p) !== p.code);
+  const save = useAction(
+    () =>
+      api.put<PostingAccount[]>(
+        '/posting-accounts',
+        Object.fromEntries(rows.map((p) => [p.role, codeOf(p)])),
+      ),
+    {
+      success: 'حساب‌های سندهای خودکار ذخیره شد',
+      onSuccess: () => setEdits({}),
+    },
+  );
+  if (!list.data) return <div className="py-20 text-center text-ink-3">در حال بارگذاری…</div>;
+  return (
+    <div className="flex flex-col gap-4 pb-20">
+      <p className="text-sm text-ink-2">
+        فروش، خرید، دریافت و پرداخت و جابه‌جایی کالا خودشان سند می‌زنند. اینجا مشخص می‌کنید هر کدام در کدام حساب
+        معین بنشیند. تغییر از سند بعدی اثر دارد و سندهای قبلی همان‌طور می‌مانند.
+      </p>
+      {POSTING_GROUPS.map((title, group) => (
+        <FormSection key={title} title={title}>
+          <div className="flex flex-col divide-y divide-line">
+            {rows
+              .filter((p) => POSTING_ROLES[p.role].group === group)
+              .map((p) => {
+                const role = POSTING_ROLES[p.role];
+                const code = codeOf(p);
+                const current = accounts.find((a) => a.code === code);
+                const id = `posting-${p.role}`;
+                return (
+                  <div key={p.role} className="grid items-center gap-2 py-3 md:grid-cols-[1fr_22rem]">
+                    <div>
+                      <label htmlFor={id} className="font-medium">
+                        {role.label}
+                      </label>
+                      <div className="text-sm text-ink-3">{role.hint}</div>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      {editable ? (
+                        <AccountPicker
+                          id={id}
+                          value={current?.id ?? null}
+                          onPick={(a) => a && setEdits((e) => ({ ...e, [p.role]: a.code }))}
+                        />
+                      ) : (
+                        <span id={id}>
+                          {fa(code)} — {current?.name ?? p.account?.name ?? 'حساب پیدا نشد'}
+                        </span>
+                      )}
+                      {code !== p.defaultCode && (
+                        <div className="flex items-center gap-2 text-xs text-ink-3">
+                          <span>پیش‌فرض برنامه: {fa(p.defaultCode)}</span>
+                          {editable && (
+                            <button
+                              type="button"
+                              className="text-primary hover:underline"
+                              onClick={() => setEdits((e) => ({ ...e, [p.role]: p.defaultCode }))}
+                            >
+                              برگرداندن به پیش‌فرض
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </FormSection>
+      ))}
+      {editable && changed.length > 0 && (
+        <div className="sticky bottom-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
+          <span className="text-sm">{fa(changed.length)} حساب تغییر کرده است</span>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => setEdits({})} disabled={save.isPending}>
+              انصراف
+            </Button>
+            <Button loading={save.isPending} onClick={() => save.mutate(undefined)} data-page-save>
+              ذخیره
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

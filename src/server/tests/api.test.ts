@@ -263,6 +263,26 @@ describe('store pictures', () => {
   });
 });
 
+describe('posting accounts', () => {
+  test('change only through the accounting settings, which check them', async () => {
+    const admin = await login('admin', 'admin1234');
+    const settings = (await call('GET', '/api/settings', { cookie: admin })).json;
+    // The store settings form cannot slip an unchecked account in.
+    await call('PUT', '/api/settings', {
+      cookie: admin,
+      body: { ...settings, accounts: { sales: '10101' } },
+    });
+    expect((await call('GET', '/api/settings', { cookie: admin })).json.accounts).toEqual({});
+
+    const wrong = await call('PUT', '/api/posting-accounts', { cookie: admin, body: { sales: '10101' } });
+    expect(wrong.status).toBe(422);
+    const list = (await call('GET', '/api/posting-accounts', { cookie: admin })).json;
+    expect(list.find((p: { role: string }) => p.role === 'sales').code).toBe('60101');
+    const ok = await call('PUT', '/api/posting-accounts', { cookie: admin, body: { sales: '60101' } });
+    expect(ok.status).toBe(200);
+  });
+});
+
 describe('QR payment pages a customer opens', () => {
   test('the return page needs no sign-in and escapes the store name', async () => {
     const admin = await login('admin', 'admin1234');

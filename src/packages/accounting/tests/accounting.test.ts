@@ -261,6 +261,58 @@ describe('chart of accounts', () => {
   });
 });
 
+describe('posting accounts', () => {
+  it('point automatic vouchers at another account of the same kind, and back', async () => {
+    const services = await s.accounting.createAccount(s.admin, {
+      code: '60104',
+      name: 'فروش خدمات',
+      parentId: await accountId('601'),
+    });
+    const set = (map: Record<string, string>) => failure(s.accounting.setPostingAccounts(s.admin, map));
+    expect(await set({ sales: '601' })).toMatch(/پنج رقمی/);
+    expect(await set({ sales: '60999' })).toMatch(/پیدا نشد/);
+    expect(await set({ sales: '70101' })).toMatch(/درآمد/);
+    expect(await set({ receivable: '10301' })).toMatch(/تفصیلی اشخاص/);
+    expect(await set({ vatIn: '10201' })).toMatch(/بدون تفصیلی/);
+    expect(await set({ nothing: '60101' })).not.toBeNull();
+
+    const list = await s.accounting.setPostingAccounts(s.admin, { sales: '60104', cash: '10101' });
+    expect(list.find((p) => p.role === 'sales')).toEqual({
+      role: 'sales',
+      code: '60104',
+      defaultCode: '60101',
+      account: { id: services.id, name: 'فروش خدمات' },
+    });
+    // A role set to its own default is not stored as a change.
+    expect((await s.settings.get()).accounts).toEqual({ sales: '60104' });
+
+    const v = await post('2026-05-02', [
+      { account: 'cash', detail: { kind: 'cash_box', refId: 1 }, amount: 50_000 },
+      { account: 'sales', amount: -50_000 },
+    ]);
+    expect((await s.accounting.getVoucher(v!.id)).lines.map((l) => l.accountCode)).toEqual([
+      '10101',
+      '60104',
+    ]);
+    expect(await failure(s.accounting.updateAccount(s.admin, services.id, { isActive: false }))).toMatch(
+      /ثبت خودکار/,
+    );
+
+    await s.accounting.setPostingAccounts(s.admin, {});
+    expect((await s.settings.get()).accounts).toEqual({});
+    const back = await post('2026-05-02', [
+      { account: 'cash', detail: { kind: 'cash_box', refId: 1 }, amount: 10_000 },
+      { account: 'sales', amount: -10_000 },
+    ]);
+    expect((await s.accounting.getVoucher(back!.id)).lines.map((l) => l.accountCode)).toEqual([
+      '10101',
+      '60101',
+    ]);
+    // Leave the books as the statements below expect them.
+    for (const id of [v!.id, back!.id]) await s.accounting.reverseVoucher(s.admin, id);
+  });
+});
+
 describe('statements', () => {
   it('balance sheet agrees with the income statement', async () => {
     await post('2026-05-02', [

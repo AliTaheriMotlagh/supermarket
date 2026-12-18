@@ -274,6 +274,37 @@
     background-color: var(--primary-soft);
   }
 }
+/* Messages (toasts): a soft spring up from the corner, a slide away to the side, and their timer. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+  }
+  60% {
+    opacity: 1;
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.96);
+  }
+}
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+/* Dashboard: a widget that was just added, or dropped in its new place, settles in. */
+@keyframes settle {
+  from {
+    transform: scale(0.97);
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+}
 /* The camera's scan line sweeping the frame. */
 @keyframes scan-sweep {
   from {
@@ -298,6 +329,18 @@
   }
   .animate-fade-in {
     animation: fade-in 0.2s ease-out backwards;
+  }
+  .animate-toast-in {
+    animation: toast-in 0.38s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .animate-toast-out {
+    animation: toast-out 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+  .animate-toast-timer {
+    animation: toast-timer linear forwards;
+  }
+  .animate-settle {
+    animation: settle 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
   /* A row that just arrived (a scanned item) glows once. */
   .animate-flash {

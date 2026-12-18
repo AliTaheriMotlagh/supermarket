@@ -5,6 +5,7 @@
 import { formatJalali, formatJalaliDateTime, todayIso } from '#iran/jalali.ts';
 import { formatNumber, toFaDigits } from '#iran/text.ts';
 import { type CsvCell, toCsv } from './csv.ts';
+import { saveFile } from './downloads.ts';
 import { orientationFor, type TableJob } from './print-job.ts';
 import type { Book } from './sheet.ts';
 import { sheetName, writeXlsx, type XlsxColumn } from './xlsx.ts';
@@ -212,11 +213,7 @@ export function savePrefs(list: string, prefs: ExportPrefs): void {
   }
 }
 
+/** Hands the file to the person: the Downloads folder in the desktop app, a download in a browser. */
 export function download(file: { name: string; type: string; bytes: Uint8Array }): void {
-  const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = file.name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  void saveFile(file);
 }

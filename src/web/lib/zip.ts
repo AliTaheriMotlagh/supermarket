@@ -1,5 +1,8 @@
 // Zip archives in the browser, for Excel files (an .xlsx is a zip of XML files). Writing deflates with
-// the browser's CompressionStream; reading inflates with DecompressionStream. No library.
+// the browser's CompressionStream; reading inflates with DecompressionStream. No library. Webviews
+// without the raw-deflate streams (macOS before Safari 16.4) write the files uncompressed, which every
+// program reads, and read with the plain decoder in inflate.ts.
+import { inflateRaw } from './inflate.ts';
 
 /** A zip of the given files, each deflated when that makes it smaller. */
 export async function zip(files: [name: string, data: Uint8Array][]): Promise<Uint8Array> {
@@ -58,15 +61,26 @@ async function entry(name: string, raw: Uint8Array): Promise<Entry> {
 
 async function deflate(raw: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null;
-  const stream = new Response(raw as BodyInit).body!.pipeThrough(new CompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  try {
+    const stream = new Response(raw as BodyInit).body!.pipeThrough(new CompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    // An older webview knows CompressionStream but not 'deflate-raw': the file is stored as it is.
+    return null;
+  }
 }
 
 async function inflate(data: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined')
-    throw new Error('این مرورگر فایل اکسل را باز نمی‌کند؛ فایل را در قالب CSV ذخیره کنید.');
-  const stream = new Response(data as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  if (typeof DecompressionStream !== 'undefined') {
+    let stream: ReadableStream<Uint8Array> | null = null;
+    try {
+      stream = new Response(data as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'));
+    } catch {
+      // 'deflate-raw' unknown to this webview: decoded below.
+    }
+    if (stream) return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return inflateRaw(data);
 }
 
 function pack(entries: Entry[]): Uint8Array {

@@ -1,16 +1,28 @@
 // The same web app runs in a browser and inside the desktop app (Tauri). In the desktop app, printing
 // goes through the native webview (receipts print without a dialog on Windows) and the computer's
 // mode can be changed.
-type Internals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+type InvokeOptions = { headers?: Record<string, string> };
+type Internals = {
+  invoke: (
+    cmd: string,
+    args?: Record<string, unknown> | Uint8Array,
+    options?: InvokeOptions,
+  ) => Promise<unknown>;
+};
 
 const internals = () => (window as unknown as { __TAURI_INTERNALS__?: Internals }).__TAURI_INTERNALS__;
 
 export const isDesktop = () => internals() !== undefined;
 
-export function desktop<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+/** Runs a command of the desktop app; `args` may be raw bytes (sent as the request body). */
+export function desktop<T = void>(
+  cmd: string,
+  args?: Record<string, unknown> | Uint8Array,
+  options?: InvokeOptions,
+): Promise<T> {
   const t = internals();
   if (!t) return Promise.reject(new Error('not in the desktop app'));
-  return t.invoke(cmd, args) as Promise<T>;
+  return t.invoke(cmd, args, options) as Promise<T>;
 }
 
 /**
@@ -19,7 +31,9 @@ export function desktop<T = void>(cmd: string, args?: Record<string, unknown>): 
  */
 export function printDocument(path: string, { quiet = false } = {}): void {
   if (isDesktop()) {
-    void desktop('print_url', { url: new URL(path, location.origin).href, quiet });
+    desktop('print_url', { url: new URL(path, location.origin).href, quiet }).catch((e: unknown) =>
+      window.dispatchEvent(new CustomEvent('app:print-failed', { detail: String(e) })),
+    );
     return;
   }
   if (!quiet) {

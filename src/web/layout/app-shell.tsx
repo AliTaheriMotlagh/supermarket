@@ -273,7 +273,7 @@ function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
         confirmLabel: 'تغییر حالت',
       })
     )
-      void desktop('reset_mode');
+      await desktop('reset_mode').catch((e) => toast(`تغییر حالت انجام نشد: ${String(e)}`, 'error'));
   };
   const item =
     'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-sm hover:bg-surface-2 pointer-coarse:py-3 [&_svg]:size-4.5 [&_svg]:text-ink-3';
@@ -340,10 +340,13 @@ function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
                 <GraduationCap />
                 {inDemo ? 'شروع دوباره فروشگاه نمونه' : 'فروشگاه نمونه'}
               </button>
-              <button type="button" role="menuitem" className={item} onClick={run(() => void changeMode())}>
-                <MonitorCog />
-                حالت این رایانه (سرور یا صندوق)
-              </button>
+              {/* The demo store's window is not where this computer's mode is chosen. */}
+              {!inDemo && (
+                <button type="button" role="menuitem" className={item} onClick={run(() => void changeMode())}>
+                  <MonitorCog />
+                  حالت این رایانه (سرور یا صندوق)
+                </button>
+              )}
             </>
           )}
           <div className="my-1 border-t border-line" />

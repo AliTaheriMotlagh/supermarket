@@ -43,6 +43,7 @@ import { allPages, ExportButton } from '../components/export.tsx';
 import { FormSection, Toolbar } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
 import { desktop, isDesktop } from '../lib/desktop.ts';
+import { saveUrl } from '../lib/downloads.ts';
 import { useAction, useApi, useForm, useListState } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -91,12 +92,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
             <Button
               variant="secondary"
               icon={<DatabaseBackup className="size-4" />}
-              onClick={() => {
-                const a = document.createElement('a');
-                a.href = '/api/system/backup';
-                a.download = '';
-                a.click();
-              }}
+              onClick={() => void saveUrl('/api/system/backup', 'backup.tar.gz')}
             >
               دریافت نسخه پشتیبان
             </Button>

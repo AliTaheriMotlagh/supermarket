@@ -74,6 +74,37 @@ jobs:
         if: failure()
         with: { name: e2e-results-webkit, path: test-results, if-no-files-found: ignore }
 
+  form-pictures:
+    name: form pictures, before and after
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: before
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm ci
+        working-directory: before
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/form-shots.spec.ts
+        env:
+          PW_CHANNEL: chromium
+          SHOTS_DIR: ${{ github.workspace }}/pictures/after
+      - name: The same pictures of the base
+        run: |
+          cp e2e/form-shots.spec.ts before/e2e/
+          cd before && npx playwright test e2e/form-shots.spec.ts
+        env:
+          PW_CHANNEL: chromium
+          SHOTS_DIR: ${{ github.workspace }}/pictures/before
+      - uses: actions/upload-artifact@v7
+        with: { name: form-pictures, path: pictures }
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 30

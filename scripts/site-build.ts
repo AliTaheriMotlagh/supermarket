@@ -6,8 +6,9 @@
  *   - site/dist/guide/index.html: docs/user-guide.fa.md rendered into site/guide.html, so the guide
  *     has one home (the Markdown file) and the site follows it.
  *
- *   node scripts/site-build.ts [--release <release.json>]   the site; with the current release's
- *     release.json (an asset of the GitHub release) placed beside the page, which shows its downloads
+ *   node scripts/site-build.ts [--release <release.json>] [--tutorial <dir>]   the site; with the current
+ *     release's release.json (an asset of the GitHub release) placed beside the page, which shows its
+ *     downloads, and the training video's chapters (tutorial-web.tar.gz of the release) in /tutorial/
  *   node scripts/site-build.ts --app dist/web/help   the same guide inside the store app (npm run build)
  */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -164,10 +165,11 @@ function guidePage(variant: 'site' | 'app'): string {
   return page;
 }
 
-function build(release: string | null) {
+function build(release: string | null, tutorial: string | null) {
   rmSync(dist, { recursive: true, force: true });
   cpSync(join(site, 'public'), dist, { recursive: true });
   if (release) cpSync(release, join(dist, 'release.json'));
+  if (tutorial) cpSync(tutorial, join(dist, 'tutorial'), { recursive: true });
   copyShared(dist);
   mkdirSync(join(dist, 'guide'), { recursive: true });
   writeFileSync(join(dist, 'guide', 'index.html'), guidePage('site'));
@@ -187,6 +189,11 @@ function buildAppHelp(out: string) {
 if (import.meta.main) {
   const app = process.argv.indexOf('--app');
   const release = process.argv.indexOf('--release');
+  const tutorial = process.argv.indexOf('--tutorial');
   if (app > 0) buildAppHelp(resolve(process.argv[app + 1]!));
-  else build(release > 0 ? resolve(process.argv[release + 1]!) : null);
+  else
+    build(
+      release > 0 ? resolve(process.argv[release + 1]!) : null,
+      tutorial > 0 ? resolve(process.argv[tutorial + 1]!) : null,
+    );
 }

@@ -652,17 +652,87 @@ footer .wrap {
   max-width: 300px;
   margin-inline: auto;
 }
-/* ——— Training video */
-.video {
+/* ——— Training video: the player and its chapters beside it (below it on phones) */
+.player {
   margin-top: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
 }
-.video video {
+.screen {
+  position: relative;
+}
+.screen video {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 16px;
   background: #0f2e2d;
   box-shadow: 0 16px 48px rgba(15, 46, 45, 0.18);
+}
+.player-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-radius: 16px;
+  background: rgba(15, 46, 45, 0.92);
+  color: #f5f7f4;
+  text-align: center;
+  padding: 20px;
+}
+.player-error[hidden] {
+  display: none;
+}
+.chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.chapters button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: start;
+  cursor: pointer;
+}
+.chapters button:hover {
+  border-color: var(--primary);
+}
+.chapters button[aria-current="true"] {
+  background: var(--primary-soft);
+  color: var(--primary-soft-ink);
+  border-color: var(--primary);
+  font-weight: 700;
+}
+.chapters .d {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 860px) {
+  .player {
+    grid-template-columns: 1fr;
+  }
+  .chapters {
+    max-height: none;
+  }
 }
 #tutorial .actions {
   margin-top: 20px;

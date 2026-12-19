@@ -2,8 +2,9 @@
 # on every push to main, after every release, on pull requests that change the tutorial, and by
 # hand from the Actions tab. The video, its captions, each chapter,
 # the screenshots and the deck are kept as the run's "tutorial" artifact; when the version in
-# package.json has a GitHub release, the video and its captions are attached to it too (the
-# download site plays them from the latest release). The investor deck stays in the artifact only.
+# package.json has a GitHub release, the video, its captions and the light chapters for the
+# download site (tutorial-web.tar.gz) are attached to it, and the download site is rebuilt to play
+# them from its own pages. The investor deck stays in the artifact only.
 name: tutorial
 on:
   push:
@@ -25,6 +26,8 @@ concurrency:
 
 permissions:
   contents: write
+  # To rebuild the download site once the video is attached.
+  actions: write
 
 jobs:
   make:
@@ -52,10 +55,18 @@ jobs:
             dist/tutorial
             !dist/tutorial/.tts-cache
       - name: Attach to this version's release
-        if: github.event_name == 'push' || github.event_name == 'workflow_run'
+        id: attach
+        if: github.event_name != 'pull_request'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           v=$(node -p "require('./package.json').version")
           gh release view "v$v" >/dev/null 2>&1 || { echo "v$v has no release yet"; exit 0; }
           cd dist/tutorial
-          gh release upload "v$v" tutorial.fa.mp4 tutorial.fa.srt --clobber
+          tar -czf tutorial-web.tar.gz web
+          gh release upload "v$v" tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz --clobber
+          echo "attached=true" >> "$GITHUB_OUTPUT"
+      # The download site plays the chapters from its own pages, so it is rebuilt with them.
+      - name: Rebuild the download site
+        if: steps.attach.outputs.attached == 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main

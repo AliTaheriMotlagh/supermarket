@@ -181,14 +181,20 @@
       <section id="tutorial">
         <div class="wrap">
           <h2>آموزش تصویری</h2>
-          <p class="sub">کار با همه بخش‌های برنامه، قدم‌به‌قدم با زیرنویس و صدای فارسی: صندوق فروش، کالا و انبار، خرید، فروش عمده و ویزیتورها، خزانه‌داری و چک، حسابداری، گزارش‌ها، چاپ، فروشگاه اینترنتی، باشگاه مشتریان و مدیریت. ویدیو با هر نسخه از روی همان نسخه دوباره ساخته می‌شود.</p>
-          <div class="video">
-            <!-- biome-ignore lint/a11y/useMediaCaption: the captions are drawn into the video itself, and the SRT file is offered below -->
-            <video controls playsinline preload="metadata" poster="img/dashboard.png" src="https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/tutorial.fa.mp4"></video>
+          <p class="sub">کار با همه بخش‌های برنامه، قدم‌به‌قدم با زیرنویس و صدای فارسی. هر فصل جداست: از فهرست، همان بخشی را که لازم دارید ببینید. ویدیو با هر نسخه از روی همان نسخه دوباره ساخته می‌شود.</p>
+          <div class="player">
+            <div class="screen">
+              <!-- biome-ignore lint/a11y/useMediaCaption: the captions are drawn into the video itself -->
+              <video id="tut-video" controls playsinline preload="metadata" poster="img/dashboard.png"></video>
+              <div class="player-error" id="tut-error" role="alert" hidden>
+                <p>ویدیو بارگذاری نشد. اتصال اینترنت را بررسی کنید.</p>
+                <button class="btn btn-primary" type="button" id="tut-retry">دوباره</button>
+              </div>
+            </div>
+            <ol class="chapters" id="tut-chapters" aria-label="فصل‌های ویدیو"></ol>
           </div>
           <div class="actions">
-            <a class="btn btn-secondary" href="https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/tutorial.fa.mp4">دانلود ویدیو</a>
-            <a class="btn btn-secondary" href="https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/tutorial.fa.srt">دانلود زیرنویس</a>
+            <a class="btn btn-secondary" href="https://github.com/AliTaheriMotlagh/supermarket/releases/latest/download/tutorial.fa.mp4">دانلود کامل ویدیو</a>
           </div>
         </div>
       </section>
@@ -417,6 +423,56 @@
         }
       }
       main();
+
+      // The training video: one light file per chapter, served from this site (tutorial/), so it
+      // starts at once and seeks without the whole file. Without them, the full video of the release.
+      async function tutorial() {
+        const video = document.getElementById('tut-video');
+        const list = document.getElementById('tut-chapters');
+        const error = document.getElementById('tut-error');
+        const time = (s) => `${fa(Math.floor(s / 60))}:${fa(s % 60).padStart(2, '۰')}`;
+        let chapters = [];
+        let current = -1;
+        const play = (i, start = true) => {
+          current = i;
+          const c = chapters[i];
+          error.hidden = true;
+          video.poster = `tutorial/${c.poster}`;
+          video.src = `tutorial/${c.file}`;
+          for (const [j, li] of [...list.children].entries()) li.querySelector('button').setAttribute('aria-current', j === i ? 'true' : 'false');
+          if (start) video.play().catch(() => {});
+        };
+        video.addEventListener('error', () => { error.hidden = false; });
+        video.addEventListener('ended', () => { if (current + 1 < chapters.length) play(current + 1); });
+        document.getElementById('tut-retry').addEventListener('click', () => {
+          const at = video.currentTime;
+          error.hidden = true;
+          video.load();
+          video.addEventListener('loadedmetadata', () => { video.currentTime = at; video.play().catch(() => {}); }, { once: true });
+        });
+        try {
+          const res = await fetch('tutorial/chapters.json', { cache: 'no-cache' });
+          if (!res.ok) throw new Error(String(res.status));
+          chapters = await res.json();
+        } catch {
+          video.src = `${RELEASES}/latest/download/tutorial.fa.mp4`;
+          list.hidden = true;
+          return;
+        }
+        for (const [i, c] of chapters.entries()) {
+          const li = document.createElement('li');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.innerHTML = '<span class="t"></span><span class="d"></span>';
+          button.querySelector('.t').textContent = c.title;
+          button.querySelector('.d').textContent = time(c.seconds);
+          button.addEventListener('click', () => play(i));
+          li.append(button);
+          list.append(li);
+        }
+        play(0, false);
+      }
+      tutorial();
     </script>
   </body>
 </html>

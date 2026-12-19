@@ -1,7 +1,23 @@
 // Administration: store settings (tax, rounding, scale labels, receipt), checkout registers, users and
 // roles with grouped permissions, the audit log, backup download, and the not-found page.
 
-import { Compass, DatabaseBackup, FolderInput, Lock, Pencil, Plus, RotateCcw, Save } from 'lucide-react';
+import {
+  Barcode,
+  Compass,
+  DatabaseBackup,
+  FolderInput,
+  Landmark,
+  Lock,
+  Pencil,
+  Plus,
+  QrCode,
+  RotateCcw,
+  Save,
+  Server,
+  ShoppingCart,
+  Store,
+  ToggleRight,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { Role, User } from '#contracts/auth.ts';
@@ -26,6 +42,7 @@ import {
   MoneyInput,
   PageHeader,
   PercentInput,
+  Segmented,
   Select,
   Switch,
   Tabs,
@@ -34,7 +51,7 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { EntityDialog, EntityPage } from '../components/crud.tsx';
-import { FormSection, Toolbar } from '../components/page.tsx';
+import { FormSection, SectionedForm, Toolbar } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
 import { desktop, isDesktop } from '../lib/desktop.ts';
 import { saveUrl } from '../lib/downloads.ts';
@@ -49,16 +66,12 @@ export function SettingsPage() {
   return <SettingsForm initial={data} />;
 }
 
-/** The settings page's sections, for the index at its top. */
-const SETTINGS_SECTIONS = [
-  ['store', 'فروشگاه'],
-  ['features', 'امکانات'],
-  ['pos', 'صندوق فروش'],
-  ['gateway', 'پرداخت با QR'],
-  ['tax', 'مالیات'],
-  ['moadian', 'سامانه مؤدیان'],
-  ['scale', 'ترازو و بارکد'],
-] as const;
+const ROUNDING_HINT: Record<Settings['pos']['roundingMode'], string> = {
+  none: 'مبلغ رسید همان جمع کالاهاست.',
+  down: 'کسر مبلغ کم می‌شود؛ به نفع مشتری.',
+  nearest: 'به نزدیک‌ترین مضرب، بالا یا پایین.',
+  up: 'کسر مبلغ تا مضرب بعدی بالا می‌رود.',
+};
 
 function SettingsForm({ initial }: { initial: Settings }) {
   const form = useForm<Settings>(initial);
@@ -77,6 +90,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
     onError: form.fail,
   });
   const err = (path: string) => form.errors[path];
+  const failed = (prefix: string) => Object.keys(form.errors).some((k) => k.startsWith(prefix));
   return (
     <>
       <PageHeader
@@ -100,322 +114,418 @@ function SettingsForm({ initial }: { initial: Settings }) {
           </>
         }
       />
-      <nav aria-label="بخش‌های تنظیمات" className="-mt-2 mb-4 flex gap-2 overflow-x-auto pb-1">
-        {SETTINGS_SECTIONS.map(([id, label]) => (
-          <a
-            key={id}
-            href={`#settings-${id}`}
-            className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-line bg-surface px-3 text-sm text-ink-2 hover:border-primary/40 hover:text-ink pointer-coarse:min-h-10"
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
-      <div className="flex flex-col gap-4 pb-20">
-        <FormSection id="settings-store" title="مشخصات فروشگاه (در سربرگ فاکتور و رسید)">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Field label="نام فروشگاه" error={err('store.name')}>
-              {(id) => (
-                <TextInput
-                  id={id}
-                  value={v.store.name}
-                  onChange={(e) => set('store', { name: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="نام حقوقی">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  value={v.store.legalName}
-                  onChange={(e) => set('store', { legalName: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="تلفن">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  dir="ltr"
-                  value={v.store.phone}
-                  onChange={(e) => set('store', { phone: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="کد اقتصادی">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  dir="ltr"
-                  value={v.store.economicCode}
-                  onChange={(e) => set('store', { economicCode: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="شناسه ملی">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  dir="ltr"
-                  value={v.store.nationalId}
-                  onChange={(e) => set('store', { nationalId: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="شماره ثبت">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  dir="ltr"
-                  value={v.store.registrationNo}
-                  onChange={(e) => set('store', { registrationNo: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="کد پستی">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  dir="ltr"
-                  value={v.store.postalCode}
-                  onChange={(e) => set('store', { postalCode: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="نشانی" className="md:col-span-2">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  value={v.store.address}
-                  onChange={(e) => set('store', { address: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="متن پایین رسید" className="md:col-span-3">
-              {(id) => (
-                <TextArea
-                  id={id}
-                  rows={2}
-                  value={v.store.receiptFooter}
-                  onChange={(e) => set('store', { receiptFooter: e.target.value })}
-                />
-              )}
-            </Field>
-          </div>
-        </FormSection>
-        <FormSection id="settings-features" title="امکانات برنامه">
-          <p className="-mt-2 mb-3 text-sm text-ink-2">
-            بخشی را که به کارتان نمی‌آید خاموش کنید تا از منوها و فرم‌ها کنار برود؛ داده‌هایش می‌ماند و با روشن
-            کردن دوباره برمی‌گردد.
-          </p>
-          <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
-            {(Object.keys(FEATURES) as Feature[]).map((f) => (
-              <Switch
-                key={f}
-                label={FEATURES[f].label}
-                hint={FEATURES[f].hint}
-                checked={v.features[f]}
-                onChange={(c) => set('features', { [f]: c })}
-              />
-            ))}
-            <Switch
-              label="فروشگاه نمونه (آموزش)"
-              hint="صفحه ورود، ورود یک‌لمسی کاربران نمونه را نشان می‌دهد و همه صفحه‌ها برچسب «نسخه نمایشی» دارند"
-              checked={v.demo}
-              onChange={(c) => form.set('demo', c)}
-            />
-          </div>
-        </FormSection>
-        <GatewaySection value={v.gateway} onChange={(patch) => set('gateway', patch)} err={err} />
-        <FormSection id="settings-tax" title="مالیات">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Field
-              label="نرخ پیش‌فرض مالیات بر ارزش افزوده (٪)"
-              hint="برای کالایی که نرخ جداگانه ندارد"
-              error={err('tax.vatRateBp')}
-            >
-              {(id) => (
-                <PercentInput
-                  id={id}
-                  value={v.tax.vatRateBp}
-                  onChange={(bp) => set('tax', { vatRateBp: bp ?? 0 })}
-                />
-              )}
-            </Field>
-          </div>
-        </FormSection>
-        <ServerAddresses />
-        <DesktopBackups />
-        <MoadianSettings
-          v={v.moadian}
-          set={(patch) => set('moadian', patch)}
-          err={err}
-          economicCode={v.store.economicCode}
-        />
-        <FormSection id="settings-pos" title="صندوق فروش">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Field
-              label="گرد کردن مبلغ رسید"
-              hint="مبلغ پایه گرد کردن (تومان)، حداکثر ۱۰,۰۰۰"
-              error={err('pos.roundingStep')}
-            >
-              {(id) => (
-                <MoneyInput
-                  id={id}
-                  value={v.pos.roundingStep}
-                  onChange={(r) => set('pos', { roundingStep: r ?? 10 })}
-                />
-              )}
-            </Field>
-            <Field label="روش گرد کردن">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={v.pos.roundingMode}
-                  onChange={(e) =>
-                    set('pos', { roundingMode: e.target.value as Settings['pos']['roundingMode'] })
-                  }
-                >
-                  <option value="none">بدون گرد کردن</option>
-                  <option value="down">به پایین (به نفع مشتری)</option>
-                  <option value="nearest">نزدیک‌ترین</option>
-                  <option value="up">به بالا</option>
-                </Select>
-              )}
-            </Field>
-            <Field
-              label="سقف تخفیف صندوق (٪)"
-              hint="تخفیف ردیف‌ها و فاکتور روی هم؛ ۱۰۰ یعنی بدون سقف"
-              error={err('pos.maxDiscountBp')}
-            >
-              {(id) => (
-                <PercentInput
-                  id={id}
-                  value={v.pos.maxDiscountBp}
-                  onChange={(bp) => set('pos', { maxDiscountBp: bp ?? 10_000 })}
-                />
-              )}
-            </Field>
-            <Field label="عرض کاغذ رسید">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={v.pos.receiptWidthMm}
-                  onChange={(e) => set('pos', { receiptWidthMm: Number(e.target.value) as 58 | 80 })}
-                >
-                  <option value={80}>۸۰ میلی‌متر</option>
-                  <option value={58}>۵۸ میلی‌متر</option>
-                </Select>
-              )}
-            </Field>
-            <Checkbox
-              label="چاپ خودکار رسید پس از هر فروش"
-              checked={v.pos.printReceipt}
-              onChange={(c) => set('pos', { printReceipt: c })}
-            />
-            <Checkbox
-              label="فروش با موجودی منفی مجاز است"
-              hint="در سوپرمارکت معمولاً روشن است تا صف صندوق نایستد"
-              checked={v.pos.allowNegativeStock}
-              onChange={(c) => set('pos', { allowNegativeStock: c })}
-            />
-          </div>
-        </FormSection>
-        <FormSection id="settings-scale" title="بارکد ترازو و کدینگ داخلی">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Field
-              label="پیشوند بارکد ترازو"
-              hint="با ویرگول جدا کنید؛ مثلاً ۲۱، ۲۲"
-              error={err('scale.prefixes')}
-            >
-              {(id) => (
-                <TextInput
-                  id={id}
-                  dir="ltr"
-                  value={v.scale.prefixes.join(',')}
-                  onChange={(e) =>
-                    set('scale', {
-                      prefixes: e.target.value
-                        .split(/[,،\s]+/)
-                        .map((x) => x.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                />
-              )}
-            </Field>
-            <Field label="ارقام کد کالا روی برچسب">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={v.scale.itemDigits}
-                  onChange={(e) => set('scale', { itemDigits: Number(e.target.value) })}
-                >
-                  {[3, 4, 5, 6].map((n) => (
-                    <option key={n} value={n}>
-                      {fa(n)} رقم
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-            <Field label="ارقام مقدار روی برچسب">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={v.scale.valueDigits}
-                  onChange={(e) => set('scale', { valueDigits: Number(e.target.value) })}
-                >
-                  {[4, 5, 6].map((n) => (
-                    <option key={n} value={n}>
-                      {fa(n)} رقم
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-            <Field label="مقدار برچسب">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={v.scale.valueKind}
-                  onChange={(e) => set('scale', { valueKind: e.target.value as 'weight' | 'price' })}
-                >
-                  <option value="weight">وزن (گرم)</option>
-                  <option value="price">قیمت</option>
-                </Select>
-              )}
-            </Field>
-            {v.scale.valueKind === 'price' && (
-              <Field label="واحد قیمت برچسب">
-                {(id) => (
-                  <Select
-                    id={id}
-                    value={v.scale.priceUnit}
-                    onChange={(e) => set('scale', { priceUnit: e.target.value as 'rial' | 'toman' })}
+      <div className="pb-20">
+        <SectionedForm
+          label="بخش‌های تنظیمات"
+          parts={[
+            {
+              id: 'store',
+              label: 'فروشگاه',
+              icon: <Store />,
+              description: 'نام، نشانی و شناسه‌هایی که روی رسید و فاکتور می‌آید.',
+              error: failed('store.'),
+              content: (
+                <>
+                  <FormSection title="مشخصات فروشگاه" description="در سربرگ رسید و فاکتورها چاپ می‌شود.">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <Field label="نام فروشگاه" error={err('store.name')}>
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            value={v.store.name}
+                            onChange={(e) => set('store', { name: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="نام حقوقی">
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            value={v.store.legalName}
+                            onChange={(e) => set('store', { legalName: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="تلفن">
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            value={v.store.phone}
+                            onChange={(e) => set('store', { phone: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="کد اقتصادی">
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            value={v.store.economicCode}
+                            onChange={(e) => set('store', { economicCode: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="شناسه ملی">
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            value={v.store.nationalId}
+                            onChange={(e) => set('store', { nationalId: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="شماره ثبت">
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            value={v.store.registrationNo}
+                            onChange={(e) => set('store', { registrationNo: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="کد پستی">
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            value={v.store.postalCode}
+                            onChange={(e) => set('store', { postalCode: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="نشانی" className="md:col-span-2">
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            value={v.store.address}
+                            onChange={(e) => set('store', { address: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <Field label="متن پایین رسید" className="md:col-span-3">
+                        {(id) => (
+                          <TextArea
+                            id={id}
+                            rows={2}
+                            value={v.store.receiptFooter}
+                            onChange={(e) => set('store', { receiptFooter: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                    </div>
+                  </FormSection>
+                </>
+              ),
+            },
+            {
+              id: 'features',
+              label: 'امکانات',
+              icon: <ToggleRight />,
+              description: 'بخش‌هایی از برنامه که روشن یا خاموش است.',
+              content: (
+                <>
+                  <FormSection
+                    title="امکانات برنامه"
+                    description="بخشی را که به کارتان نمی‌آید خاموش کنید تا از منوها و فرم‌ها کنار برود؛ داده‌هایش می‌ماند و با روشن کردن دوباره برمی‌گردد."
                   >
-                    <option value="toman">تومان</option>
-                    <option value="rial">ریال</option>
-                  </Select>
-                )}
-              </Field>
-            )}
-            <Field
-              label="پیشوند بارکد داخلی"
-              hint="برای کالای بدون بارکد کارخانه"
-              error={err('barcode.internalPrefix')}
-            >
-              {(id) => (
-                <TextInput
-                  id={id}
-                  dir="ltr"
-                  value={v.barcode.internalPrefix}
-                  onChange={(e) => set('barcode', { internalPrefix: e.target.value })}
-                />
-              )}
-            </Field>
-          </div>
-        </FormSection>
+                    <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
+                      {(Object.keys(FEATURES) as Feature[]).map((f) => (
+                        <Switch
+                          key={f}
+                          label={FEATURES[f].label}
+                          hint={FEATURES[f].hint}
+                          checked={v.features[f]}
+                          onChange={(c) => set('features', { [f]: c })}
+                        />
+                      ))}
+                      <Switch
+                        label="فروشگاه نمونه (آموزش)"
+                        hint="صفحه ورود، ورود یک‌لمسی کاربران نمونه را نشان می‌دهد و همه صفحه‌ها برچسب «نسخه نمایشی» دارند"
+                        checked={v.demo}
+                        onChange={(c) => form.set('demo', c)}
+                      />
+                    </div>
+                  </FormSection>
+                </>
+              ),
+            },
+            {
+              id: 'pos',
+              label: 'صندوق فروش',
+              icon: <ShoppingCart />,
+              description: 'آنچه در صندوق فروش و روی رسید اثر دارد.',
+              error: failed('pos.'),
+              content: (
+                <>
+                  <FormSection
+                    title="گرد کردن مبلغ رسید"
+                    description="مبلغ قابل پرداخت هر رسید به مضربی از این مبلغ گرد می‌شود."
+                  >
+                    <div className="flex flex-col gap-4">
+                      <Field label="روش گرد کردن" hint={ROUNDING_HINT[v.pos.roundingMode]}>
+                        {() => (
+                          <Segmented
+                            label="روش گرد کردن"
+                            fill
+                            value={v.pos.roundingMode}
+                            onChange={(roundingMode) => set('pos', { roundingMode })}
+                            options={[
+                              { value: 'none', label: 'گرد نکن' },
+                              { value: 'down', label: 'به پایین' },
+                              { value: 'nearest', label: 'نزدیک‌ترین' },
+                              { value: 'up', label: 'به بالا' },
+                            ]}
+                          />
+                        )}
+                      </Field>
+                      {v.pos.roundingMode !== 'none' && (
+                        <Field
+                          label="گرد کردن به مضرب"
+                          hint="حداکثر ۱۰,۰۰۰ تومان"
+                          error={err('pos.roundingStep')}
+                          className="md:max-w-xs"
+                        >
+                          {(id) => (
+                            <MoneyInput
+                              id={id}
+                              value={v.pos.roundingStep}
+                              onChange={(r) => set('pos', { roundingStep: r ?? 10 })}
+                            />
+                          )}
+                        </Field>
+                      )}
+                    </div>
+                  </FormSection>
+                  <FormSection title="رسید">
+                    <div className="flex flex-col gap-4">
+                      <Field label="عرض کاغذ رسید">
+                        {() => (
+                          <Segmented
+                            label="عرض کاغذ رسید"
+                            fill
+                            value={String(v.pos.receiptWidthMm) as '80' | '58'}
+                            onChange={(w) => set('pos', { receiptWidthMm: Number(w) as 58 | 80 })}
+                            options={[
+                              { value: '80', label: '۸۰ میلی‌متر' },
+                              { value: '58', label: '۵۸ میلی‌متر' },
+                            ]}
+                            className="md:max-w-sm"
+                          />
+                        )}
+                      </Field>
+                      <Switch
+                        label="چاپ خودکار رسید پس از هر فروش"
+                        checked={v.pos.printReceipt}
+                        onChange={(c) => set('pos', { printReceipt: c })}
+                      />
+                    </div>
+                  </FormSection>
+                  <FormSection title="فروش در صندوق">
+                    <div className="flex flex-col gap-4">
+                      <Field
+                        label="سقف تخفیف صندوق"
+                        hint="تخفیف ردیف‌ها و فاکتور روی هم؛ ۱۰۰ یعنی بدون سقف"
+                        error={err('pos.maxDiscountBp')}
+                        className="md:max-w-xs"
+                      >
+                        {(id) => (
+                          <PercentInput
+                            id={id}
+                            value={v.pos.maxDiscountBp}
+                            onChange={(bp) => set('pos', { maxDiscountBp: bp ?? 10_000 })}
+                          />
+                        )}
+                      </Field>
+                      <Switch
+                        label="فروش با موجودی منفی مجاز است"
+                        hint="در سوپرمارکت معمولاً روشن است تا صف صندوق نایستد"
+                        checked={v.pos.allowNegativeStock}
+                        onChange={(c) => set('pos', { allowNegativeStock: c })}
+                      />
+                    </div>
+                  </FormSection>
+                </>
+              ),
+            },
+            {
+              id: 'gateway',
+              label: 'پرداخت با QR',
+              icon: <QrCode />,
+              description: 'درگاه پرداخت اینترنتی برای پرداخت با گوشی در صندوق.',
+              error: failed('gateway.'),
+              content: (
+                <>
+                  <GatewaySection value={v.gateway} onChange={(patch) => set('gateway', patch)} err={err} />
+                </>
+              ),
+            },
+            {
+              id: 'tax',
+              label: 'مالیات و مؤدیان',
+              icon: <Landmark />,
+              description: 'نرخ مالیات و ارسال صورتحساب‌ها به سامانه مؤدیان.',
+              error: failed('tax.') || failed('moadian.'),
+              content: (
+                <>
+                  <FormSection
+                    title="مالیات بر ارزش افزوده"
+                    description="نرخی که برای هر کالای بدون نرخ جداگانه حساب می‌شود."
+                  >
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <Field
+                        label="نرخ پیش‌فرض مالیات بر ارزش افزوده (٪)"
+                        hint="برای کالایی که نرخ جداگانه ندارد"
+                        error={err('tax.vatRateBp')}
+                      >
+                        {(id) => (
+                          <PercentInput
+                            id={id}
+                            value={v.tax.vatRateBp}
+                            onChange={(bp) => set('tax', { vatRateBp: bp ?? 0 })}
+                          />
+                        )}
+                      </Field>
+                    </div>
+                  </FormSection>
+                  <MoadianSettings
+                    v={v.moadian}
+                    set={(patch) => set('moadian', patch)}
+                    err={err}
+                    economicCode={v.store.economicCode}
+                  />
+                </>
+              ),
+            },
+            {
+              id: 'scale',
+              label: 'ترازو و بارکد',
+              icon: <Barcode />,
+              description: 'بارکد برچسب ترازو و کدینگ کالاهای بدون بارکد.',
+              error: failed('scale.') || failed('barcode.'),
+              content: (
+                <>
+                  <FormSection
+                    title="بارکد ترازو و کدینگ داخلی"
+                    description="برچسب‌هایی که ترازو چاپ می‌کند و بارکدی که برنامه به کالای بدون بارکد می‌دهد."
+                  >
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <Field
+                        label="پیشوند بارکد ترازو"
+                        hint="با ویرگول جدا کنید؛ مثلاً ۲۱، ۲۲"
+                        error={err('scale.prefixes')}
+                      >
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            value={v.scale.prefixes.join(',')}
+                            onChange={(e) =>
+                              set('scale', {
+                                prefixes: e.target.value
+                                  .split(/[,،\s]+/)
+                                  .map((x) => x.trim())
+                                  .filter(Boolean),
+                              })
+                            }
+                          />
+                        )}
+                      </Field>
+                      <Field label="ارقام کد کالا روی برچسب">
+                        {(id) => (
+                          <Select
+                            id={id}
+                            value={v.scale.itemDigits}
+                            onChange={(e) => set('scale', { itemDigits: Number(e.target.value) })}
+                          >
+                            {[3, 4, 5, 6].map((n) => (
+                              <option key={n} value={n}>
+                                {fa(n)} رقم
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </Field>
+                      <Field label="ارقام مقدار روی برچسب">
+                        {(id) => (
+                          <Select
+                            id={id}
+                            value={v.scale.valueDigits}
+                            onChange={(e) => set('scale', { valueDigits: Number(e.target.value) })}
+                          >
+                            {[4, 5, 6].map((n) => (
+                              <option key={n} value={n}>
+                                {fa(n)} رقم
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </Field>
+                      <Field label="مقدار برچسب">
+                        {() => (
+                          <Segmented
+                            label="مقدار برچسب"
+                            fill
+                            value={v.scale.valueKind}
+                            onChange={(valueKind) => set('scale', { valueKind })}
+                            options={[
+                              { value: 'weight', label: 'وزن (گرم)' },
+                              { value: 'price', label: 'قیمت' },
+                            ]}
+                          />
+                        )}
+                      </Field>
+                      {v.scale.valueKind === 'price' && (
+                        <Field label="واحد قیمت برچسب">
+                          {() => (
+                            <Segmented
+                              label="واحد قیمت برچسب"
+                              fill
+                              value={v.scale.priceUnit}
+                              onChange={(priceUnit) => set('scale', { priceUnit })}
+                              options={[
+                                { value: 'toman', label: 'تومان' },
+                                { value: 'rial', label: 'ریال' },
+                              ]}
+                            />
+                          )}
+                        </Field>
+                      )}
+                      <Field
+                        label="پیشوند بارکد داخلی"
+                        hint="برای کالای بدون بارکد کارخانه"
+                        error={err('barcode.internalPrefix')}
+                      >
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            dir="ltr"
+                            value={v.barcode.internalPrefix}
+                            onChange={(e) => set('barcode', { internalPrefix: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                    </div>
+                  </FormSection>
+                </>
+              ),
+            },
+            {
+              id: 'server',
+              label: 'سرور و پشتیبان',
+              icon: <Server />,
+              description: 'نشانی این سرور در شبکه و پشتیبان‌گیری.',
+              content: (
+                <>
+                  <ServerAddresses />
+                  <DesktopBackups />
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
       {dirty && (
         <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-4 py-3 shadow-pop backdrop-blur lg:right-64">

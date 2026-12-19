@@ -4,7 +4,10 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Delete } from 'lucide-react';
 import {
   type InputHTMLAttributes,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -113,7 +116,36 @@ function useFormattedInput(format: (raw: string) => string, external: string) {
     setText(shown);
     return shown;
   };
-  return { ref, text, setText, onChange, focused };
+  return { ref, text, setText, onChange, focused, ...useNumberEditing(ref) };
+}
+
+/**
+ * How a number field edits, the same in every form: entering the field selects what it holds, so
+ * typing replaces the old number instead of adding to it (a click inside it again places the caret to
+ * correct one digit); Backspace or Delete beside a thousands comma removes the digit next to it, not
+ * just the comma, which the field would put straight back.
+ */
+function useNumberEditing(ref: RefObject<HTMLInputElement | null>) {
+  const selectNext = useRef(false);
+  return {
+    onFocusSelect: () => {
+      selectNext.current = true;
+      ref.current?.select();
+    },
+    onMouseUp: (e: ReactMouseEvent<HTMLInputElement>) => {
+      // The click that focused the field would put the caret where it landed and drop the selection.
+      if (selectNext.current) e.preventDefault();
+      selectNext.current = false;
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      selectNext.current = false;
+      const el = e.currentTarget;
+      const at = el.selectionStart;
+      if (at === null || at !== el.selectionEnd) return;
+      if (e.key === 'Backspace' && at > 0 && el.value[at - 1] === ',') el.setSelectionRange(at - 1, at - 1);
+      else if (e.key === 'Delete' && el.value[at] === ',') el.setSelectionRange(at + 1, at + 1);
+    },
+  };
 }
 
 const groupDigits = (raw: string, decimals: number) => {
@@ -121,8 +153,10 @@ const groupDigits = (raw: string, decimals: number) => {
     .replace(/٫/g, '.')
     .replace(/[^\d.]/g, '');
   if (!en) return '';
-  const [int = '', frac] = en.split('.');
-  const grouped = toFaDigits(Number(int || '0').toLocaleString('en-US'));
+  const [whole = '', frac] = en.split('.');
+  // Beyond 15 digits a number loses its last digits; no amount or quantity is that long.
+  const int = whole.replace(/^0+(?=\d)/, '').slice(0, 15);
+  const grouped = toFaDigits(BigInt(int || '0').toLocaleString('en-US'));
   return decimals > 0 && frac !== undefined ? `${grouped}٫${toFaDigits(frac.slice(0, decimals))}` : grouped;
 };
 
@@ -135,14 +169,21 @@ export function MoneyInput({
   value,
   onChange,
   invalid,
-  words = false,
+  words = true,
   className,
   onFocus,
   onBlur,
   ...rest
-}: NumberFieldProps & { value: number | null; onChange: (rial: number | null) => void; words?: boolean }) {
+}: NumberFieldProps & {
+  value: number | null;
+  onChange: (rial: number | null) => void;
+  /** The amount in words under the field (دو میلیون تومان); off in a table's narrow cells, where it is the field's tooltip. */
+  words?: boolean;
+}) {
   const external = value === null ? '' : formatNumber(value / 10, { maxDecimals: 1 });
   const f = useFormattedInput((raw) => groupDigits(raw, 1), external);
+  const inWords = value ? amountToWords(value) : null;
+  const wordsId = rest.id ? `${rest.id}-words` : undefined;
   return (
     <div className="w-full">
       <div className="relative">
@@ -153,9 +194,17 @@ export function MoneyInput({
           dir="ltr"
           className={cx('input num pl-14 text-right', className)}
           aria-invalid={invalid || undefined}
+          aria-describedby={cx(rest['aria-describedby'], words && inWords && wordsId) || undefined}
+          title={rest.title ?? (!words && inWords ? inWords : undefined)}
           value={f.text}
+          onMouseUp={f.onMouseUp}
+          onKeyDown={(e) => {
+            f.onKeyDown(e);
+            rest.onKeyDown?.(e);
+          }}
           onFocus={(e) => {
             f.focused.current = true;
+            f.onFocusSelect();
             onFocus?.(e);
           }}
           onBlur={(e) => {
@@ -171,7 +220,11 @@ export function MoneyInput({
           تومان
         </span>
       </div>
-      {words && value ? <p className="mt-1 text-xs text-ink-3">{amountToWords(value)}</p> : null}
+      {words && inWords ? (
+        <p id={wordsId} className="mt-1 animate-fade-in text-xs leading-5 text-ink-3">
+          {inWords}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -205,8 +258,14 @@ export function QtyInput({
         className={cx('input num text-right', unit && 'pl-14', className)}
         aria-invalid={invalid || undefined}
         value={f.text}
+        onMouseUp={f.onMouseUp}
+        onKeyDown={(e) => {
+          f.onKeyDown(e);
+          rest.onKeyDown?.(e);
+        }}
         onFocus={(e) => {
           f.focused.current = true;
+          f.onFocusSelect();
           onFocus?.(e);
         }}
         onBlur={(e) => {
@@ -227,6 +286,58 @@ export function QtyInput({
   );
 }
 
+/** A whole number (minutes, a count, times), typed in either digit set; the unit shows inside the field. */
+export function CountInput({
+  value,
+  onChange,
+  unit,
+  invalid,
+  className,
+  onFocus,
+  onBlur,
+  ...rest
+}: NumberFieldProps & { value: number | null; onChange: (n: number | null) => void; unit?: string }) {
+  const external = value === null ? '' : groupDigits(String(value), 0);
+  const f = useFormattedInput((raw) => groupDigits(raw, 0), external);
+  return (
+    <div className="relative w-full">
+      <input
+        {...rest}
+        ref={f.ref}
+        inputMode="numeric"
+        dir="ltr"
+        className={cx('input num text-right', unit && 'pl-14', className)}
+        aria-invalid={invalid || undefined}
+        value={f.text}
+        onMouseUp={f.onMouseUp}
+        onKeyDown={(e) => {
+          f.onKeyDown(e);
+          rest.onKeyDown?.(e);
+        }}
+        onFocus={(e) => {
+          f.focused.current = true;
+          f.onFocusSelect();
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          f.focused.current = false;
+          f.setText(external);
+          onBlur?.(e);
+        }}
+        onChange={(e) => {
+          const shown = f.onChange(e.target.value, e.target.selectionStart);
+          onChange(shown ? Number(toEnDigits(shown).replace(/,/g, '')) : null);
+        }}
+      />
+      {unit && (
+        <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-xs text-ink-3">
+          {unit}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** Percent typed as 5 or 2.5, stored as basis points (500, 250). */
 export function PercentInput({
   value,
@@ -235,6 +346,8 @@ export function PercentInput({
   className,
   ...rest
 }: NumberFieldProps & { value: number | null; onChange: (bp: number | null) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const editing = useNumberEditing(ref);
   const [text, setText] = useState(value === null ? '' : fa(value / 100));
   useEffect(() => {
     setText((t) =>
@@ -245,11 +358,17 @@ export function PercentInput({
     <div className="relative w-full">
       <input
         {...rest}
+        ref={ref}
         inputMode="decimal"
         dir="ltr"
         className={cx('input num pl-9 text-right', className)}
         aria-invalid={invalid || undefined}
         value={text}
+        onMouseUp={editing.onMouseUp}
+        onFocus={(e) => {
+          editing.onFocusSelect();
+          rest.onFocus?.(e);
+        }}
         onChange={(e) => {
           setText(e.target.value);
           const n = parseNumber(e.target.value);

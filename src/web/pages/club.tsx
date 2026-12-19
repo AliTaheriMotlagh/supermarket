@@ -2,7 +2,19 @@
 // rules (/club/settings) and texts to a group of members (/club/campaigns). Members join at the
 // register in seconds; here the store looks after them.
 
-import { MessageSquareText, Plus, Send, Settings2, Star, Trash2, Users } from 'lucide-react';
+import {
+  Coins,
+  Gift,
+  Medal,
+  MessageSquareText,
+  Plus,
+  Send,
+  Settings2,
+  Star,
+  Trash2,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -24,7 +36,6 @@ import {
 } from '#contracts/loyalty.ts';
 import { JALALI_MONTHS } from '#iran/jalali.ts';
 import { formatMoney } from '#iran/money.ts';
-import { toEnDigits } from '#iran/text.ts';
 import {
   Alert,
   Amount,
@@ -33,6 +44,7 @@ import {
   Button,
   ChartCard,
   type Column,
+  CountInput,
   DataTable,
   Dialog,
   EmptyState,
@@ -55,7 +67,7 @@ import {
   useFeedback,
 } from '#ui/index.ts';
 import { ExportButton } from '../components/export.tsx';
-import { BackLink, FormSection } from '../components/page.tsx';
+import { BackLink, FormSection, SectionedForm } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useListState, useSettings } from '../lib/hooks.ts';
 import { useSession } from '../lib/session.tsx';
@@ -71,38 +83,6 @@ const SEGMENT_TAB: Record<ClubSegment, string> = {
   birthday: 'تولد این ماه',
   top: 'بالاترین سطح',
 };
-
-/** Whole numbers typed in Persian or Latin digits. */
-function IntInput({
-  id,
-  value,
-  onChange,
-  min = 0,
-  className,
-}: {
-  id: string;
-  value: number;
-  onChange: (v: number) => void;
-  min?: number;
-  className?: string;
-}) {
-  const [text, setText] = useState(fa(value));
-  useEffect(() => setText(fa(value)), [value]);
-  return (
-    <TextInput
-      id={id}
-      inputMode="numeric"
-      className={className}
-      value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(toEnDigits(e.target.value).replace(/[^\d-]/g, ''));
-        if (Number.isFinite(n) && n >= min) onChange(n);
-      }}
-      onBlur={() => setText(fa(value))}
-    />
-  );
-}
 
 /** «MM-DD» as a Jalali month and day, or none. */
 function BirthdayInput({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
@@ -524,7 +504,9 @@ function AdjustDialog({ partyId, onClose }: { partyId: number; onClose: () => vo
           <option value="1">افزودن امتیاز</option>
           <option value="-1">کم کردن امتیاز</option>
         </Select>
-        <Field label="تعداد امتیاز">{(id) => <IntInput id={id} value={points} onChange={setPoints} />}</Field>
+        <Field label="تعداد امتیاز">
+          {(id) => <CountInput id={id} unit="امتیاز" value={points} onChange={(n) => setPoints(n ?? 0)} />}
+        </Field>
         <Field label="دلیل">
           {(id) => (
             <TextInput id={id} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -545,179 +527,305 @@ export function ClubSettingsPage() {
       <BackLink to="/club">باشگاه مشتریان</BackLink>
       <PageHeader title="قواعد باشگاه مشتریان" subtitle="امتیاز هر خرید، ارزش هر امتیاز، سطح‌ها و هدیه‌ها" />
       {!settings.features.club ? (
-        <Alert tone="info">
-          باشگاه مشتریان در «تنظیمات › بخش‌های برنامه» خاموش است؛ مدیر سیستم آن را روشن کند.
-        </Alert>
+        <Alert tone="info">باشگاه مشتریان در «تنظیمات › امکانات» خاموش است؛ مدیر سیستم آن را روشن کند.</Alert>
       ) : (
-        <div className="flex flex-col gap-4">
-          <RulesForm initial={settings.club} />
-          <SmsForm />
-        </div>
+        <RulesForm initial={settings.club} />
       )}
     </>
   );
 }
 
+/** The club's rules in parts (points, levels, gifts), saved together; the text panel saves on its own. */
 function RulesForm({ initial }: { initial: ClubRules }) {
+  const [saved, setSaved] = useState(initial);
   const [r, setR] = useState(initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const dirty = JSON.stringify(r) !== JSON.stringify(saved);
   const set = <K extends keyof ClubRules>(k: K, v: ClubRules[K]) => setR((x) => ({ ...x, [k]: v }));
-  const save = useAction(() => api.put<ClubRules>('/club/rules', r), { success: 'قواعد باشگاه ذخیره شد' });
+  const save = useAction(() => api.put<ClubRules>('/club/rules', r), {
+    success: 'قواعد باشگاه ذخیره شد',
+    onSuccess: (next) => {
+      setSaved(next);
+      setR(next);
+      setErrors({});
+    },
+    onError: (e) => setErrors(e.fields),
+  });
+  const err = (path: string) => errors[path];
+  const failed = (...keys: string[]) =>
+    Object.keys(errors).some((k) => keys.some((key) => k === key || k.startsWith(`${key}.`)));
   // What a customer gets back, in percent of what they spend, at the first level.
-  const back = (r.pointValue * 100) / r.spendPerPoint;
+  const back = r.spendPerPoint ? (r.pointValue * 100) / r.spendPerPoint : 0;
   return (
-    <FormSection
-      title="امتیاز و سطح‌ها"
-      actions={
-        <Button loading={save.isPending} onClick={() => save.mutate(undefined)}>
-          ذخیره
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-5">
-        <Switch
-          label="باشگاه روشن است"
-          hint="مشتری‌ها در صندوق عضو می‌شوند، امتیاز می‌گیرند و خرجش می‌کنند"
-          checked={r.enabled}
-          onChange={(v) => set('enabled', v)}
-        />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="هر چقدر خرید، یک امتیاز">
-            {(id) => (
-              <MoneyInput id={id} value={r.spendPerPoint} onChange={(v) => set('spendPerPoint', v ?? 0)} />
-            )}
-          </Field>
-          <Field label="ارزش هر امتیاز در خرید">
-            {(id) => <MoneyInput id={id} value={r.pointValue} onChange={(v) => set('pointValue', v ?? 0)} />}
-          </Field>
-          <Field label="کمترین امتیاز برای خرج کردن">
-            {(id) => <IntInput id={id} value={r.minRedeem} onChange={(v) => set('minRedeem', v)} />}
-          </Field>
-          <Field label="امتیاز حداکثر چند درصد هر خرید را بپردازد">
-            {(id) => (
-              <IntInput
-                id={id}
-                min={1}
-                value={r.maxRedeemPercent}
-                onChange={(v) => set('maxRedeemPercent', v)}
-              />
-            )}
-          </Field>
-          <Field label="انقضای امتیاز (ماه)" hint="صفر: هرگز">
-            {(id) => <IntInput id={id} value={r.expiryMonths} onChange={(v) => set('expiryMonths', v)} />}
-          </Field>
-        </div>
-        {r.spendPerPoint > 0 && (
-          <Alert tone="info">
-            در سطح اول، مشتری {fa(Math.round(back * 100) / 100)}٪ خریدش را به صورت امتیاز پس می‌گیرد: هر{' '}
-            {formatMoney(r.spendPerPoint)} خرید یک امتیاز به ارزش {formatMoney(r.pointValue)}.
-          </Alert>
-        )}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="هدیه عضویت (امتیاز)">
-            {(id) => <IntInput id={id} value={r.welcomePoints} onChange={(v) => set('welcomePoints', v)} />}
-          </Field>
-          <Field label="هدیه تولد (امتیاز)" hint="در روز تولد؛ اگر آن روز برنامه باز نبود، تا یک هفته بعد">
-            {(id) => <IntInput id={id} value={r.birthdayPoints} onChange={(v) => set('birthdayPoints', v)} />}
-          </Field>
-        </div>
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold">سطح‌ها</h3>
-          <p className="text-xs text-ink-3">
-            سطح هر مشتری با خرید ۱۲ ماه اخیرش تعیین می‌شود؛ سطح بالاتر امتیاز بیشتری می‌گیرد (۱۰۰٪ یعنی همان
-            پایه).
-          </p>
-          {r.tiers.map((t, i) => (
-            <div key={i} className="grid grid-cols-[1fr_1fr_6rem_auto] items-end gap-2">
-              <Field label={i ? 'نام سطح' : 'نام سطح اول'}>
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    maxLength={30}
-                    value={t.name}
-                    onChange={(e) =>
-                      set(
-                        'tiers',
-                        r.tiers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <Field label="از خرید ۱۲ ماه">
-                {(id) =>
-                  i === 0 ? (
-                    <TextInput id={id} disabled value="از صفر" />
-                  ) : (
-                    <MoneyInput
-                      id={id}
-                      value={t.minSpend}
-                      onChange={(v) =>
-                        set(
-                          'tiers',
-                          r.tiers.map((x, j) => (j === i ? { ...x, minSpend: v ?? 0 } : x)),
-                        )
-                      }
-                    />
-                  )
-                }
-              </Field>
-              <Field label="امتیاز ٪">
-                {(id) => (
-                  <IntInput
-                    id={id}
-                    min={100}
-                    value={t.earnPercent}
-                    onChange={(v) =>
-                      set(
-                        'tiers',
-                        r.tiers.map((x, j) => (j === i ? { ...x, earnPercent: v } : x)),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <IconButton
-                label={`حذف سطح ${t.name}`}
-                disabled={i === 0}
-                onClick={() =>
-                  set(
-                    'tiers',
-                    r.tiers.filter((_, j) => j !== i),
-                  )
-                }
+    <div className="pb-20">
+      <SectionedForm
+        label="بخش‌های باشگاه"
+        parts={[
+          {
+            id: 'points',
+            label: 'امتیاز',
+            icon: <Coins />,
+            description: 'با هر خرید چقدر امتیاز می‌گیرد و هر امتیاز چقدر می‌ارزد.',
+            error: failed('enabled', 'spendPerPoint', 'pointValue'),
+            content: (
+              <FormSection
+                title="امتیاز خرید"
+                description="مشتری در صندوق عضو می‌شود، امتیاز می‌گیرد و خرجش می‌کند."
               >
-                <Trash2 />
-              </IconButton>
+                <div className="flex flex-col gap-5">
+                  <Switch
+                    label="باشگاه روشن است"
+                    hint="مشتری‌ها در صندوق عضو می‌شوند، امتیاز می‌گیرند و خرجش می‌کنند"
+                    checked={r.enabled}
+                    onChange={(v) => set('enabled', v)}
+                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="هر چقدر خرید، یک امتیاز" error={err('spendPerPoint')}>
+                      {(id) => (
+                        <MoneyInput
+                          id={id}
+                          value={r.spendPerPoint}
+                          onChange={(v) => set('spendPerPoint', v ?? 0)}
+                        />
+                      )}
+                    </Field>
+                    <Field label="ارزش هر امتیاز در خرید" error={err('pointValue')}>
+                      {(id) => (
+                        <MoneyInput
+                          id={id}
+                          value={r.pointValue}
+                          onChange={(v) => set('pointValue', v ?? 0)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                  {back > 0 && (
+                    <Alert tone="info">
+                      در سطح اول، مشتری {fa(Math.round(back * 100) / 100)}٪ خریدش را به صورت امتیاز پس می‌گیرد:
+                      هر {formatMoney(r.spendPerPoint)} خرید یک امتیاز به ارزش {formatMoney(r.pointValue)}.
+                    </Alert>
+                  )}
+                </div>
+              </FormSection>
+            ),
+          },
+          {
+            id: 'spend',
+            label: 'خرج امتیاز',
+            icon: <Wallet />,
+            description: 'مشتری کی و چقدر می‌تواند با امتیازش بپردازد.',
+            error: failed('minRedeem', 'maxRedeemPercent', 'expiryMonths'),
+            content: (
+              <FormSection title="خرج کردن امتیاز">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field label="کمترین امتیاز برای خرج کردن" error={err('minRedeem')}>
+                    {(id) => (
+                      <CountInput
+                        id={id}
+                        unit="امتیاز"
+                        value={r.minRedeem}
+                        onChange={(v) => set('minRedeem', v ?? 0)}
+                      />
+                    )}
+                  </Field>
+                  <Field label="سهم امتیاز از هر خرید، حداکثر" error={err('maxRedeemPercent')}>
+                    {(id) => (
+                      <CountInput
+                        id={id}
+                        unit="٪"
+                        value={r.maxRedeemPercent}
+                        onChange={(v) => set('maxRedeemPercent', v ?? 100)}
+                      />
+                    )}
+                  </Field>
+                  <Field label="انقضای امتیاز" hint="صفر: هرگز" error={err('expiryMonths')}>
+                    {(id) => (
+                      <CountInput
+                        id={id}
+                        unit="ماه"
+                        value={r.expiryMonths}
+                        onChange={(v) => set('expiryMonths', v ?? 0)}
+                      />
+                    )}
+                  </Field>
+                </div>
+              </FormSection>
+            ),
+          },
+          {
+            id: 'tiers',
+            label: 'سطح‌ها',
+            icon: <Medal />,
+            description: 'سطح هر مشتری با خرید ۱۲ ماه اخیرش؛ سطح بالاتر امتیاز بیشتری می‌گیرد.',
+            error: failed('tiers'),
+            content: (
+              <FormSection
+                title="سطح‌های مشتری"
+                description="۱۰۰٪ یعنی همان امتیاز پایه؛ ۱۵۰٪ یعنی یک و نیم برابر."
+              >
+                <div className="flex flex-col gap-3">
+                  {r.tiers.map((t, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_8rem_auto] items-end gap-2"
+                    >
+                      <Field label={i ? 'نام سطح' : 'نام سطح اول'}>
+                        {(id) => (
+                          <TextInput
+                            id={id}
+                            maxLength={30}
+                            value={t.name}
+                            onChange={(e) =>
+                              set(
+                                'tiers',
+                                r.tiers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
+                              )
+                            }
+                          />
+                        )}
+                      </Field>
+                      <Field label="از خرید ۱۲ ماه">
+                        {(id) =>
+                          i === 0 ? (
+                            <TextInput id={id} disabled value="از صفر" />
+                          ) : (
+                            <MoneyInput
+                              id={id}
+                              value={t.minSpend}
+                              onChange={(v) =>
+                                set(
+                                  'tiers',
+                                  r.tiers.map((x, j) => (j === i ? { ...x, minSpend: v ?? 0 } : x)),
+                                )
+                              }
+                            />
+                          )
+                        }
+                      </Field>
+                      <Field label="امتیاز نسبت به پایه">
+                        {(id) => (
+                          <CountInput
+                            id={id}
+                            unit="٪"
+                            value={t.earnPercent}
+                            onChange={(v) =>
+                              set(
+                                'tiers',
+                                r.tiers.map((x, j) => (j === i ? { ...x, earnPercent: v ?? 100 } : x)),
+                              )
+                            }
+                          />
+                        )}
+                      </Field>
+                      <IconButton
+                        label={`حذف سطح ${t.name}`}
+                        disabled={i === 0}
+                        onClick={() =>
+                          set(
+                            'tiers',
+                            r.tiers.filter((_, j) => j !== i),
+                          )
+                        }
+                      >
+                        <Trash2 />
+                      </IconButton>
+                    </div>
+                  ))}
+                  {r.tiers.length < 6 && (
+                    <Button
+                      variant="ghost"
+                      icon={<Plus />}
+                      className="self-start"
+                      onClick={() =>
+                        set('tiers', [
+                          ...r.tiers,
+                          {
+                            name: `سطح ${fa(r.tiers.length + 1)}`,
+                            minSpend: (r.tiers.at(-1)?.minSpend ?? 0) * 2 || 50_000_000,
+                            earnPercent: 100 + 25 * r.tiers.length,
+                          },
+                        ])
+                      }
+                    >
+                      سطح تازه
+                    </Button>
+                  )}
+                </div>
+              </FormSection>
+            ),
+          },
+          {
+            id: 'gifts',
+            label: 'هدیه‌ها و پیامک',
+            icon: <Gift />,
+            description: 'امتیاز هدیه عضویت و تولد، و پیامک امتیاز پس از خرید.',
+            error: failed('welcomePoints', 'birthdayPoints', 'smsAfterPurchase'),
+            content: (
+              <>
+                <FormSection title="امتیاز هدیه">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="هدیه عضویت" error={err('welcomePoints')}>
+                      {(id) => (
+                        <CountInput
+                          id={id}
+                          unit="امتیاز"
+                          value={r.welcomePoints}
+                          onChange={(v) => set('welcomePoints', v ?? 0)}
+                        />
+                      )}
+                    </Field>
+                    <Field
+                      label="هدیه تولد"
+                      hint="در روز تولد؛ اگر آن روز برنامه باز نبود، تا یک هفته بعد"
+                      error={err('birthdayPoints')}
+                    >
+                      {(id) => (
+                        <CountInput
+                          id={id}
+                          unit="امتیاز"
+                          value={r.birthdayPoints}
+                          onChange={(v) => set('birthdayPoints', v ?? 0)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                </FormSection>
+                <FormSection title="پیامک امتیاز">
+                  <Switch
+                    label="پس از هر خرید پیامک امتیاز"
+                    hint="مشتری امتیاز این خرید و موجودی‌اش را پیامک می‌گیرد (پنل پیامک لازم است)"
+                    checked={r.smsAfterPurchase}
+                    onChange={(v) => set('smsAfterPurchase', v)}
+                  />
+                </FormSection>
+              </>
+            ),
+          },
+          {
+            id: 'sms',
+            label: 'پنل پیامک',
+            icon: <MessageSquareText />,
+            description: 'سرویسی که پیامک‌های باشگاه با آن فرستاده می‌شود؛ جدا ذخیره می‌شود.',
+            content: <SmsForm />,
+          },
+        ]}
+      />
+      {dirty && (
+        <div className="no-print fixed inset-x-0 bottom-0 z-30 animate-rise-in border-t border-line bg-surface/95 px-4 py-3 shadow-pop backdrop-blur lg:right-64">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+            <p className="text-sm text-ink-2">قواعد باشگاه تغییر کرده است.</p>
+            <div className="flex gap-2">
+              <Button variant="ghost" onClick={() => setR(saved)}>
+                لغو تغییرها
+              </Button>
+              <Button loading={save.isPending} onClick={() => save.mutate(undefined)}>
+                ذخیره
+              </Button>
             </div>
-          ))}
-          {r.tiers.length < 6 && (
-            <Button
-              variant="ghost"
-              icon={<Plus />}
-              className="self-start"
-              onClick={() =>
-                set('tiers', [
-                  ...r.tiers,
-                  {
-                    name: `سطح ${fa(r.tiers.length + 1)}`,
-                    minSpend: (r.tiers.at(-1)?.minSpend ?? 0) * 2 || 50_000_000,
-                    earnPercent: 100 + 25 * r.tiers.length,
-                  },
-                ])
-              }
-            >
-              سطح تازه
-            </Button>
-          )}
+          </div>
         </div>
-        <Switch
-          label="پس از هر خرید پیامک امتیاز"
-          hint="مشتری امتیاز این خرید و موجودی‌اش را پیامک می‌گیرد (پنل پیامک لازم است)"
-          checked={r.smsAfterPurchase}
-          onChange={(v) => set('smsAfterPurchase', v)}
-        />
-      </div>
-    </FormSection>
+      )}
+    </div>
   );
 }
 

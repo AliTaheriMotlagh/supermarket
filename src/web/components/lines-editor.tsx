@@ -162,6 +162,7 @@ export function LinesEditor({
                 <td className="px-3 py-2" data-label={config.priceLabel ?? 'قیمت واحد'}>
                   {price === 'edit' ? (
                     <MoneyInput
+                      words={false}
                       value={l.price}
                       invalid={!!errors[`lines.${i}.unitCost`] || !!errors[`lines.${i}.unitPrice`]}
                       onChange={(p) => update(l.key, { price: p })}
@@ -177,6 +178,7 @@ export function LinesEditor({
               {config.discount && (
                 <td className="px-3 py-2" data-label="تخفیف">
                   <MoneyInput
+                    words={false}
                     value={l.discount}
                     invalid={discountTooBig(l)}
                     onChange={(d) => update(l.key, { discount: d })}

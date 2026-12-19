@@ -86,6 +86,119 @@ describe('MoneyInput', () => {
   });
 });
 
+describe('number fields edit like an accounting app', () => {
+  const money = (initial: number | null) => {
+    const seen: (number | null)[] = [];
+    render(
+      <Controlled
+        initial={initial}
+        render={(v, set) => (
+          <MoneyInput
+            id="amount"
+            aria-label="مبلغ"
+            value={v}
+            onChange={(r) => {
+              seen.push(r);
+              set(r);
+            }}
+          />
+        )}
+      />,
+    );
+    return { input: screen.getByLabelText('مبلغ') as HTMLInputElement, seen };
+  };
+
+  it('replaces the old amount when typed into, instead of adding to it', async () => {
+    const { input, seen } = money(1_000_000);
+    expect(input.value).toBe('۱۰۰,۰۰۰');
+    await userEvent.click(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+    await userEvent.keyboard('25000');
+    expect(input.value).toBe('۲۵,۰۰۰');
+    expect(seen.at(-1)).toBe(250_000);
+  });
+
+  it('enters by Tab with the amount selected too', async () => {
+    render(
+      <>
+        <input aria-label="قبلی" />
+        <MoneyInput aria-label="مبلغ" value={50_000} onChange={() => {}} />
+      </>,
+    );
+    await userEvent.click(screen.getByLabelText('قبلی'));
+    await userEvent.tab();
+    const input = screen.getByLabelText('مبلغ') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+  });
+
+  it('corrects one digit in the middle and keeps the caret beside it', async () => {
+    const { input, seen } = money(12_345_670);
+    await userEvent.click(input);
+    // After the 2 of ۱,۲۳۴,۵۶۷: replace it with 9.
+    input.setSelectionRange(3, 3);
+    await userEvent.keyboard('{Backspace}9');
+    expect(input.value).toBe('۱,۹۳۴,۵۶۷');
+    expect(input.selectionStart).toBe(3);
+    expect(seen.at(-1)).toBe(19_345_670);
+  });
+
+  it('removes the digit beside a comma with Backspace or Delete, not just the comma', async () => {
+    const { input, seen } = money(12_345_670);
+    await userEvent.click(input);
+    input.setSelectionRange(2, 2); // just after the first comma
+    await userEvent.keyboard('{Backspace}');
+    expect(input.value).toBe('۲۳۴,۵۶۷');
+    expect(seen.at(-1)).toBe(2_345_670);
+    input.setSelectionRange(3, 3); // just before the comma
+    await userEvent.keyboard('{Delete}');
+    expect(input.value).toBe('۲۳,۴۶۷');
+  });
+
+  it('clears to no amount, and keeps the field steady with leading zeros and long numbers', async () => {
+    const { input, seen } = money(500_000);
+    await userEvent.click(input);
+    await userEvent.keyboard('{Backspace}');
+    expect(input.value).toBe('');
+    expect(seen.at(-1)).toBeNull();
+    await userEvent.keyboard('00012');
+    expect(input.value).toBe('۱۲');
+    await userEvent.keyboard('9'.repeat(20));
+    expect(toEnDigitsForTest(input.value).replace(/,/g, '')).toHaveLength(15);
+  });
+
+  it('writes the amount in words under the field, and drops them when it is cleared', async () => {
+    const { input } = money(null);
+    await userEvent.type(input, '2000000');
+    expect(screen.getByText('دو میلیون تومان')).toBeTruthy();
+    expect(input.getAttribute('aria-describedby')).toBe('amount-words');
+    await userEvent.clear(input);
+    expect(screen.queryByText(/میلیون/)).toBeNull();
+  });
+
+  it('puts the words in a tooltip where there is no room under the field', () => {
+    render(<MoneyInput aria-label="مبلغ" words={false} value={25_000_000} onChange={() => {}} />);
+    expect(screen.queryByText(/میلیون/)).toBeNull();
+    expect(screen.getByLabelText('مبلغ').getAttribute('title')).toBe('دو میلیون و پانصد هزار تومان');
+  });
+
+  it('selects a quantity and a percent on entry as well', async () => {
+    render(
+      <>
+        <QtyInput aria-label="مقدار" value={3000} onChange={() => {}} />
+        <PercentInput aria-label="درصد" value={900} onChange={() => {}} />
+      </>,
+    );
+    for (const name of ['مقدار', 'درصد']) {
+      const input = screen.getByLabelText(name) as HTMLInputElement;
+      await userEvent.click(input);
+      expect([input.selectionStart, input.selectionEnd], name).toEqual([0, input.value.length]);
+    }
+  });
+});
+
+const toEnDigitsForTest = (s: string) => s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+
 describe('QtyInput', () => {
   it('stores thousandths and keeps up to three decimals', async () => {
     const onChange = vi.fn();

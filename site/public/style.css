@@ -773,3 +773,17 @@ footer .wrap {
 code {
   overflow-wrap: anywhere;
 }
+
+/* ——— «تغییرات»: each version's notes */
+.changes {
+  padding-block: 40px 64px;
+  max-width: 860px;
+}
+.changes h1 {
+  margin: 0 0 4px;
+}
+.changes .doc h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}

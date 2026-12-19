@@ -1,11 +1,18 @@
 # The download and user-guide site on GitHub Pages (alitaherimotlagh.github.io/supermarket): when its
-# pages or the user guide change on main, and after each release (called by release.yml). The page
+# pages, the user guide or the changelog change on main, and after each release (called by release.yml). The page
 # shows the latest release from its release.json, an asset of that GitHub release.
 name: site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/user-guide.fa.md", "scripts/site-build.ts", ".github/workflows/site.yml"]
+    paths:
+      [
+        "site/**",
+        "docs/user-guide.fa.md",
+        "CHANGELOG.md",
+        "scripts/site-build.ts",
+        ".github/workflows/site.yml",
+      ]
   workflow_dispatch:
   workflow_call:
 

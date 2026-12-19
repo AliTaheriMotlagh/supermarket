@@ -10,7 +10,16 @@ on:
   push:
     branches: [main]
     # Not for changes the video doesn't show: the marketplace, the download site, tests.
-    paths-ignore: [src/market/**, site/**, scripts/og-images.ts, "src/**/*.test.ts", "src/**/*.test.tsx"]
+    paths-ignore:
+      [
+        src/market/**,
+        site/**,
+        scripts/og-images.ts,
+        scripts/site-build.ts,
+        CHANGELOG.md,
+        "src/**/*.test.ts",
+        "src/**/*.test.tsx",
+      ]
   # A change to the tutorial itself is tried on its pull request.
   pull_request:
     paths: [tutorial/**, .github/workflows/tutorial.yml]

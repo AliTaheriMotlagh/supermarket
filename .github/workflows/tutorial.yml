@@ -8,6 +8,8 @@ name: tutorial
 on:
   push:
     branches: [main]
+    # The marketplace is not in the video.
+    paths-ignore: [src/market/**]
   # A change to the tutorial itself is tried on its pull request.
   pull_request:
     paths: [tutorial/**, .github/workflows/tutorial.yml]

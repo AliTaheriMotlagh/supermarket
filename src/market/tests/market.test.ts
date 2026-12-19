@@ -7,6 +7,7 @@ import { withinHours } from '../lib/util.ts';
 import { createMarket, type Market } from '../market.ts';
 
 const BASE = 'https://bazar.test';
+const DEMO_LOGIN = { phone: '09330000001', code: '2468', name: 'مشتری آزمایشی' };
 let database: MarketDatabase;
 let market: Market;
 let app: ReturnType<typeof createMarketApp>;
@@ -25,6 +26,7 @@ beforeAll(async () => {
     name: 'بازارچه',
     operatorPassword: 'operator-pass',
     clock: () => at,
+    demoLogin: DEMO_LOGIN,
   });
   app = createMarketApp(market, { secureCookies: false, attempts: 1000 });
 });
@@ -332,6 +334,36 @@ describe('logging in by SMS code', () => {
     const code = sms.last('09351234567')!;
     const fa = code.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!);
     expect((await b.post('/login/verify', { phone: '09351234567', code: fa, next: '/' })).status).toBe(303);
+  });
+
+  it('gives the demo number its fixed code, with no SMS and no wait, and no one else', async () => {
+    await market.ensureDemoCustomer();
+    await market.ensureDemoCustomer();
+    const b = browser();
+    later(2);
+    await b.post('/login/code', { phone: '+98 933 000 0001', next: '/' });
+    expect(sms.last(DEMO_LOGIN.phone)).toBeUndefined();
+    const again = await b.post('/login/code', { phone: DEMO_LOGIN.phone, next: '/' });
+    expect(again.status).toBe(200);
+    const signed = await b.post('/login/verify', {
+      phone: '00989330000001',
+      code: DEMO_LOGIN.code,
+      next: '/',
+    });
+    expect(signed.status).toBe(303);
+    const me = await market.customerOf(b.jar.get('msid'));
+    expect(me).toMatchObject({ phone: DEMO_LOGIN.phone, name: DEMO_LOGIN.name });
+
+    const other = browser();
+    await other.post('/login/code', { phone: '09121117777', next: '/' });
+    const code = sms.last('09121117777')!;
+    expect(code).not.toBe(DEMO_LOGIN.code);
+    const guess = await other.post('/login/verify', {
+      phone: '09121117777',
+      code: DEMO_LOGIN.code,
+      next: '/',
+    });
+    if (code !== DEMO_LOGIN.code.padStart(5, '0')) expect(guess.status).toBe(422);
   });
 
   it('allows five tries at a code, even when guesses arrive all at once', async () => {

@@ -16,6 +16,7 @@ import {
   Card,
   Checkbox,
   type Column,
+  CountInput,
   DataTable,
   DateInput,
   Dialog,
@@ -483,7 +484,10 @@ function ProductEditor({ product }: { product: Product | null }) {
                 </div>
               </div>
             </FormSection>
-            <FormSection title="قیمت‌ها">
+            <FormSection
+              title="قیمت‌ها"
+              description="قیمت فروش در صندوق و فاکتور؛ قیمت مصرف‌کننده روی برچسب می‌آید."
+            >
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <Field
                   label="قیمت فروش (با مالیات)"
@@ -532,7 +536,12 @@ function ProductEditor({ product }: { product: Product | null }) {
                 </p>
               )}
             </FormSection>
-            <FormSection title="کالای وزنی و ترازو">
+            <FormSection
+              title="کالای وزنی و ترازو"
+              description="برای کالایی که با ترازو وزن و برچسب می‌خورد، مثل میوه و پنیر."
+              optional={v.isWeighable ? 'open' : true}
+              error={!!e.scaleCode}
+            >
               <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-3">
                 <Checkbox
                   label="کالای وزنی (فروش با ترازو)"
@@ -546,18 +555,11 @@ function ProductEditor({ product }: { product: Product | null }) {
                   hint="همان شماره‌ای که روی ترازوی بارکدزن برای این کالا تعریف شده"
                 >
                   {(id) => (
-                    <TextInput
+                    <CountInput
                       id={id}
-                      dir="ltr"
-                      inputMode="numeric"
                       disabled={!v.isWeighable}
-                      value={v.scaleCode ?? ''}
-                      onChange={(x) =>
-                        form.set(
-                          'scaleCode',
-                          x.target.value ? Number(x.target.value.replace(/\D/g, '')) : null,
-                        )
-                      }
+                      value={v.scaleCode ?? null}
+                      onChange={(n) => form.set('scaleCode', n)}
                     />
                   )}
                 </Field>

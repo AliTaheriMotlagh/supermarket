@@ -475,11 +475,15 @@ chapter('12', 'admin', async (c, env) => {
   await c.click(btn(p, 'اتصال'), { after: 3000 });
   await c.say('connected');
   await c.say('areas');
+  const part = (name: string) =>
+    p.getByRole('tablist', { name: 'بخش‌های فروشگاه اینترنتی' }).getByRole('tab', { name, exact: true });
+  await c.click(part('ارسال'), { after: 900 });
   await c.type(p.getByRole('textbox', { name: 'شهر', exact: true }), 'تهران');
   await c.click(btn(p, 'محله'), { after: 800 });
   await c.type(p.getByRole('textbox', { name: 'محله', exact: true }), 'ونک');
   await c.type(p.getByRole('textbox', { name: 'هزینه ارسال' }), '30000');
   await c.say('pay');
+  await c.click(part('پرداخت'), { after: 900 });
   await c.point(p.getByRole('switch', { name: 'پرداخت در محل' }));
   await c.point(p.getByRole('switch', { name: /پرداخت آنلاین/ }));
   await c.unring();
@@ -572,10 +576,10 @@ chapter('14', 'admin', async (c) => {
   await c.say('settings');
   await c.say('features');
   const section = (name: string) =>
-    p.getByRole('navigation', { name: 'بخش‌های تنظیمات' }).getByRole('link', { name, exact: true });
+    p.getByRole('tablist', { name: 'بخش‌های تنظیمات' }).getByRole('tab', { name, exact: true });
   await c.click(section('امکانات'), { after: 1600 });
   await c.say('tabs');
-  for (const name of ['صندوق فروش', 'مالیات', 'ترازو و بارکد']) {
+  for (const name of ['صندوق فروش', 'مالیات و مؤدیان', 'ترازو و بارکد']) {
     if (await c.exists(section(name), 1000)) await c.click(section(name), { after: 900, ring: false });
   }
   await c.say('registers');

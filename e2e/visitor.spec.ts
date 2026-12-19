@@ -8,7 +8,10 @@ test('a visitor sends an order from the phone and the manager turns it into an i
   const errors = watchErrors(phone);
   await login(phone, 'visitor');
   await expect(phone).toHaveURL(/\/visitor/);
+  // The customers list first: before it loads, the first «سفارش» button is the tab with no customer.
+  await expect(phone.getByText('مانده:').first()).toBeVisible();
   await phone.getByRole('button', { name: 'سفارش' }).first().click();
+  await expect(phone.getByRole('button', { name: 'انتخاب مشتری' })).toHaveCount(0);
   await phone.getByPlaceholder(/افزودن کالا/).fill('ماست');
   await phone.getByRole('button', { name: /ماست/ }).first().click();
   await expect(phone.getByText('جمع (بدون مالیات)')).toBeVisible();

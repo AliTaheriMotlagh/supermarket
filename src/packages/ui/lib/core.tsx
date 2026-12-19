@@ -419,6 +419,7 @@ export function Checkbox({
   disabled?: boolean;
   hint?: ReactNode;
 }) {
+  const id = useId();
   return (
     <label
       className={cx(
@@ -431,11 +432,18 @@ export function Checkbox({
         className="mt-0.5 size-4.5 shrink-0 accent-[var(--primary)] pointer-coarse:size-5"
         checked={checked}
         disabled={disabled}
+        // Named by the label alone; the hint is its description, not part of its name.
+        aria-labelledby={`${id}-label`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         onChange={(e) => onChange(e.target.checked)}
       />
       <span className="text-sm">
-        {label}
-        {hint && <span className="block text-xs leading-5 text-ink-3">{hint}</span>}
+        <span id={`${id}-label`}>{label}</span>
+        {hint && (
+          <span id={`${id}-hint`} className="block text-xs leading-5 text-ink-3">
+            {hint}
+          </span>
+        )}
       </span>
     </label>
   );

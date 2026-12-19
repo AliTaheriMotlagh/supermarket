@@ -49,6 +49,7 @@ export { type Column, DataTable, Pagination, Picker, type PickerOption, SearchBo
 export {
   Amount,
   Calendar,
+  CountInput,
   DateInput,
   DateRange,
   fa,

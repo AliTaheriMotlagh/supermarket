@@ -2,7 +2,7 @@
 // (and the new order is saved for this user), changes its chart, goes away, comes back from the
 // catalogue, and the default layout returns on request.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -133,6 +133,119 @@ describe('dashboard', () => {
           .map((w) => w.id),
       ).toEqual(['kpis', 'trend', 'today']),
     );
+  });
+
+  it('moves a widget dragged by the mouse from anywhere on it, without «چیدمان», and saves the order', async () => {
+    ui();
+    await screen.findByRole('heading', { name: 'فروش امروز' });
+    // jsdom lays nothing out: give each widget a place in a row of 300-pixel columns, by its order now.
+    const place = () => {
+      [...document.querySelectorAll<HTMLElement>('[data-widget-id]')].forEach((n, i) => {
+        const left = i * 300;
+        n.getBoundingClientRect = () =>
+          ({
+            left,
+            top: 0,
+            right: left + 280,
+            bottom: 200,
+            width: 280,
+            height: 200,
+            x: left,
+            y: 0,
+          }) as DOMRect;
+      });
+    };
+    place();
+    const card = screen.getByRole('heading', { name: 'فروش امروز' });
+    fireEvent.pointerDown(card, { button: 0, pointerType: 'mouse', clientX: 100, clientY: 100 });
+    // A press that has not moved is still a click.
+    fireEvent.pointerMove(window, { pointerType: 'mouse', clientX: 103, clientY: 100 });
+    expect(document.querySelector('[data-dragging]')).toBeNull();
+    fireEvent.pointerMove(window, { pointerType: 'mouse', clientX: 140, clientY: 100 });
+    expect(document.querySelector('[data-dragging]')?.getAttribute('data-widget-id')).toBe('today');
+    expect(document.documentElement.classList.contains('dragging-widget')).toBe(true);
+    // Over the third widget (columns at 600 to 880).
+    fireEvent.pointerMove(window, { pointerType: 'mouse', clientX: 700, clientY: 100 });
+    place();
+    fireEvent.pointerUp(window, { pointerType: 'mouse', clientX: 700, clientY: 100 });
+    expect(titles().slice(0, 3)).toEqual(['شاخص‌های امروز', 'روند فروش و سود', 'فروش امروز']);
+    expect(document.documentElement.classList.contains('dragging-widget')).toBe(false);
+    await waitFor(() =>
+      expect(
+        lastSaved()
+          ?.dashboard?.widgets.slice(0, 3)
+          .map((w) => w.id),
+      ).toEqual(['kpis', 'trend', 'today']),
+    );
+  });
+
+  it('selects no text and starts no native drag while a widget is pressed', async () => {
+    ui();
+    const card = await screen.findByRole('heading', { name: 'فروش امروز' });
+    const select = () => {
+      const ev = new Event('selectstart', { bubbles: true, cancelable: true });
+      card.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    expect(select()).toBe(false);
+    fireEvent.pointerDown(card, { button: 0, pointerType: 'mouse', clientX: 100, clientY: 100 });
+    expect(select()).toBe(true);
+    fireEvent.pointerUp(window, { pointerType: 'mouse' });
+    expect(select()).toBe(false);
+  });
+
+  it('leaves a press on a widget’s button alone, and puts the widget back on Esc', async () => {
+    ui();
+    await screen.findByRole('heading', { name: 'فروش امروز' });
+    await userEvent.click(screen.getByRole('button', { name: 'چیدمان' }));
+    const handle = screen.getByRole('button', { name: 'جابه‌جا کردن فروش امروز' });
+    // The press on a button inside the widget is the button's, not a drag of the widget.
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'حذف فروش امروز' }), {
+      button: 0,
+      pointerType: 'mouse',
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(window, { pointerType: 'mouse', clientX: 400, clientY: 10 });
+    expect(document.querySelector('[data-dragging]')).toBeNull();
+    fireEvent.pointerUp(window, { pointerType: 'mouse' });
+    // The handle picks it up at once, by finger too; Esc cancels.
+    fireEvent.pointerDown(handle, { button: 0, pointerType: 'touch', clientX: 10, clientY: 10 });
+    expect(document.querySelector('[data-dragging]')?.getAttribute('data-widget-id')).toBe('today');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.querySelector('[data-dragging]')).toBeNull();
+    expect(titles()[0]).toBe('فروش امروز');
+  });
+
+  it('glides the widgets only when the layout changes, not on every draw', async () => {
+    const animate = vi.fn();
+    HTMLElement.prototype.animate = animate as unknown as HTMLElement['animate'];
+    HTMLElement.prototype.getAnimations = () => [];
+    ui();
+    await screen.findByRole('heading', { name: 'فروش امروز' });
+    // Each widget stands where its order puts it.
+    const place = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-widget-id]')].forEach((n, i) => {
+        n.getBoundingClientRect = () =>
+          ({ left: i * 300, top: 0, right: i * 300 + 280, bottom: 200 }) as DOMRect;
+      });
+    place();
+    await userEvent.click(screen.getByRole('button', { name: 'چیدمان' }));
+    expect(animate).not.toHaveBeenCalled();
+    const handle = screen.getByRole('button', { name: 'جابه‌جا کردن فروش امروز' });
+    handle.focus();
+    await userEvent.keyboard(' ');
+    await userEvent.keyboard('{ArrowDown}');
+    // The widget that made room glides; the one being moved does not.
+    expect(animate).toHaveBeenCalled();
+    const moved = animate.mock.contexts.map((n) => (n as HTMLElement).dataset.widgetId);
+    expect(moved).not.toContain('today');
+    animate.mockClear();
+    await userEvent.keyboard(' ');
+    // Opening a widget's settings changes no place: nothing glides.
+    await userEvent.click(screen.getByRole('button', { name: 'تنظیم روند فروش و سود' }));
+    expect(animate.mock.calls.length).toBeLessThanOrEqual(0);
+    delete (HTMLElement.prototype as { animate?: unknown }).animate;
   });
 
   it('puts a widget back where it was when the move is cancelled', async () => {

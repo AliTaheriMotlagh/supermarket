@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
 // End-to-end tests against the real server and the built web app, on a fresh demo database.
-// Uses the installed Google Chrome (PW_CHANNEL=chromium to use Playwright's own build instead).
+// Uses the installed Google Chrome (PW_CHANNEL=chromium to use Playwright's own build instead), or
+// PW_BROWSER=webkit: Safari's engine, the one the desktop app uses on macOS.
 const PORT = 3199;
 
 export default defineConfig({
@@ -15,7 +16,8 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
-    channel: process.env.PW_CHANNEL ?? 'chrome',
+    browserName: process.env.PW_BROWSER === 'webkit' ? 'webkit' : 'chromium',
+    channel: process.env.PW_BROWSER === 'webkit' ? undefined : (process.env.PW_CHANNEL ?? 'chrome'),
     locale: 'fa-IR',
     timezoneId: 'Asia/Tehran',
     trace: 'retain-on-failure',
@@ -23,7 +25,8 @@ export default defineConfig({
   },
   webServer: {
     command:
-      'rm -rf .e2e && npx vite build --logLevel error && node scripts/site-build.ts --app dist/web/help && node src/server/main.ts',
+      // Written to run the same in a Windows, macOS or Linux shell.
+      "node -e \"require('node:fs').rmSync('.e2e', { recursive: true, force: true })\" && npx vite build --logLevel error && node scripts/site-build.ts --app dist/web/help && node src/server/main.ts",
     url: `http://localhost:${PORT}/api/health`,
     timeout: 180_000,
     reuseExistingServer: false,

@@ -51,7 +51,11 @@ test.use({
   },
 });
 
-test('a visitor adds a product to an order by pointing the phone camera at its barcode', async ({ page }) => {
+test('a visitor adds a product to an order by pointing the phone camera at its barcode', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'the fake camera that plays the video is a Chromium feature');
   await login(page, 'manager');
   const made = await page.request.post('/api/products/import', {
     data: { rows: [{ row: 2, name: 'کالای آزمایش دوربین', barcode: EAN, salePrice: 500_000 }] },
@@ -74,7 +78,9 @@ test('a visitor adds a product to an order by pointing the phone camera at its b
 
 test('without the browser’s own detector (as on an iPhone), the built-in reader scans, and a second scan adds one more', async ({
   page,
+  browserName,
 }) => {
+  test.skip(browserName === 'webkit', 'the fake camera that plays the video is a Chromium feature');
   await page.addInitScript(() => {
     delete (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector;
   });

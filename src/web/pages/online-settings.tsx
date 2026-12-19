@@ -3,7 +3,20 @@
 // stock it sells from, and its discount codes. One form, one «ذخیره»; the marketplace follows in seconds.
 
 import { useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Plus, RefreshCw, Trash2, Unplug } from 'lucide-react';
+import {
+  Clock,
+  CreditCard,
+  ExternalLink,
+  Plug,
+  Plus,
+  RefreshCw,
+  Store,
+  TicketPercent,
+  Trash2,
+  Truck,
+  Unplug,
+  Warehouse as WarehouseIcon,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Warehouse } from '#contracts/inventory.ts';
@@ -15,6 +28,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  CountInput,
   DateInput,
   Field,
   fa,
@@ -30,7 +44,7 @@ import {
   TextInput,
   useFeedback,
 } from '#ui/index.ts';
-import { FormSection } from '../components/page.tsx';
+import { FormSection, SectionedForm } from '../components/page.tsx';
 import { api } from '../lib/api.ts';
 import { useAction, useApi, useSettings } from '../lib/hooks.ts';
 import { shrinkImage } from '../lib/store-images.ts';
@@ -78,6 +92,8 @@ function ShopForm({ status }: { status: OnlineStatus }) {
     setC((x) => ({ ...x, [k]: v }));
   };
   const err = (path: string) => errors[path];
+  const failed = (prefix: string) =>
+    Object.keys(errors).some((k) => k === prefix || k.startsWith(`${prefix}.`));
   const save = useAction(() => api.put<OnlineStatus>('/online/config', c), {
     success: 'ذخیره شد؛ بازار تا چند ثانیه به‌روز می‌شود',
     onSuccess: () => {
@@ -90,359 +106,452 @@ function ShopForm({ status }: { status: OnlineStatus }) {
 
   return (
     <form
-      className="flex flex-col gap-4 pb-24"
+      className="pb-24"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate(undefined);
       }}
     >
-      <ConnectionSection status={status} />
-
-      <FormSection title="معرفی فروشگاه">
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field
-            label="شعار کوتاه"
-            hint="زیر نام فروشگاه می‌آید؛ مثل «میوه تازه هر صبح»."
-            error={err('tagline')}
-          >
-            {(id) => (
-              <TextInput
-                id={id}
-                maxLength={80}
-                value={c.tagline}
-                onChange={(e) => set('tagline', e.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="تلفن سفارش‌ها" hint="خالی: تلفن فروشگاه در تنظیمات." error={err('phone')}>
-            {(id) => (
-              <TextInput
-                id={id}
-                dir="ltr"
-                inputMode="tel"
-                value={c.phone}
-                onChange={(e) => set('phone', e.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="شهر" required error={err('city')}>
-            {(id) => <TextInput id={id} value={c.city} onChange={(e) => set('city', e.target.value)} />}
-          </Field>
-          <Field label="نشانی فروشگاه" hint="خالی: نشانی فروشگاه در تنظیمات." error={err('address')}>
-            {(id) => <TextInput id={id} value={c.address} onChange={(e) => set('address', e.target.value)} />}
-          </Field>
-          <Field label="درباره فروشگاه" className="md:col-span-2" error={err('about')}>
-            {(id) => (
-              <TextArea
-                id={id}
-                rows={3}
-                maxLength={1000}
-                value={c.about}
-                onChange={(e) => set('about', e.target.value)}
-              />
-            )}
-          </Field>
-        </div>
-        <CoverPicker hasCover={status.hasCover} />
-        <p className="mt-3 text-sm text-ink-3">
-          نام و لوگوی فروشگاه همان‌هایی است که در{' '}
-          <Link to="/settings" className="text-primary hover:underline">
-            تنظیمات
-          </Link>{' '}
-          و{' '}
-          <Link to="/print-settings" className="text-primary hover:underline">
-            قالب چاپ
-          </Link>{' '}
-          آمده است.
-        </p>
-      </FormSection>
-
-      <FormSection
-        title="ارسال"
-        actions={
-          <Button
-            size="sm"
-            variant="soft"
-            icon={<Plus className="size-4" />}
-            onClick={() => set('areas', [...c.areas, { name: '', fee: 0, minutes: 45 }])}
-          >
-            محله
-          </Button>
-        }
-      >
-        <p className="mb-3 text-sm text-ink-2">
-          محله‌هایی که به آن‌ها می‌فرستید، با هزینه ارسال و زمان تقریبی رسیدن. مشتری فقط این محله‌ها را می‌بیند.
-        </p>
-        {c.areas.length === 0 && (
-          <Alert tone="warn">هنوز محله‌ای تعیین نشده است؛ بدون آن سفارشی نمی‌رسد.</Alert>
-        )}
-        <div className="flex flex-col gap-2">
-          {c.areas.map((a, i) => (
-            <div
-              key={i}
-              className="grid grid-cols-[1fr_auto] items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]"
-            >
-              <Field label="محله" error={err(`areas.${i}.name`)} className="max-sm:col-span-2">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    value={a.name}
-                    onChange={(e) =>
-                      set(
-                        'areas',
-                        c.areas.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <Field label="هزینه ارسال" error={err(`areas.${i}.fee`)}>
-                {(id) => (
-                  <MoneyInput
-                    id={id}
-                    value={a.fee}
-                    onChange={(fee) =>
-                      set(
-                        'areas',
-                        c.areas.map((x, j) => (j === i ? { ...x, fee: fee ?? 0 } : x)),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <Field label="زمان رسیدن (دقیقه)" error={err(`areas.${i}.minutes`)}>
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    type="number"
-                    min={5}
-                    max={240}
-                    value={a.minutes}
-                    onChange={(e) =>
-                      set(
-                        'areas',
-                        c.areas.map((x, j) => (j === i ? { ...x, minutes: Number(e.target.value) } : x)),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <IconButton
-                label={`حذف محله ${a.name}`}
-                onClick={() =>
-                  set(
-                    'areas',
-                    c.areas.filter((_, j) => j !== i),
-                  )
-                }
-              >
-                <Trash2 className="size-4" />
-              </IconButton>
-            </div>
-          ))}
-        </div>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <Field label="کمترین مبلغ سفارش" hint="صفر: هر مبلغی." error={err('minOrder')}>
-            {(id) => <MoneyInput id={id} value={c.minOrder} onChange={(v) => set('minOrder', v ?? 0)} />}
-          </Field>
-          <Field
-            label="ارسال رایگان از"
-            hint="خالی: ارسال هیچ‌وقت رایگان نیست."
-            error={err('freeDeliveryFrom')}
-          >
-            {(id) => (
-              <MoneyInput id={id} value={c.freeDeliveryFrom} onChange={(v) => set('freeDeliveryFrom', v)} />
-            )}
-          </Field>
-        </div>
-      </FormSection>
-
-      <FormSection
-        title="ساعت کاری"
-        actions={
-          <Button
-            size="sm"
-            variant="soft"
-            icon={<Plus className="size-4" />}
-            onClick={() => set('hours', [...c.hours, { day: 0, from: '08:00', to: '22:00' }])}
-          >
-            ساعت
-          </Button>
-        }
-      >
-        <p className="mb-3 text-sm text-ink-2">
-          {c.hours.length === 0
-            ? 'ساعتی تعیین نشده: هر وقت «سفارش می‌گیریم» روشن باشد سفارش می‌رسد.'
-            : 'بیرون از این ساعت‌ها فروشگاه در بازار بسته دیده می‌شود. ساعت پایان کمتر از شروع یعنی تا بامداد روز بعد.'}
-        </p>
-        <div className="flex flex-col gap-2">
-          {c.hours.map((h, i) => (
-            <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
-              <Field label="روز">
-                {(id) => (
-                  <Select
-                    id={id}
-                    value={h.day}
-                    onChange={(e) =>
-                      set(
-                        'hours',
-                        c.hours.map((x, j) => (j === i ? { ...x, day: Number(e.target.value) } : x)),
-                      )
-                    }
-                  >
-                    {WEEK_DAYS.map((d, n) => (
-                      <option key={d} value={n}>
-                        {d}
-                      </option>
+      <SectionedForm
+        label="بخش‌های فروشگاه اینترنتی"
+        parts={[
+          {
+            id: 'connection',
+            label: 'اتصال به بازار',
+            icon: <Plug />,
+            description: 'وضعیت اتصال فروشگاه به بازار اینترنتی و هماهنگی کالاها.',
+            content: (
+              <>
+                <ConnectionSection status={status} />
+              </>
+            ),
+          },
+          {
+            id: 'intro',
+            label: 'معرفی فروشگاه',
+            icon: <Store />,
+            description: 'آنچه مشتری در صفحه فروشگاه می‌بیند: شعار، توضیح و تصویر.',
+            error:
+              failed('tagline') || failed('about') || failed('phone') || failed('city') || failed('address'),
+            content: (
+              <>
+                <FormSection title="معرفی فروشگاه">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <Field
+                      label="شعار کوتاه"
+                      hint="زیر نام فروشگاه می‌آید؛ مثل «میوه تازه هر صبح»."
+                      error={err('tagline')}
+                    >
+                      {(id) => (
+                        <TextInput
+                          id={id}
+                          maxLength={80}
+                          value={c.tagline}
+                          onChange={(e) => set('tagline', e.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <Field label="تلفن سفارش‌ها" hint="خالی: تلفن فروشگاه در تنظیمات." error={err('phone')}>
+                      {(id) => (
+                        <TextInput
+                          id={id}
+                          dir="ltr"
+                          inputMode="tel"
+                          value={c.phone}
+                          onChange={(e) => set('phone', e.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <Field label="شهر" required error={err('city')}>
+                      {(id) => (
+                        <TextInput id={id} value={c.city} onChange={(e) => set('city', e.target.value)} />
+                      )}
+                    </Field>
+                    <Field
+                      label="نشانی فروشگاه"
+                      hint="خالی: نشانی فروشگاه در تنظیمات."
+                      error={err('address')}
+                    >
+                      {(id) => (
+                        <TextInput
+                          id={id}
+                          value={c.address}
+                          onChange={(e) => set('address', e.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <Field label="درباره فروشگاه" className="md:col-span-2" error={err('about')}>
+                      {(id) => (
+                        <TextArea
+                          id={id}
+                          rows={3}
+                          maxLength={1000}
+                          value={c.about}
+                          onChange={(e) => set('about', e.target.value)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                  <CoverPicker hasCover={status.hasCover} />
+                  <p className="mt-3 text-sm text-ink-3">
+                    نام و لوگوی فروشگاه همان‌هایی است که در{' '}
+                    <Link to="/settings" className="text-primary hover:underline">
+                      تنظیمات
+                    </Link>{' '}
+                    و{' '}
+                    <Link to="/print-settings" className="text-primary hover:underline">
+                      قالب چاپ
+                    </Link>{' '}
+                    آمده است.
+                  </p>
+                </FormSection>
+              </>
+            ),
+          },
+          {
+            id: 'delivery',
+            label: 'ارسال',
+            icon: <Truck />,
+            description: 'محله‌هایی که به آن‌ها ارسال دارید، با هزینه و زمان رسیدن.',
+            error: failed('areas') || failed('minOrder') || failed('freeDeliveryFrom'),
+            content: (
+              <>
+                <FormSection
+                  title="ارسال"
+                  actions={
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      icon={<Plus className="size-4" />}
+                      onClick={() => set('areas', [...c.areas, { name: '', fee: 0, minutes: 45 }])}
+                    >
+                      محله
+                    </Button>
+                  }
+                >
+                  <p className="mb-3 text-sm text-ink-2">
+                    محله‌هایی که به آن‌ها می‌فرستید، با هزینه ارسال و زمان تقریبی رسیدن. مشتری فقط این محله‌ها را
+                    می‌بیند.
+                  </p>
+                  {c.areas.length === 0 && (
+                    <Alert tone="warn">هنوز محله‌ای تعیین نشده است؛ بدون آن سفارشی نمی‌رسد.</Alert>
+                  )}
+                  <div className="flex flex-col gap-2">
+                    {c.areas.map((a, i) => (
+                      <div
+                        key={i}
+                        className="grid grid-cols-[1fr_auto] items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]"
+                      >
+                        <Field label="محله" error={err(`areas.${i}.name`)} className="max-sm:col-span-2">
+                          {(id) => (
+                            <TextInput
+                              id={id}
+                              value={a.name}
+                              onChange={(e) =>
+                                set(
+                                  'areas',
+                                  c.areas.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
+                                )
+                              }
+                            />
+                          )}
+                        </Field>
+                        <Field label="هزینه ارسال" error={err(`areas.${i}.fee`)}>
+                          {(id) => (
+                            <MoneyInput
+                              id={id}
+                              value={a.fee}
+                              onChange={(fee) =>
+                                set(
+                                  'areas',
+                                  c.areas.map((x, j) => (j === i ? { ...x, fee: fee ?? 0 } : x)),
+                                )
+                              }
+                            />
+                          )}
+                        </Field>
+                        <Field label="زمان رسیدن (دقیقه)" error={err(`areas.${i}.minutes`)}>
+                          {(id) => (
+                            <CountInput
+                              id={id}
+                              unit="دقیقه"
+                              value={a.minutes}
+                              onChange={(minutes) =>
+                                set(
+                                  'areas',
+                                  c.areas.map((x, j) => (j === i ? { ...x, minutes: minutes ?? 0 } : x)),
+                                )
+                              }
+                            />
+                          )}
+                        </Field>
+                        <IconButton
+                          label={`حذف محله ${a.name}`}
+                          onClick={() =>
+                            set(
+                              'areas',
+                              c.areas.filter((_, j) => j !== i),
+                            )
+                          }
+                        >
+                          <Trash2 className="size-4" />
+                        </IconButton>
+                      </div>
                     ))}
-                  </Select>
-                )}
-              </Field>
-              <Field label="از" error={err(`hours.${i}.from`)}>
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    type="time"
-                    value={h.from}
-                    onChange={(e) =>
-                      set(
-                        'hours',
-                        c.hours.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <Field label="تا" error={err(`hours.${i}.to`)}>
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    type="time"
-                    value={h.to}
-                    onChange={(e) =>
-                      set(
-                        'hours',
-                        c.hours.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <IconButton
-                label={`حذف ساعت ${WEEK_DAYS[h.day]}`}
-                onClick={() =>
-                  set(
-                    'hours',
-                    c.hours.filter((_, j) => j !== i),
-                  )
-                }
-              >
-                <Trash2 className="size-4" />
-              </IconButton>
-            </div>
-          ))}
-        </div>
-        {c.hours.length > 0 && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="mt-2"
-            onClick={() => {
-              const first = c.hours[0]!;
-              set(
-                'hours',
-                WEEK_DAYS.map((_, day) => ({ day, from: first.from, to: first.to })),
-              );
-            }}
-          >
-            همین ساعت برای همه روزها
-          </Button>
-        )}
-      </FormSection>
-
-      <FormSection title="پرداخت">
-        <div className="flex flex-col gap-3">
-          <Switch
-            label="پرداخت در محل"
-            hint="مشتری هنگام تحویل نقد یا با کارتخوان پیک می‌پردازد."
-            checked={c.payOnDelivery}
-            onChange={(v) => set('payOnDelivery', v)}
-          />
-          <Switch
-            label="پرداخت آنلاین با درگاه فروشگاه"
-            hint="پول مستقیم به حساب بانکی درگاه شما می‌رود، نه به بازار."
-            checked={c.payOnline}
-            onChange={(v) => set('payOnline', v)}
-          />
-          {c.payOnline && !gatewayReady && (
-            <Alert
-              tone="warn"
-              action={
-                <Link to="/settings#settings-gateway" className="font-semibold underline">
-                  راه‌اندازی درگاه
-                </Link>
-              }
-            >
-              برای پرداخت آنلاین، درگاه و حساب بانکی آن را در تنظیمات «پرداخت با QR» تعیین کنید.
-            </Alert>
-          )}
-          {err('payOnline') && <p className="text-sm text-bad">{err('payOnline')}</p>}
-        </div>
-      </FormSection>
-
-      <FormSection title="موجودی و صندوق">
-        <div className="grid gap-4 md:grid-cols-3">
-          <Field label="انبار فروش اینترنتی" hint="موجودی از این انبار نشان داده و کم می‌شود.">
-            {(id) => (
-              <Select
-                id={id}
-                value={c.warehouseId ?? ''}
-                onChange={(e) => set('warehouseId', e.target.value ? Number(e.target.value) : null)}
-              >
-                <option value="">انبار اصلی</option>
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="صندوق پول پرداخت در محل" hint="پولی که پیک می‌آورد به این صندوق می‌رود.">
-            {(id) => (
-              <Select
-                id={id}
-                value={c.cashBoxId ?? ''}
-                onChange={(e) => set('cashBoxId', e.target.value ? Number(e.target.value) : null)}
-              >
-                <option value="">صندوق اصلی</option>
-                {cashBoxes.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field
-            label="ذخیره قفسه (عدد)"
-            hint="این تعداد از هر کالا آنلاین فروخته نمی‌شود تا دو بار فروش نرود."
-          >
-            {(id) => (
-              <TextInput
-                id={id}
-                type="number"
-                min={0}
-                max={1000}
-                value={c.reserve}
-                onChange={(e) => set('reserve', Math.max(0, Number(e.target.value) || 0))}
-              />
-            )}
-          </Field>
-        </div>
-      </FormSection>
-
-      <CouponsSection coupons={c.coupons} onChange={(v) => set('coupons', v)} err={err} />
+                  </div>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <Field label="کمترین مبلغ سفارش" hint="صفر: هر مبلغی." error={err('minOrder')}>
+                      {(id) => (
+                        <MoneyInput id={id} value={c.minOrder} onChange={(v) => set('minOrder', v ?? 0)} />
+                      )}
+                    </Field>
+                    <Field
+                      label="ارسال رایگان از"
+                      hint="خالی: ارسال هیچ‌وقت رایگان نیست."
+                      error={err('freeDeliveryFrom')}
+                    >
+                      {(id) => (
+                        <MoneyInput
+                          id={id}
+                          value={c.freeDeliveryFrom}
+                          onChange={(v) => set('freeDeliveryFrom', v)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                </FormSection>
+              </>
+            ),
+          },
+          {
+            id: 'hours',
+            label: 'ساعت کاری',
+            icon: <Clock />,
+            description: 'روزها و ساعت‌هایی که سفارش می‌گیرید.',
+            error: failed('hours'),
+            content: (
+              <>
+                <FormSection
+                  title="ساعت کاری"
+                  actions={
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      icon={<Plus className="size-4" />}
+                      onClick={() => set('hours', [...c.hours, { day: 0, from: '08:00', to: '22:00' }])}
+                    >
+                      ساعت
+                    </Button>
+                  }
+                >
+                  <p className="mb-3 text-sm text-ink-2">
+                    {c.hours.length === 0
+                      ? 'ساعتی تعیین نشده: هر وقت «سفارش می‌گیریم» روشن باشد سفارش می‌رسد.'
+                      : 'بیرون از این ساعت‌ها فروشگاه در بازار بسته دیده می‌شود. ساعت پایان کمتر از شروع یعنی تا بامداد روز بعد.'}
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    {c.hours.map((h, i) => (
+                      <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
+                        <Field label="روز">
+                          {(id) => (
+                            <Select
+                              id={id}
+                              value={h.day}
+                              onChange={(e) =>
+                                set(
+                                  'hours',
+                                  c.hours.map((x, j) =>
+                                    j === i ? { ...x, day: Number(e.target.value) } : x,
+                                  ),
+                                )
+                              }
+                            >
+                              {WEEK_DAYS.map((d, n) => (
+                                <option key={d} value={n}>
+                                  {d}
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+                        </Field>
+                        <Field label="از" error={err(`hours.${i}.from`)}>
+                          {(id) => (
+                            <TextInput
+                              id={id}
+                              type="time"
+                              value={h.from}
+                              onChange={(e) =>
+                                set(
+                                  'hours',
+                                  c.hours.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)),
+                                )
+                              }
+                            />
+                          )}
+                        </Field>
+                        <Field label="تا" error={err(`hours.${i}.to`)}>
+                          {(id) => (
+                            <TextInput
+                              id={id}
+                              type="time"
+                              value={h.to}
+                              onChange={(e) =>
+                                set(
+                                  'hours',
+                                  c.hours.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)),
+                                )
+                              }
+                            />
+                          )}
+                        </Field>
+                        <IconButton
+                          label={`حذف ساعت ${WEEK_DAYS[h.day]}`}
+                          onClick={() =>
+                            set(
+                              'hours',
+                              c.hours.filter((_, j) => j !== i),
+                            )
+                          }
+                        >
+                          <Trash2 className="size-4" />
+                        </IconButton>
+                      </div>
+                    ))}
+                  </div>
+                  {c.hours.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="mt-2"
+                      onClick={() => {
+                        const first = c.hours[0]!;
+                        set(
+                          'hours',
+                          WEEK_DAYS.map((_, day) => ({ day, from: first.from, to: first.to })),
+                        );
+                      }}
+                    >
+                      همین ساعت برای همه روزها
+                    </Button>
+                  )}
+                </FormSection>
+              </>
+            ),
+          },
+          {
+            id: 'payment',
+            label: 'پرداخت',
+            icon: <CreditCard />,
+            description: 'روش‌هایی که مشتری می‌تواند با آن بپردازد.',
+            error: failed('payOnDelivery') || failed('payOnline'),
+            content: (
+              <>
+                <FormSection title="پرداخت">
+                  <div className="flex flex-col gap-3">
+                    <Switch
+                      label="پرداخت در محل"
+                      hint="مشتری هنگام تحویل نقد یا با کارتخوان پیک می‌پردازد."
+                      checked={c.payOnDelivery}
+                      onChange={(v) => set('payOnDelivery', v)}
+                    />
+                    <Switch
+                      label="پرداخت آنلاین با درگاه فروشگاه"
+                      hint="پول مستقیم به حساب بانکی درگاه شما می‌رود، نه به بازار."
+                      checked={c.payOnline}
+                      onChange={(v) => set('payOnline', v)}
+                    />
+                    {c.payOnline && !gatewayReady && (
+                      <Alert
+                        tone="warn"
+                        action={
+                          <Link to="/settings#settings-gateway" className="font-semibold underline">
+                            راه‌اندازی درگاه
+                          </Link>
+                        }
+                      >
+                        برای پرداخت آنلاین، درگاه و حساب بانکی آن را در تنظیمات «پرداخت با QR» تعیین کنید.
+                      </Alert>
+                    )}
+                    {err('payOnline') && <p className="text-sm text-bad">{err('payOnline')}</p>}
+                  </div>
+                </FormSection>
+              </>
+            ),
+          },
+          {
+            id: 'stock',
+            label: 'موجودی و صندوق',
+            icon: <WarehouseIcon />,
+            description: 'انبار و صندوقی که فروش اینترنتی از آن‌ها حساب می‌شود.',
+            error: failed('warehouseId') || failed('cashBoxId') || failed('reserve'),
+            content: (
+              <>
+                <FormSection title="موجودی و صندوق">
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <Field label="انبار فروش اینترنتی" hint="موجودی از این انبار نشان داده و کم می‌شود.">
+                      {(id) => (
+                        <Select
+                          id={id}
+                          value={c.warehouseId ?? ''}
+                          onChange={(e) => set('warehouseId', e.target.value ? Number(e.target.value) : null)}
+                        >
+                          <option value="">انبار اصلی</option>
+                          {warehouses.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              {w.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                    <Field label="صندوق پول پرداخت در محل" hint="پولی که پیک می‌آورد به این صندوق می‌رود.">
+                      {(id) => (
+                        <Select
+                          id={id}
+                          value={c.cashBoxId ?? ''}
+                          onChange={(e) => set('cashBoxId', e.target.value ? Number(e.target.value) : null)}
+                        >
+                          <option value="">صندوق اصلی</option>
+                          {cashBoxes.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                    <Field
+                      label="ذخیره قفسه"
+                      hint="این تعداد از هر کالا آنلاین فروخته نمی‌شود تا دو بار فروش نرود."
+                    >
+                      {(id) => (
+                        <CountInput
+                          id={id}
+                          unit="عدد"
+                          value={c.reserve}
+                          onChange={(n) => set('reserve', n ?? 0)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                </FormSection>
+              </>
+            ),
+          },
+          {
+            id: 'coupons',
+            label: 'کد تخفیف',
+            icon: <TicketPercent />,
+            description: 'کدهایی که مشتری هنگام خرید وارد می‌کند.',
+            error: failed('coupons'),
+            content: (
+              <>
+                <CouponsSection coupons={c.coupons} onChange={(v) => set('coupons', v)} err={err} />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <div className="no-print fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur lg:right-64">
         <div className="mx-auto flex max-w-[1400px] items-center justify-end gap-3">
@@ -662,13 +771,11 @@ function CouponsSection({
               {k.kind === 'percent' && (
                 <Field label="درصد" error={err(`coupons.${i}.value`)}>
                   {(id) => (
-                    <TextInput
+                    <CountInput
                       id={id}
-                      type="number"
-                      min={1}
-                      max={100}
+                      unit="٪"
                       value={k.value}
-                      onChange={(e) => edit(i, { value: Number(e.target.value) })}
+                      onChange={(n) => edit(i, { value: n ?? 0 })}
                     />
                   )}
                 </Field>
@@ -694,13 +801,11 @@ function CouponsSection({
               </Field>
               <Field label="بار استفاده هر مشتری">
                 {(id) => (
-                  <TextInput
+                  <CountInput
                     id={id}
-                    type="number"
-                    min={1}
-                    max={100}
+                    unit="بار"
                     value={k.perCustomer}
-                    onChange={(e) => edit(i, { perCustomer: Math.max(1, Number(e.target.value) || 1) })}
+                    onChange={(n) => edit(i, { perCustomer: n ?? 1 })}
                   />
                 )}
               </Field>

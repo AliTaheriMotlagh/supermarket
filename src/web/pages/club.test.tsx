@@ -47,6 +47,7 @@ const server = vi.hoisted(() => ({
   writes: [] as { method: string; path: string; body: unknown }[],
   members: [] as unknown[],
   settings: null as unknown,
+  rejectRules: null as null | { path: string; message: string },
 }));
 
 vi.mock('../lib/api.ts', async (orig) => ({
@@ -104,6 +105,10 @@ vi.mock('../lib/api.ts', async (orig) => ({
       return { ok: true };
     },
     put: async (path: string, body?: unknown) => {
+      if (path === '/club/rules' && server.rejectRules) {
+        const { RequestError } = await import('../lib/api.ts');
+        throw new RequestError(400, 'VALIDATION', 'ورودی نامعتبر است', [server.rejectRules]);
+      }
       server.writes.push({ method: 'PUT', path, body });
       return body;
     },
@@ -191,12 +196,32 @@ describe('the club', () => {
   it('saves the rules and tells what a customer gets back', async () => {
     show('/club/settings');
     expect(await screen.findByText(/۱٪ خریدش را به صورت امتیاز پس می‌گیرد/)).toBeTruthy();
+    // The rules are in parts; the levels have their own.
+    expect(screen.getByRole('tablist', { name: 'بخش‌های باشگاه' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('tab', { name: 'سطح‌ها' }));
     await userEvent.click(screen.getByRole('button', { name: 'سطح تازه' }));
+    expect(screen.getByText('قواعد باشگاه تغییر کرده است.')).toBeTruthy();
     await userEvent.click(screen.getAllByRole('button', { name: 'ذخیره' })[0]!);
     await waitFor(() => expect(server.writes.find((w) => w.path === '/club/rules')).toBeTruthy());
     const saved = server.writes.find((w) => w.path === '/club/rules')!.body as typeof rules;
     expect(saved.tiers).toHaveLength(4);
     expect(ClubRules.safeParse(saved).success).toBe(true);
+    await waitFor(() => expect(screen.queryByText('قواعد باشگاه تغییر کرده است.')).toBeNull());
+  });
+
+  it('opens the part with a rule the server refused, and shows why under the field', async () => {
+    server.rejectRules = { path: 'expiryMonths', message: 'انقضا حداکثر ۶۰ ماه است' };
+    show('/club/settings');
+    await screen.findByRole('tablist', { name: 'بخش‌های باشگاه' });
+    await userEvent.click(screen.getByLabelText('ارزش هر امتیاز در خرید'));
+    await userEvent.keyboard('200');
+    expect(screen.getByText('دویست تومان')).toBeTruthy();
+    await userEvent.click(screen.getAllByRole('button', { name: 'ذخیره' })[0]!);
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: /خرج امتیاز/ }).getAttribute('aria-selected')).toBe('true'),
+    );
+    expect(screen.getByText('انقضا حداکثر ۶۰ ماه است')).toBeTruthy();
+    server.rejectRules = null;
   });
 
   it('texts a group after confirming, with the opt-out word counted in', async () => {

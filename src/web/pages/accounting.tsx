@@ -558,6 +558,7 @@ function VoucherEditor({ voucher }: { voucher?: Voucher }) {
                       </td>
                       <td className="px-2 py-1.5">
                         <MoneyInput
+                          words={false}
                           aria-label={`بدهکار ردیف ${fa(i + 1)}`}
                           value={l.debit}
                           onChange={(v) => update(l.key, { debit: v, credit: v ? null : l.credit })}
@@ -565,6 +566,7 @@ function VoucherEditor({ voucher }: { voucher?: Voucher }) {
                       </td>
                       <td className="px-2 py-1.5">
                         <MoneyInput
+                          words={false}
                           aria-label={`بستانکار ردیف ${fa(i + 1)}`}
                           value={l.credit}
                           onChange={(v) => update(l.key, { credit: v, debit: v ? null : l.debit })}

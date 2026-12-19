@@ -1,6 +1,6 @@
 // Every screen and its address. Pages load on first visit (one chunk per area), so the register and
 // the visitor app stay small.
-import type { ComponentType } from 'react';
+import { type ComponentType, useEffect } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { RouteError } from './components/route-error.tsx';
@@ -8,6 +8,7 @@ import { AppShell } from './layout/app-shell.tsx';
 import { freshLoad } from './lib/fresh-load.ts';
 import { useSettings } from './lib/hooks.ts';
 import { homeFor } from './lib/nav.ts';
+import { prefetchScreens } from './lib/prefetch.ts';
 import { useSession } from './lib/session.tsx';
 import { needsWelcome, WELCOME_LATER } from './pages/welcome-state.ts';
 
@@ -46,6 +47,18 @@ const onlineSettings = () => import('./pages/online-settings.tsx');
 const club = () => import('./pages/club.tsx');
 const print = () => import('./print/print-pages.tsx');
 
+/**
+ * The back office's most used screens, fetched while the computer is idle after it opens, so the
+ * first visit to each is as quick as the next (a store PC over the network, a slow disk). The
+ * register's computer, which never opens the back office, fetches none of them.
+ */
+const OFTEN = [sales, catalog, parties, inventory, purchasing, treasury, accounting, reports, finance];
+
+function Shell() {
+  useEffect(() => prefetchScreens(OFTEN), []);
+  return <AppShell />;
+}
+
 /** The start page: a new store's owner goes through the setup wizard first (welcome-state.ts). */
 function Home() {
   const { can } = useSession();
@@ -80,7 +93,7 @@ const router = createBrowserRouter([
       { path: '/print/sample/:kind', lazy: page(print, 'SamplePrint') },
       {
         path: '/',
-        Component: AppShell,
+        Component: Shell,
         children: [
           { index: true, Component: Home },
           { path: 'dashboard', lazy: page(() => import('./pages/dashboard.tsx'), 'DashboardPage') },

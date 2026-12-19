@@ -2,3 +2,11 @@
 @import "@fontsource-variable/vazirmatn";
 @import "../packages/ui/theme.css";
 @source "../packages/ui";
+
+/* While a dashboard widget is dragged: the grabbing hand everywhere, and no text selected on the way. */
+html.dragging-widget,
+html.dragging-widget * {
+  /* biome-ignore lint/complexity/noImportantStyles: the hand stays the same over every element passed */
+  cursor: grabbing !important;
+  user-select: none;
+}

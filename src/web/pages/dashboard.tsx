@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, type RefObject, useEffect, useRef, useState } from 'react';
 import {
   type DashboardLayout,
   type Preferences,
@@ -42,7 +42,7 @@ import { SetupChecklist } from '../components/setup-checklist.tsx';
 import { PRESETS } from '../dashboard/figures.ts';
 import { useFlip } from '../dashboard/flip.ts';
 import { defaultLayout, duplicate, newWidget, titleOf } from '../dashboard/layout.ts';
-import { useSortable } from '../dashboard/sortable.ts';
+import { type Sortable, useSortable } from '../dashboard/sortable.ts';
 import { TunePanel } from '../dashboard/tune-panel.tsx';
 import { WidgetView } from '../dashboard/widgets.tsx';
 import { api } from '../lib/api.ts';
@@ -163,7 +163,19 @@ export function DashboardPage() {
     );
   };
   const tuned = tuning ? byId.get(tuning) : undefined;
-  useFlip(grid);
+  // What a widget's buttons do, behind one steady reference: a widget is drawn again only when it or
+  // its own state changes, not when another moves (a drag stays smooth however many charts there are).
+  const act = useRef<CardActions>(null as unknown as CardActions);
+  act.current = {
+    tune: (id) => setTuning((t) => (t === id ? null : id)),
+    copy,
+    remove,
+    handle: sortable.handle,
+  };
+  useFlip(
+    grid,
+    sortable.order.map((id) => `${id}:${byId.get(id)?.size}`).join(' ') + (tuning ? ' tuning' : ''),
+  );
   // The widget being changed stays in view beside the panel.
   useEffect(() => {
     if (tuning)
@@ -268,46 +280,25 @@ export function DashboardPage() {
               key={id}
               data-widget-id={id}
               data-dragging={sortable.active === id || undefined}
+              {...sortable.card(id, title)}
               onAnimationEnd={() => fresh === id && setFresh(null)}
               className={cx(
-                'min-w-0 rounded-xl transition-[opacity,box-shadow,scale] duration-200',
+                'min-w-0 rounded-xl transition-[opacity,box-shadow,scale] duration-200 pointer-fine:cursor-grab',
                 SPAN[w.size],
                 fresh === id && 'animate-rise-in',
-                sortable.active === id && 'z-10 scale-[1.02] opacity-90 shadow-pop ring-2 ring-primary',
+                sortable.active === id &&
+                  'z-10 scale-[1.02] opacity-90 shadow-pop ring-2 ring-primary will-change-transform',
                 tuning === id && 'ring-2 ring-primary ring-offset-2 ring-offset-page',
                 tuning && tuning !== id && 'opacity-60 hover:opacity-100',
               )}
             >
-              <WidgetView
+              <WidgetCard
                 widget={w}
-                controls={
-                  editing && (
-                    <>
-                      <IconButton
-                        label={`تنظیم ${title}`}
-                        onClick={() => setTuning(tuning === id ? null : id)}
-                        aria-pressed={tuning === id}
-                      >
-                        <SlidersHorizontal className="size-4" />
-                      </IconButton>
-                      <IconButton label={`نسخه دوم از ${title}`} onClick={() => copy(id)}>
-                        <Copy className="size-4" />
-                      </IconButton>
-                      <IconButton label={`حذف ${title}`} onClick={() => remove(id)}>
-                        <X className="size-4" />
-                      </IconButton>
-                      <button
-                        type="button"
-                        aria-label={`جابه‌جا کردن ${title}`}
-                        title="بکشید یا با فاصله و کلیدهای جهت جابه‌جا کنید"
-                        className="inline-grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink active:cursor-grabbing aria-pressed:bg-primary-soft aria-pressed:text-primary-soft-ink pointer-coarse:size-11"
-                        {...sortable.handle(id, title)}
-                      >
-                        <GripVertical className="size-4" />
-                      </button>
-                    </>
-                  )
-                }
+                title={title}
+                editing={editing}
+                tuned={tuning === id}
+                pressed={sortable.active === id}
+                act={act}
               />
             </div>
           );
@@ -413,3 +404,60 @@ function AddWidget({
     </Dialog>
   );
 }
+
+type CardActions = {
+  tune: (id: string) => void;
+  copy: (id: string) => void;
+  remove: (id: string) => void;
+  handle: Sortable['handle'];
+};
+
+/** One widget with its buttons in «چیدمان»; drawn again only when its own props change. */
+const WidgetCard = memo(function WidgetCard({
+  widget,
+  title,
+  editing,
+  tuned,
+  pressed,
+  act,
+}: {
+  widget: Widget;
+  title: string;
+  editing: boolean;
+  tuned: boolean;
+  /** Being moved: the handle shows it (and its key handler sees it). */
+  pressed: boolean;
+  act: RefObject<CardActions>;
+}) {
+  const id = widget.id;
+  return (
+    <WidgetView
+      widget={widget}
+      controls={
+        editing && (
+          <>
+            <IconButton label={`تنظیم ${title}`} onClick={() => act.current.tune(id)} aria-pressed={tuned}>
+              <SlidersHorizontal className="size-4" />
+            </IconButton>
+            <IconButton label={`نسخه دوم از ${title}`} onClick={() => act.current.copy(id)}>
+              <Copy className="size-4" />
+            </IconButton>
+            <IconButton label={`حذف ${title}`} onClick={() => act.current.remove(id)}>
+              <X className="size-4" />
+            </IconButton>
+            <button
+              type="button"
+              aria-label={`جابه‌جا کردن ${title}`}
+              title="بکشید یا با فاصله و کلیدهای جهت جابه‌جا کنید"
+              className="inline-grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink active:cursor-grabbing aria-pressed:bg-primary-soft aria-pressed:text-primary-soft-ink pointer-coarse:size-11"
+              {...act.current.handle(id, title)}
+              aria-pressed={pressed}
+            >
+              <GripVertical className="size-4" />
+            </button>
+          </>
+        )
+      }
+    />
+  );
+});

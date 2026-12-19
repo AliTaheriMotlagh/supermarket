@@ -571,10 +571,12 @@ chapter('14', 'admin', async (c) => {
   await c.begin();
   await c.say('settings');
   await c.say('features');
-  await c.click(tab(p, 'امکانات'), { after: 1600 });
+  const section = (name: string) =>
+    p.getByRole('navigation', { name: 'بخش‌های تنظیمات' }).getByRole('link', { name, exact: true });
+  await c.click(section('امکانات'), { after: 1600 });
   await c.say('tabs');
   for (const name of ['صندوق فروش', 'مالیات', 'ترازو و بارکد']) {
-    if (await c.exists(tab(p, name), 1000)) await c.click(tab(p, name), { after: 900, ring: false });
+    if (await c.exists(section(name), 1000)) await c.click(section(name), { after: 900, ring: false });
   }
   await c.say('registers');
   await c.go('/registers');

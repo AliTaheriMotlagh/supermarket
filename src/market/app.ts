@@ -54,6 +54,9 @@ function loadAssets() {
     'market.css': asset(here('./web/assets/market.css'), 'text/css; charset=utf-8'),
     'market.js': asset(here('./web/assets/market.js'), 'text/javascript; charset=utf-8'),
     'vazirmatn.woff2': asset(font, 'font/woff2'),
+    // Made by scripts/og-images.ts: the picture of a shared link, and the home-screen icon.
+    'og.jpg': asset(here('./web/assets/og.jpg'), 'image/jpeg'),
+    'apple-touch-icon.png': asset(here('./web/assets/apple-touch-icon.png'), 'image/png'),
   } as Record<string, Asset>;
 }
 
@@ -177,6 +180,16 @@ export function createMarketApp(market: Market, opts: MarketAppOptions = {}) {
       'cache-control': fresh ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
     });
   });
+  // At fixed addresses, which messengers and phones ask for without a version.
+  for (const name of ['og.jpg', 'apple-touch-icon.png']) {
+    const a = assets[name]!;
+    app.get(`/${name}`, (c) =>
+      c.body(new Uint8Array(a.body), 200, {
+        'content-type': a.type,
+        'cache-control': 'public, max-age=86400',
+      }),
+    );
+  }
   app.get('/icon.svg', (c) =>
     c.body(
       BRAND_MARK.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" style="color:#0b7a75" '),
@@ -194,7 +207,10 @@ export function createMarketApp(market: Market, opts: MarketAppOptions = {}) {
       display: 'standalone',
       background_color: '#f4f6f3',
       theme_color: '#0b7a75',
-      icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+      icons: [
+        { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+      ],
     }),
   );
   app.get('/robots.txt', (c) =>

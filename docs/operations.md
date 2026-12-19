@@ -134,16 +134,17 @@ npm ci
 MARKET_URL=https://bazar.example.ir MARKET_ADMIN_PASSWORD=… npm run market
 ```
 
-| Variable                                  | Meaning                                                                                                                              |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `MARKET_URL`                              | The public address; used in links, the sitemap and payment returns                                                                   |
-| `MARKET_NAME`                             | The name customers see (default «بازارچه»)                                                                                           |
-| `MARKET_ADMIN_PASSWORD`                   | The operator's password for `/admin`; without it there are no operator pages                                                         |
-| `MARKET_PORT`, `MARKET_HOST`              | Where it listens (default 3400 on all interfaces)                                                                                    |
-| `MARKET_DATABASE_URL`                     | PostgreSQL; otherwise the embedded database in `MARKET_DATA_DIR` (default `data/market`)                                             |
-| `KAVENEGAR_API_KEY`, `KAVENEGAR_TEMPLATE` | Customers' login codes by SMS through a Kavenegar «verify lookup» template with `%token%`; without them codes are printed in the log |
-| `MARKET_TRUST_PROXY=true`                 | Behind nginx: visitors' addresses come from `X-Forwarded-For` (login rate limits need them)                                          |
-| `MARKET_DEMO=true`                        | Fills an empty marketplace with demo shops, for training                                                                             |
+| Variable                                  | Meaning                                                                                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MARKET_URL`                              | The public address; used in links, the sitemap and payment returns                                                                         |
+| `MARKET_NAME`                             | The name customers see (default «بازارچه»)                                                                                                 |
+| `MARKET_ADMIN_PASSWORD`                   | The operator's password for `/admin`; without it there are no operator pages                                                               |
+| `MARKET_PORT`, `MARKET_HOST`              | Where it listens (default 3400 on all interfaces)                                                                                          |
+| `MARKET_DATABASE_URL`                     | PostgreSQL; otherwise the embedded database in `MARKET_DATA_DIR` (default `data/market`)                                                   |
+| `KAVENEGAR_API_KEY`, `KAVENEGAR_TEMPLATE` | Customers' login codes by SMS through a Kavenegar «verify lookup» template with `%token%`; without them codes are printed in the log       |
+| `MARKET_DEMO_LOGIN=phone:code`            | One phone number that always gets this login code, with no SMS, for demos before SMS is connected; it is registered as a customer at start |
+| `MARKET_TRUST_PROXY=true`                 | Behind nginx: visitors' addresses come from `X-Forwarded-For` (login rate limits need them)                                                |
+| `MARKET_DEMO=true`                        | Fills an empty marketplace with demo shops, for training                                                                                   |
 
 Behind nginx, proxy the subdomain to the port. Stores wait for orders on a 20-second long-poll, well within nginx's read timeout:
 

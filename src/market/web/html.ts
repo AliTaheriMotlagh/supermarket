@@ -171,8 +171,14 @@ ${head.refresh ? h`<meta http-equiv="refresh" content="${head.refresh}">` : ''}
 <meta property="og:title" content="${head.title}">
 <meta property="og:description" content="${head.description}">
 ${head.canonical ? h`<meta property="og:url" content="${url(head.canonical)}">` : ''}
-${head.image ? h`<meta property="og:image" content="${url(head.image)}"><meta name="twitter:card" content="summary_large_image">` : raw('<meta name="twitter:card" content="summary">')}
+<meta property="og:image" content="${url(head.image || '/og.jpg')}">
+${head.image ? '' : raw('<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:type" content="image/jpeg">')}
+<meta property="og:image:alt" content="${head.image ? head.title : `${frame.market}: خرید از سوپرمارکت‌های محله`}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${head.title}">
+<meta name="twitter:description" content="${head.description}">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preload" href="${frame.assets.font}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${frame.assets.css}">

@@ -86,7 +86,7 @@ export function FormSection({
                 aria-expanded={open}
                 aria-controls={bodyId}
                 onClick={() => setOpen(!open)}
-                className="-m-1 inline-flex items-center gap-1.5 rounded-lg p-1 text-start hover:text-primary"
+                className="-m-1 inline-flex min-h-8 items-center gap-1.5 rounded-lg p-1 text-start hover:text-primary pointer-coarse:min-h-11"
               >
                 <ChevronDown
                   className={cx(

@@ -1,5 +1,6 @@
-// Reordering widgets by hand. With a mouse, finger or pen: press the handle and drag; the others make
-// room as the pointer passes over them. With keys: focus the handle, Space (or Enter) picks the widget
+// Reordering widgets by hand. With a mouse or pen: press anywhere on a widget (not on its buttons or
+// fields) and drag; with a finger, the handle in «چیدمان». The widget follows the pointer and the others
+// glide out of its way as it passes over them. With keys: focus the handle, Space (or Enter) picks the widget
 // up, the arrow keys move it (right is earlier, as Persian reads), Space drops it and Esc puts it back.
 // A live region says what happened, for screen readers.
 
@@ -22,7 +23,15 @@ export type Sortable = {
     'aria-pressed': boolean;
     'data-handle': string;
   };
+  /** On a widget itself: a mouse or pen drag that starts there moves it (a click stays a click). */
+  card: (id: string, title: string) => { onPointerDown: (e: PointerEvent<HTMLElement>) => void };
 };
+
+/** Pixels a pointer moves before a press on a widget becomes a drag, so a click still clicks. */
+const DRAG_AFTER = 6;
+/** What a press on a widget leaves alone: its buttons, links, fields and choices. */
+const INTERACTIVE =
+  'button, a, input, select, textarea, label, [role="tab"], [role="radio"], [role="switch"], [contenteditable]';
 
 export function useSortable(
   ids: string[],
@@ -54,46 +63,125 @@ export function useSortable(
     document.querySelector<HTMLElement>(`[data-handle="${CSS.escape(active)}"]`)?.focus();
   });
 
-  const onPointerDown = (id: string, title: string) => (e: PointerEvent<HTMLElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
+  /**
+   * Starts following the pointer. The widget is moved in the DOM as the order changes, so where it is
+   * drawn is worked out again on every move from where the pointer took hold of it.
+   */
+  const startDrag = (id: string, title: string, startX: number, startY: number, pointerId: number) => {
+    const el = container.current;
+    const node = el?.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(id)}"]`);
+    if (!el || !node) return;
+    const start = node.getBoundingClientRect();
+    const grabX = startX - start.left;
+    const grabY = startY - start.top;
     update(ids);
     setActive(id);
     setMessage(`${title} برداشته شد`);
+    document.documentElement.classList.add('dragging-widget');
     let lastOver: string | null = null;
+    let x = startX;
+    let y = startY;
+    const follow = () => {
+      const now = el.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(id)}"]`);
+      if (!now) return;
+      now.style.transform = '';
+      const at = now.getBoundingClientRect();
+      now.style.transform = `translate(${x - grabX - at.left}px, ${y - grabY - at.top}px)`;
+    };
     const moveTo = (ev: globalThis.PointerEvent) => {
-      const el = container.current;
+      if (ev.pointerId !== pointerId) return;
+      x = ev.clientX;
+      y = ev.clientY;
       const now = liveRef.current;
-      if (!el || !now) return;
-      const boxes = [...el.querySelectorAll<HTMLElement>('[data-widget-id]')].map((n) => {
-        const r = n.getBoundingClientRect();
-        return { id: n.dataset.widgetId!, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-      });
-      const target = dropTarget(boxes, id, ev.clientX, ev.clientY);
+      if (!now) return;
+      const boxes = [...el.querySelectorAll<HTMLElement>('[data-widget-id]')]
+        .filter((n) => n.dataset.widgetId !== id)
+        .map((n) => {
+          const r = n.getBoundingClientRect();
+          return { id: n.dataset.widgetId!, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        });
+      const target = dropTarget(boxes, id, x, y);
       const over = target === null ? null : boxes[target]!.id;
       // Swap once per widget passed over, so two widgets of different sizes do not flip back and forth.
-      if (over && over !== lastOver) {
-        update(move(now, now.indexOf(id), now.indexOf(over)));
-      }
+      if (over && over !== lastOver) update(move(now, now.indexOf(id), now.indexOf(over)));
       lastOver = over;
+      // The order has changed the page: place the widget under the pointer once React has drawn it.
+      requestAnimationFrame(follow);
+      follow();
       // Near the top or bottom of the window, scroll to reach widgets out of view.
-      if (ev.clientY < 72) window.scrollBy(0, -14);
-      else if (ev.clientY > window.innerHeight - 72) window.scrollBy(0, 14);
+      if (y < 72) window.scrollBy(0, -14);
+      else if (y > window.innerHeight - 72) window.scrollBy(0, 14);
     };
-    const end = (commit: boolean) => () => {
+    const end = (commit: boolean) => (ev: globalThis.PointerEvent | globalThis.KeyboardEvent) => {
+      if ('pointerId' in ev && ev.pointerId !== pointerId) return;
       window.removeEventListener('pointermove', moveTo);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', onEscape);
+      document.documentElement.classList.remove('dragging-widget');
       const final = liveRef.current;
       finish(commit);
+      // Settle into its place: from where it was let go to where it now belongs.
+      requestAnimationFrame(() => {
+        const now = el.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(id)}"]`);
+        if (!now) return;
+        const from = now.style.transform;
+        now.style.transform = '';
+        if (
+          from &&
+          typeof now.animate === 'function' &&
+          !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        )
+          now.animate([{ transform: from }, { transform: 'none' }], {
+            duration: 200,
+            easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+          });
+      });
       if (final)
         setMessage(commit ? `${title} در جای ${fa(final.indexOf(id) + 1)} گذاشته شد` : 'جابه‌جایی لغو شد');
     };
     const up = end(true);
     const cancel = end(false);
+    const onEscape = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      cancel(ev);
+    };
     window.addEventListener('pointermove', moveTo);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', onEscape);
+  };
+
+  /** The handle: a press picks the widget up at once (it is what a finger uses). */
+  const onPointerDown = (id: string, title: string) => (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    startDrag(id, title, e.clientX, e.clientY, e.pointerId);
+  };
+
+  /** The widget itself: a mouse or pen press becomes a drag once it has moved a few pixels. */
+  const onCardPointerDown = (id: string, title: string) => (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'touch' || e.button !== 0 || active) return;
+    if ((e.target as Element).closest(INTERACTIVE)) return;
+    const pointerId = e.pointerId;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const watch = (ev: globalThis.PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_AFTER) return;
+      stop();
+      window.getSelection()?.removeAllRanges();
+      startDrag(id, title, x0, y0, pointerId);
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', watch);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+    window.addEventListener('pointermove', watch);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
   };
 
   const onKeyDown = (id: string, title: string) => (e: KeyboardEvent<HTMLElement>) => {
@@ -150,5 +238,6 @@ export function useSortable(
       'aria-pressed': active === id,
       'data-handle': id,
     }),
+    card: (id, title) => ({ onPointerDown: onCardPointerDown(id, title) }),
   };
 }

@@ -1,5 +1,7 @@
 # Every push and pull request: the done-gate (npm run check), the end-to-end tests, and the desktop
-# app compiling for Windows (the platform no developer machine here builds). The release workflow runs
+# app compiling for Windows (the platform no developer machine here builds). The same checks and
+# end-to-end tests run on Windows and on macOS (Apple silicon and Intel), where the store's computers
+# are, and once more in WebKit, the engine the desktop app uses on macOS. The release workflow runs
 # the same checks before it builds.
 name: ci
 on:
@@ -31,6 +33,46 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: e2e-results, path: test-results, if-no-files-found: ignore }
+
+  systems:
+    name: check on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env: { PW_CHANNEL: chromium }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-results-${{ matrix.os }}
+          path: test-results
+          if-no-files-found: ignore
+
+  webkit:
+    name: e2e in WebKit (the macOS app's engine)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install webkit
+      - run: npm run test:e2e
+        env: { PW_BROWSER: webkit }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: e2e-results-webkit, path: test-results, if-no-files-found: ignore }
 
   windows:
     runs-on: windows-latest

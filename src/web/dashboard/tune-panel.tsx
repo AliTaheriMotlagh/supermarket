@@ -283,9 +283,11 @@ function FormulaSettings({
     // Keep the space after the chip so the next thing typed stands apart from it.
     onChange({ formula: next });
     requestAnimationFrame(() => {
-      el?.focus();
+      // Someone quick may have typed on already; the caret is then where they left it.
+      if (!el || el.value !== next) return;
+      el.focus();
       const caret = `${before + pad + text} `.length;
-      el?.setSelectionRange(caret, caret);
+      el.setSelectionRange(caret, caret);
     });
   };
   const rules = widget.rules ?? [];

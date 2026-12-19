@@ -1,6 +1,6 @@
 {
   "name": "supermarket",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "description": "Standalone retail & accounting system for Iranian supermarkets and hypermarkets",
   "type": "module",

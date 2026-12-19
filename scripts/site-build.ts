@@ -4,7 +4,8 @@
  *   - site/public as it is (home page, styles, screenshots);
  *   - the Vazirmatn font from node_modules and the app's icon from the desktop app;
  *   - site/dist/guide/index.html: docs/user-guide.fa.md rendered into site/guide.html, so the guide
- *     has one home (the Markdown file) and the site follows it.
+ *     has one home (the Markdown file) and the site follows it;
+ *   - site/dist/changes/index.html: CHANGELOG.md rendered into site/changes.html (each version's notes).
  *
  *   node scripts/site-build.ts [--release <release.json>] [--tutorial <dir>]   the site; with the current
  *     release's release.json (an asset of the GitHub release) placed beside the page, which shows its
@@ -165,6 +166,21 @@ function guidePage(variant: 'site' | 'app'): string {
   return page;
 }
 
+/**
+ * The «تغییرات» page (/changes/): CHANGELOG.md, the text each GitHub release carries as its notes
+ * (scripts/release-github.ts), so the site and the releases always say the same.
+ */
+export function changesPage(): string {
+  const log = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+  const versions = log
+    .slice(log.indexOf('\n## ') + 1)
+    .replace(/^## (\S+)/gm, (_, v: string) => `## نسخه ${v.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!)}`);
+  return readFileSync(join(site, 'changes.html'), 'utf8').replace(
+    '<!-- changes -->',
+    markdown(versions).html,
+  );
+}
+
 function build(release: string | null, tutorial: string | null) {
   rmSync(dist, { recursive: true, force: true });
   cpSync(join(site, 'public'), dist, { recursive: true });
@@ -173,6 +189,8 @@ function build(release: string | null, tutorial: string | null) {
   copyShared(dist);
   mkdirSync(join(dist, 'guide'), { recursive: true });
   writeFileSync(join(dist, 'guide', 'index.html'), guidePage('site'));
+  mkdirSync(join(dist, 'changes'), { recursive: true });
+  writeFileSync(join(dist, 'changes', 'index.html'), changesPage());
   console.log(`✓ site built in ${dist}`);
 }
 

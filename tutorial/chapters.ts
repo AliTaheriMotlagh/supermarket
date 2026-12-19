@@ -32,6 +32,12 @@ export type ChapterDef = {
 type Scope = Page | FrameLocator;
 const btn = (s: Scope, name: string | RegExp) =>
   s.getByRole('button', { name, exact: typeof name === 'string' });
+/** A tab, whether the page draws it as a tab or as a button. */
+const tab = (p: Page, name: string) =>
+  p
+    .getByRole('tab', { name, exact: true })
+    .or(p.getByRole('button', { name, exact: true }))
+    .first();
 const nav = (p: Page, name: string) =>
   p
     .getByRole('navigation')
@@ -278,8 +284,9 @@ chapter('06', 'admin', async (c) => {
   await c.type(p.getByRole('textbox', { name: 'نام', exact: true }), 'فروشگاه زنجیره‌ای ستاره');
   await c.type(p.getByRole('textbox', { name: 'موبایل' }), '09121112233');
   await c.say('credit');
+  await c.click(p.getByRole('checkbox', { name: /سقف اعتبار دارد/ }), { after: 800 });
   await c.type(p.getByRole('textbox', { name: 'سقف اعتبار' }), '50000000');
-  await c.key('Escape', 'Esc', 800);
+  await c.click(btn(p, 'ذخیره').first(), { after: 2000 });
   await c.say('invoice');
   await c.go('/sales/invoice');
   await pick(c, p.getByRole('combobox', { name: /جستجوی مشتری/ }), 'شاندیز');
@@ -564,18 +571,17 @@ chapter('14', 'admin', async (c) => {
   await c.begin();
   await c.say('settings');
   await c.say('features');
-  await c.click(p.getByRole('tab', { name: 'امکانات' }), { after: 1600 });
+  await c.click(tab(p, 'امکانات'), { after: 1600 });
   await c.say('tabs');
   for (const name of ['صندوق فروش', 'مالیات', 'ترازو و بارکد']) {
-    if (await c.exists(p.getByRole('tab', { name }), 1000))
-      await c.click(p.getByRole('tab', { name }), { after: 900, ring: false });
+    if (await c.exists(tab(p, name), 1000)) await c.click(tab(p, name), { after: 900, ring: false });
   }
   await c.say('registers');
   await c.go('/registers');
   await c.say('users');
   await c.go('/users');
   await c.say('roles');
-  await c.click(p.getByRole('tab', { name: 'نقش‌ها و دسترسی‌ها' }), { after: 1800 });
+  await c.click(tab(p, 'نقش‌ها و دسترسی‌ها'), { after: 1800 });
   await c.say('audit');
   await c.go('/audit');
   await c.say('devices');

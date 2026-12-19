@@ -256,6 +256,48 @@ describe('pages search engines read', () => {
     expect(await missing.text()).toContain('پیدا نشد');
   });
 
+  it('every page gives messengers a full link preview: title, description, picture and icon', async () => {
+    const { slug } = await connectedStore('سوپرمارکت پیش‌نمایش');
+    const meta = (page: string) => {
+      const out: Record<string, string> = {};
+      for (const m of page.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)">/g))
+        out[m[1]!] = m[2]!;
+      return out;
+    };
+    for (const path of [
+      '/',
+      `/s/${encodeURIComponent(slug)}`,
+      `/s/${encodeURIComponent(slug)}/p/1`,
+      '/sell',
+      '/login',
+    ]) {
+      const page = await (await browser().get(path)).text();
+      const m = meta(page);
+      expect(m['og:locale'], path).toBe('fa_IR');
+      expect(m['og:site_name'], path).toBe('بازارچه');
+      for (const key of [
+        'og:title',
+        'og:description',
+        'og:image:alt',
+        'twitter:title',
+        'twitter:description',
+      ])
+        expect(m[key], `${path} ${key}`).toBeTruthy();
+      expect(m['og:image'], path).toMatch(new RegExp(`^${BASE}/`));
+      expect(m['twitter:card'], path).toBe('summary_large_image');
+      expect(page, path).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
+    }
+    // A page without a picture of its own uses the marketplace's, with its size.
+    const home = meta(await (await browser().get('/')).text());
+    expect(home['og:image']).toBe(`${BASE}/og.jpg`);
+    expect([home['og:image:width'], home['og:image:height']]).toEqual(['1200', '630']);
+    const og = await app.request('/og.jpg');
+    expect(og.headers.get('content-type')).toBe('image/jpeg');
+    const jpeg = new Uint8Array(await og.arrayBuffer());
+    expect(jpeg.length).toBeLessThan(300_000); // WhatsApp shows no picture above about 300 KB
+    expect((await app.request('/apple-touch-icon.png')).headers.get('content-type')).toBe('image/png');
+  });
+
   it("every page links to the store program's download site, and the sell page asks to install it", async () => {
     const site = 'https://alitaherimotlagh.github.io/supermarket/';
     expect(await (await browser().get('/')).text()).toContain(`href="${site}"`);
@@ -773,6 +815,12 @@ describe('فاکتور آنلاین: receipts stores put here', () => {
     expect(page).toContain('نان &lt;b&gt;بربری&lt;/b&gt;');
     expect(page).toContain(`href="/s/${slug}"`);
     expect(page).toContain('noindex');
+    // A shared link's preview names the store, never what was bought or paid.
+    const preview = [...page.matchAll(/<meta (?:property|name)="(?:og|twitter):[^"]+" content="([^"]*)">/g)]
+      .map((m) => m[1])
+      .join(' ');
+    expect(preview).toContain('سوپرمارکت رسید');
+    expect(preview).not.toMatch(/بربری|۱۰۰,۰۰۰|100000|09123334455/);
     // The same request again (a double tap) is not a second text.
     expect((await store.call('PUT', `/receipts/${token}`, receipt(token, '09123334455'))).body.sent).toBe(
       true,

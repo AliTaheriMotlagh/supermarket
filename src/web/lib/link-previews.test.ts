@@ -33,6 +33,7 @@ describe('link previews of the download site', () => {
   for (const [file, url] of [
     ['site/public/index.html', SITE],
     ['site/guide.html', `${SITE}guide/`],
+    ['site/changes.html', `${SITE}changes/`],
   ] as const) {
     it(`${file} has the full set of tags`, () => {
       const { page, m } = meta(file);

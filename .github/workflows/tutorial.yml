@@ -30,10 +30,30 @@ permissions:
   actions: write
 
 jobs:
+  # The release workflow runs on every push to main but publishes only when the version is new:
+  # after a release run, go on only if it published a release (the push run made the rest).
+  released:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    outputs:
+      yes: ${{ steps.check.outputs.yes }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          STARTED: ${{ github.event.workflow_run.run_started_at }}
+        run: |
+          v=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$SHA" --jq .content | base64 -d | jq -r .version)
+          at=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$v" --jq .published_at 2>/dev/null || true)
+          if [ -n "$at" ] && [[ "$at" > "$STARTED" ]]; then echo "yes=true" >> "$GITHUB_OUTPUT"; fi
+
   make:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    needs: released
+    if: >-
+      always() && (github.event_name != 'workflow_run' || needs.released.outputs.yes == 'true')
     steps:
       - uses: actions/checkout@v7
         with: { ref: "${{ github.event.workflow_run.head_sha || github.sha }}" }

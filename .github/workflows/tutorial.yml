@@ -1,0 +1,53 @@
+# The training video and the investor deck, remade from the app as it is now (tutorial/make.ts):
+# on every push to main, on pull requests that change the tutorial, and by hand from the Actions tab. The video, its captions, each chapter,
+# the screenshots and the deck are kept as the run's "tutorial" artifact; when the version in
+# package.json has a GitHub release, they are attached to it too, so the release always carries
+# a video of that version.
+name: tutorial
+on:
+  push:
+    branches: [main]
+  # A change to the tutorial itself is tried on its pull request.
+  pull_request:
+    paths: [tutorial/**, .github/workflows/tutorial.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: tutorial-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # The narrator's voice; without it the video still has captions.
+      - run: pipx install edge-tts
+      - run: npm run build
+      - run: node tutorial/make.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tutorial
+          if-no-files-found: ignore
+          path: |
+            dist/tutorial
+            !dist/tutorial/.tts-cache
+      - name: Attach to this version's release
+        if: github.event_name == 'push'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(node -p "require('./package.json').version")
+          gh release view "v$v" >/dev/null 2>&1 || { echo "v$v has no release yet"; exit 0; }
+          cd dist/tutorial
+          cp deck/deck.pdf supermarket-deck.fa.pdf
+          gh release upload "v$v" tutorial.fa.mp4 tutorial.fa.srt supermarket-deck.fa.pdf --clobber

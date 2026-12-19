@@ -132,9 +132,16 @@ export function Select({
       removeEventListener('resize', moved);
     };
   });
-  // Keep the highlighted option in view.
+  // Keep the highlighted option in view by scrolling the list alone: scrolling the page would close it.
   useEffect(() => {
-    if (open) panel.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (!open) return;
+    const option = panel.current?.querySelector<HTMLElement>(`[data-index="${active}"]`);
+    const list = option?.parentElement;
+    if (!option || !list) return;
+    const top = option.offsetTop - list.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + option.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = top + option.offsetHeight - list.clientHeight;
   }, [open, active]);
 
   const onKeys = (e: KeyboardEvent) => {
@@ -214,7 +221,9 @@ export function Select({
             <div className="relative border-b border-line p-1.5">
               <Search className="pointer-events-none absolute inset-y-0 right-4 my-auto size-4 text-ink-3" />
               <input
-                autoFocus
+                ref={(el) => {
+                  if (el && document.activeElement !== el) el.focus({ preventScroll: true });
+                }}
                 className="input h-9 pr-8"
                 placeholder="جستجو…"
                 aria-label="جستجو در فهرست"

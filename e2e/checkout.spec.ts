@@ -100,6 +100,8 @@ test('a lettered barcode scanned with the Persian keyboard layout on finds its p
 }) => {
   // The scanner's raw key codes are sent through Chrome's DevTools protocol, which WebKit has not.
   test.skip(browserName !== 'chromium', 'sends raw key codes through the Chrome DevTools protocol');
+  // The keys are a Windows keyboard layout's; Chrome on macOS turns a raw Tab into its own key event.
+  test.skip(process.platform === 'darwin', 'replays the Windows Persian layout, not the macOS one');
   // The manager gives a product the barcode «AB-12».
   await request.post('/api/auth/login', { data: { username: 'manager', password: 'demo1234' } });
   const list = (await (await request.get('/api/products', { params: { q: 'ماست' } })).json()) as {
@@ -109,10 +111,13 @@ test('a lettered barcode scanned with the Persian keyboard layout on finds its p
   const product = (await (await request.get(`/api/products/${id}`)).json()) as {
     barcodes: { code: string; unitId: number | null }[];
   };
-  const put = await request.put(`/api/products/${id}`, {
-    data: { ...product, barcodes: [...product.barcodes, { code: 'AB-12', unitId: null }] },
-  });
-  expect(put.ok(), await put.text()).toBe(true);
+  // A retry finds the barcode already there.
+  if (!product.barcodes.some((b) => b.code === 'AB-12')) {
+    const put = await request.put(`/api/products/${id}`, {
+      data: { ...product, barcodes: [...product.barcodes, { code: 'AB-12', unitId: null }] },
+    });
+    expect(put.ok(), await put.text()).toBe(true);
+  }
 
   const errors = watchErrors(page);
   await login(page, 'cashier');

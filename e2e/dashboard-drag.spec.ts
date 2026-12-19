@@ -24,6 +24,8 @@ test('a widget dragged with the mouse moves, and keeps its place after a reload'
   await page.mouse.down();
   await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2, { steps: 4 });
   await expect(page.locator('[data-dragging]')).toHaveAttribute('data-widget-id', before[0]!);
+  // A short move inside its own place changes nothing yet.
+  expect(await ids()).toEqual(before);
   // It follows the pointer.
   expect(await page.locator('[data-dragging]').evaluate((n) => (n as HTMLElement).style.transform)).toContain(
     'translate',

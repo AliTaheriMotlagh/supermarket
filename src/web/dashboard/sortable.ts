@@ -82,12 +82,17 @@ export function useSortable(
     let lastOver: string | null = null;
     let x = startX;
     let y = startY;
+    // How far the widget is drawn from its own place, so that place can still be found while it follows.
+    let shiftX = 0;
+    let shiftY = 0;
     const follow = () => {
       const now = el.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(id)}"]`);
       if (!now) return;
       now.style.transform = '';
       const at = now.getBoundingClientRect();
-      now.style.transform = `translate(${x - grabX - at.left}px, ${y - grabY - at.top}px)`;
+      shiftX = x - grabX - at.left;
+      shiftY = y - grabY - at.top;
+      now.style.transform = `translate(${shiftX}px, ${shiftY}px)`;
     };
     const moveTo = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
@@ -95,12 +100,20 @@ export function useSortable(
       y = ev.clientY;
       const now = liveRef.current;
       if (!now) return;
-      const boxes = [...el.querySelectorAll<HTMLElement>('[data-widget-id]')]
-        .filter((n) => n.dataset.widgetId !== id)
-        .map((n) => {
-          const r = n.getBoundingClientRect();
-          return { id: n.dataset.widgetId!, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-        });
+      // Every widget's place, the dragged one's too: while the pointer is still over its own place
+      // (a short move, or the gap beside it) nothing moves.
+      const boxes = [...el.querySelectorAll<HTMLElement>('[data-widget-id]')].map((n) => {
+        const r = n.getBoundingClientRect();
+        const sx = n.dataset.widgetId === id ? shiftX : 0;
+        const sy = n.dataset.widgetId === id ? shiftY : 0;
+        return {
+          id: n.dataset.widgetId!,
+          left: r.left - sx,
+          top: r.top - sy,
+          right: r.right - sx,
+          bottom: r.bottom - sy,
+        };
+      });
       const target = dropTarget(boxes, id, x, y);
       const over = target === null ? null : boxes[target]!.id;
       // Swap once per widget passed over, so two widgets of different sizes do not flip back and forth.

@@ -104,6 +104,9 @@ jobs:
           SHOTS_DIR: ${{ github.workspace }}/pictures/before
       - uses: actions/upload-artifact@v7
         with: { name: form-pictures, path: pictures }
+      # Also in the log, for a reviewer who can read logs but not download artifacts.
+      - name: Pictures in the log
+        run: for f in pictures/*/*.png; do echo "PICTURE $f $(base64 -w0 "$f")"; done
 
   windows:
     runs-on: windows-latest

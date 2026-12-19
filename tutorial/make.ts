@@ -10,6 +10,7 @@
  *   tutorial.fa.mp4      the whole video, 1920×1080, with chapter marks
  *   tutorial.fa.srt      its captions
  *   chapters/NN.mp4      each chapter on its own
+ *   web/                 each chapter light (720p) with a poster, and chapters.json: the download site's player
  *   screenshots/*.png    clean screenshots taken on the way (the deck uses them)
  *   deck/                the deck as PDF and one PNG per slide, plus its speaker notes
  *   report.json          what was made, and any chapter that failed
@@ -359,6 +360,53 @@ async function main() {
     ...['-c', 'copy', '-movflags', '+faststart', `${out}/tutorial.fa.mp4`],
   ]);
   fs.writeFileSync(`${out}/tutorial.fa.srt`, srt.join('\n'));
+
+  // Light copies of each chapter for the download site: 720p, small enough to start at once and
+  // to seek in without the whole file, the index first (faststart), each with a poster picture.
+  fs.mkdirSync(`${out}/web`, { recursive: true });
+  const web: { id: string; title: string; file: string; poster: string; seconds: number }[] = [];
+  for (const s of segments) {
+    const id = path.basename(s.file, '.mp4');
+    if (!/^\d\d$/.test(id) || id === '00' || id === '99') continue;
+    ff([
+      ...['-i', s.file, '-vf', 'scale=1280:-2:flags=lanczos', '-c:v', 'libx264', '-preset', 'medium'],
+      ...['-crf', '26', '-profile:v', 'high', '-level', '4.0', '-pix_fmt', 'yuv420p', '-r', '30', '-g', '60'],
+      ...[
+        '-c:a',
+        'aac',
+        '-b:a',
+        '96k',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        '-movflags',
+        '+faststart',
+        `${out}/web/${id}.mp4`,
+      ],
+    ]);
+    ff([
+      '-ss',
+      '1.5',
+      '-i',
+      s.file,
+      '-frames:v',
+      '1',
+      '-vf',
+      'scale=1280:-2',
+      '-q:v',
+      '4',
+      `${out}/web/${id}.jpg`,
+    ]);
+    web.push({
+      id,
+      title: s.title,
+      file: `${id}.mp4`,
+      poster: `${id}.jpg`,
+      seconds: Math.round(s.ms / 1000),
+    });
+  }
+  fs.writeFileSync(`${out}/web/chapters.json`, JSON.stringify(web, null, 2));
 
   await buildDeck(browser, {
     source: `${import.meta.dirname}/deck`,

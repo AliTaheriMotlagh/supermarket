@@ -10,7 +10,8 @@ app in Chromium chapter by chapter, and puts together:
 - `deck/deck.pdf`: the investor deck with those screenshots, one PNG per slide, and the speaker notes
 
 Download them from the run's **tutorial** artifact in the Actions tab. When the version in
-`package.json` has a GitHub release, the video, its captions and the deck PDF are attached to it too.
+`package.json` has a GitHub release, the video and its captions are attached to it, and the download
+site's «آموزش» section plays the video of the latest release. The deck stays in the artifact only.
 To make them without a push, run the workflow by hand (Actions → tutorial → Run workflow).
 
 ## Changing the words

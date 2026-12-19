@@ -8,11 +8,13 @@
  *   MARKET_PORT, MARKET_HOST  where to listen (default 3400 on all interfaces)
  *   MARKET_DATABASE_URL     PostgreSQL; or MARKET_DATA_DIR for the embedded database (default data/market)
  *   KAVENEGAR_API_KEY, KAVENEGAR_TEMPLATE  login codes by SMS (without them codes are printed here)
+ *   MARKET_DEMO_LOGIN      phone:code, one number with a fixed login code for demos
  *   MARKET_TRUST_PROXY=true behind nginx or another proxy: visitors' addresses from X-Forwarded-For
  *   MARKET_DEMO=true        fill an empty marketplace with demo shops (training, screenshots)
  */
 import { mkdirSync } from 'node:fs';
 import { serve } from '@hono/node-server';
+import { normalizeMobile } from '#iran/validators.ts';
 import { createMarketApp } from './app.ts';
 import { openMarketDatabase } from './db/client.ts';
 import { seedMarketDemo } from './demo.ts';
@@ -41,13 +43,19 @@ async function main() {
   if (!env.KAVENEGAR_API_KEY)
     log('SMS: not configured, login codes are printed here (set KAVENEGAR_API_KEY)');
   if (!env.MARKET_ADMIN_PASSWORD) log('operator pages are off: set MARKET_ADMIN_PASSWORD to register stores');
+  const [demoPhone, demoCode] = (env.MARKET_DEMO_LOGIN ?? '').split(':').map((v) => v.trim());
+  const demoLogin =
+    demoPhone && demoCode ? { phone: normalizeMobile(demoPhone) ?? '', code: demoCode } : null;
+  if (demoLogin?.phone) log('demo login: one phone number has a fixed login code (MARKET_DEMO_LOGIN)');
   const market = createMarket({
     db: database.db,
     sms,
+    demoLogin: demoLogin?.phone ? demoLogin : null,
     base,
     name: env.MARKET_NAME ?? 'بازارچه',
     operatorPassword: env.MARKET_ADMIN_PASSWORD ?? '',
   });
+  await market.ensureDemoCustomer();
   if (env.MARKET_DEMO === 'true') {
     await seedMarketDemo(market);
     log('demo stores loaded (MARKET_DEMO=true); login codes are printed here');

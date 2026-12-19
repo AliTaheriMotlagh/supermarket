@@ -58,6 +58,9 @@ export const UNPAID_MINUTES = 20;
 const TIMED_OUT = 'پرداخت در مهلت انجام نشد';
 const SESSION_DAYS = 60;
 const CODE_MINUTES = 3;
+/** Name given to the demo customer (see MarketDeps.demoLogin). */
+const DEMO_NAME = 'مشتری آزمایشی';
+
 /** Tries at one login code, the right one included. */
 const OTP_TRIES = 5;
 const CART_LINES = 100;
@@ -77,6 +80,12 @@ const defaultDriver: DriverFor = (g, base) =>
 export type MarketDeps = {
   db: MarketDb;
   sms: SmsSender;
+  /**
+   * A phone number that always gets this login code, for demos before SMS is connected (set with
+   * MARKET_DEMO_LOGIN). It gets no SMS and no one-minute wait, and is registered as a customer at
+   * start. Every other number gets a random code by SMS as usual.
+   */
+  demoLogin?: { phone: string; code: string } | null;
   /** The marketplace's public address, e.g. https://bazar.example.ir: links, sitemaps, callbacks. */
   base: string;
   name: string;
@@ -190,6 +199,7 @@ type Exec = Pick<MarketDb, 'select' | 'insert' | 'update' | 'delete' | 'execute'
 
 export function createMarket(deps: MarketDeps) {
   const { db, sms } = deps;
+  const demoLogin = deps.demoLogin ?? null;
   const now = deps.clock ?? (() => new Date());
   const driverFor = deps.driverFor ?? defaultDriver;
   const base = deps.base.replace(/\/$/, '');
@@ -1076,12 +1086,16 @@ export function createMarket(deps: MarketDeps) {
       ensure(phone, 'شماره موبایل را درست وارد کنید (مثل ۰۹۱۲۱۲۳۴۵۶۷)');
       const at = now();
       const [last] = await db.select().from(otpCodes).where(eq(otpCodes.phone, phone));
+      const demo = demoLogin?.phone === phone;
       if (last) {
-        ensure(at.getTime() - last.sentAt.getTime() >= 60_000, 'کد قبلی تازه فرستاده شده؛ یک دقیقه صبر کنید');
+        ensure(
+          demo || at.getTime() - last.sentAt.getTime() >= 60_000,
+          'کد قبلی تازه فرستاده شده؛ یک دقیقه صبر کنید',
+        );
         const sameHour = at.getTime() - last.hourStart.getTime() < 3600_000;
         ensure(!sameHour || last.hourCount < 5, 'تعداد درخواست کد زیاد بوده؛ یک ساعت دیگر امتحان کنید');
       }
-      const code = digits(5);
+      const code = demo && demoLogin ? demoLogin.code : digits(5);
       const values = {
         phone,
         codeHash: sha256(`${phone}:${code}`),
@@ -1092,8 +1106,17 @@ export function createMarket(deps: MarketDeps) {
         hourStart: last && at.getTime() - last.hourStart.getTime() < 3600_000 ? last.hourStart : at,
       };
       await db.insert(otpCodes).values(values).onConflictDoUpdate({ target: otpCodes.phone, set: values });
-      await sms.code(phone, code);
+      if (!demo) await sms.code(phone, code);
       return phone;
+    },
+
+    /** Registers the demo number as a customer (see MarketDeps.demoLogin), once. */
+    async ensureDemoCustomer() {
+      if (!demoLogin) return;
+      await db
+        .insert(customers)
+        .values({ phone: demoLogin.phone, name: DEMO_NAME })
+        .onConflictDoNothing({ target: customers.phone });
     },
 
     /**

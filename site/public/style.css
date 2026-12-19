@@ -139,6 +139,7 @@ code {
 }
 .brand {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 10px;
   font-weight: 800;
@@ -651,9 +652,42 @@ footer .wrap {
   max-width: 300px;
   margin-inline: auto;
 }
+/* ——— Training video */
+.video {
+  margin-top: 24px;
+}
+.video video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  background: #0f2e2d;
+  box-shadow: 0 16px 48px rgba(15, 46, 45, 0.18);
+}
+#tutorial .actions {
+  margin-top: 20px;
+}
+
 @media (max-width: 640px) {
+  /* Phones: the name on one row and the sections on a row of their own, scrolling sideways if they must. */
   .bar .wrap {
-    gap: 12px;
+    flex-wrap: wrap;
+    height: auto;
+    gap: 2px 12px;
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
+  .brand {
+    flex: none;
+  }
+  .bar nav {
+    margin-inline: -8px;
+    width: calc(100% + 16px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bar nav::-webkit-scrollbar {
+    display: none;
   }
   .bar nav a {
     padding: 6px 8px;

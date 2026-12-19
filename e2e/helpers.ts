@@ -6,6 +6,8 @@ export async function login(page: Page, username: string, password = 'demo1234')
   await page.getByLabel('رمز عبور').fill(password);
   await page.getByRole('button', { name: 'ورود' }).click();
   await expect(page.getByLabel('نام کاربری')).toBeHidden();
+  // Signed in, the app moves from «/» to the user's start page; a test's own goto must not race it.
+  await page.waitForURL((url) => url.pathname !== '/');
 }
 
 /** Collects uncaught errors and failed API calls; a page that renders with one of these is broken. */

@@ -96,7 +96,10 @@ test('a card payment is charged on the register card reader and saved with its r
 test('a lettered barcode scanned with the Persian keyboard layout on finds its product, with Enter or Tab after it', async ({
   page,
   request,
+  browserName,
 }) => {
+  // The scanner's raw key codes are sent through Chrome's DevTools protocol, which WebKit has not.
+  test.skip(browserName !== 'chromium', 'sends raw key codes through the Chrome DevTools protocol');
   // The manager gives a product the barcode «AB-12».
   await request.post('/api/auth/login', { data: { username: 'manager', password: 'demo1234' } });
   const list = (await (await request.get('/api/products', { params: { q: 'ماست' } })).json()) as {

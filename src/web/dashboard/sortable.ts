@@ -43,6 +43,7 @@ export function useSortable(
   const [message, setMessage] = useState('');
   const liveRef = useRef<string[] | null>(null);
   const keyboard = useRef(false);
+  const releaseHold = useRef<(() => void) | null>(null);
   const order = live ?? ids;
 
   const update = (next: string[] | null) => {
@@ -119,6 +120,8 @@ export function useSortable(
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('keydown', onEscape);
       document.documentElement.classList.remove('dragging-widget');
+      releaseHold.current?.();
+      releaseHold.current = null;
       const final = liveRef.current;
       finish(commit);
       // Settle into its place: from where it was let go to where it now belongs.
@@ -167,21 +170,36 @@ export function useSortable(
     const pointerId = e.pointerId;
     const x0 = e.clientX;
     const y0 = e.clientY;
+    // A press that moves would otherwise select the widget's text, and the browser then drags that
+    // text itself and cancels the pointer: no selection and no native drag while the button is down.
+    const hold = (ev: Event) => ev.preventDefault();
     const watch = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_AFTER) return;
-      stop();
+      stop(false);
       window.getSelection()?.removeAllRanges();
       startDrag(id, title, x0, y0, pointerId);
     };
-    const stop = () => {
+    const stop = (release = true) => {
       window.removeEventListener('pointermove', watch);
-      window.removeEventListener('pointerup', stop);
-      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (release) {
+        document.removeEventListener('selectstart', hold);
+        document.removeEventListener('dragstart', hold);
+      }
     };
+    const up = () => stop();
     window.addEventListener('pointermove', watch);
-    window.addEventListener('pointerup', stop);
-    window.addEventListener('pointercancel', stop);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    document.addEventListener('selectstart', hold);
+    document.addEventListener('dragstart', hold);
+    // Released with the drag (startDrag's end), or here when the press never became one.
+    releaseHold.current = () => {
+      document.removeEventListener('selectstart', hold);
+      document.removeEventListener('dragstart', hold);
+    };
   };
 
   const onKeyDown = (id: string, title: string) => (e: KeyboardEvent<HTMLElement>) => {

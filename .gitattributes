@@ -1,0 +1,12 @@
+# Every text file is checked out with LF line ends, on Windows too: the formatter, the tests and the
+# scripts expect them (a Windows checkout with CRLF fails the format check on every file).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.wasm binary
+*.mp4 binary
+*.pdf binary
+*.xlsx binary

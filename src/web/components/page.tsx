@@ -1,13 +1,15 @@
 // Page furniture shared by the back-office screens.
 
-import { ArrowRight, CopyPlus, Printer, Save } from 'lucide-react';
+import { ArrowRight, ChevronDown, CopyPlus, Printer, Save } from 'lucide-react';
 import {
   createContext,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useContext,
   useEffect,
+  useId,
   useRef,
+  useState,
 } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, cx } from '#ui/index.ts';
@@ -49,6 +51,8 @@ export function FormSection({
   children,
   actions,
   id,
+  optional,
+  error,
 }: {
   title: string;
   /** One line under the title: what these settings change, where they show. */
@@ -57,18 +61,55 @@ export function FormSection({
   actions?: ReactNode;
   /** An anchor for a link to this section (an index at the top of a long form). */
   id?: string;
+  /**
+   * Fields most records leave alone: the block shows its title only, and opens with a click. `true`
+   * starts it closed; `'open'` starts it open (the record already uses it).
+   */
+  optional?: boolean | 'open';
+  /** A field inside failed to save: a closed block opens, so its message shows. */
+  error?: boolean;
 }) {
   const Heading = useContext(InPart) ? 'h3' : 'h2';
+  const [open, setOpen] = useState(optional !== true || !!error);
+  useEffect(() => {
+    if (error) setOpen(true);
+  }, [error]);
+  const bodyId = useId();
   return (
     <section id={id} className="scroll-mt-24 rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5">
-      <div className="mb-4 flex items-start justify-between gap-3 border-b border-line pb-3">
+      <div className={cx('flex items-start justify-between gap-3', open && 'mb-4 border-b border-line pb-3')}>
         <div className="min-w-0">
-          <Heading className="text-[0.9375rem] font-semibold">{title}</Heading>
+          <Heading className="text-[0.9375rem] font-semibold">
+            {optional ? (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={bodyId}
+                onClick={() => setOpen(!open)}
+                className="-m-1 inline-flex items-center gap-1.5 rounded-lg p-1 text-start hover:text-primary"
+              >
+                <ChevronDown
+                  className={cx(
+                    'size-4 shrink-0 text-ink-3 transition-transform duration-200',
+                    !open && 'rotate-90',
+                  )}
+                  aria-hidden
+                />
+                {title}
+              </button>
+            ) : (
+              title
+            )}
+          </Heading>
           {description && <p className="mt-0.5 text-sm leading-6 text-ink-3">{description}</p>}
         </div>
-        {actions}
+        {open && actions}
       </div>
-      {children}
+      {open && (
+        <div id={bodyId} className={cx(optional && 'animate-fade-in')}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }

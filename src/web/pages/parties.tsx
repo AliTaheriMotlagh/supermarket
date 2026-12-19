@@ -8,7 +8,6 @@ import type { Ledger } from '#contracts/accounting.ts';
 import type { Page } from '#contracts/common.ts';
 import type { Party, PartySides } from '#contracts/parties.ts';
 import { formatMoney } from '#iran/money.ts';
-import { amountToWords } from '#iran/words.ts';
 import {
   Amount,
   Badge,
@@ -454,7 +453,7 @@ function PartyEditor({ party }: { party: Party | null }) {
             </div>
           </FormSection>
           {v.isCustomer && (
-            <FormSection title="فروش اعتباری">
+            <FormSection title="فروش اعتباری" description="فروش نسیه به این مشتری و سقف بدهی‌اش.">
               <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-3">
                 <Checkbox
                   label="سقف اعتبار دارد"
@@ -463,11 +462,7 @@ function PartyEditor({ party }: { party: Party | null }) {
                   onChange={(x) => form.set('limited', x)}
                 />
                 {v.limited && (
-                  <Field
-                    label="سقف اعتبار"
-                    error={e.creditLimit}
-                    hint={v.creditLimit ? amountToWords(v.creditLimit) : undefined}
-                  >
+                  <Field label="سقف اعتبار" error={e.creditLimit}>
                     {(id) => (
                       <MoneyInput
                         id={id}
@@ -506,7 +501,7 @@ function PartyEditor({ party }: { party: Party | null }) {
               </div>
             </FormSection>
           )}
-          <FormSection title="سایر">
+          <FormSection title="یادداشت">
             <div className="grid grid-cols-1 gap-4">
               <Field label="یادداشت">
                 {(id) => (

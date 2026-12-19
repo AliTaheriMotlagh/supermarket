@@ -179,6 +179,21 @@ describe('dashboard', () => {
     );
   });
 
+  it('selects no text and starts no native drag while a widget is pressed', async () => {
+    ui();
+    const card = await screen.findByRole('heading', { name: 'فروش امروز' });
+    const select = () => {
+      const ev = new Event('selectstart', { bubbles: true, cancelable: true });
+      card.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    expect(select()).toBe(false);
+    fireEvent.pointerDown(card, { button: 0, pointerType: 'mouse', clientX: 100, clientY: 100 });
+    expect(select()).toBe(true);
+    fireEvent.pointerUp(window, { pointerType: 'mouse' });
+    expect(select()).toBe(false);
+  });
+
   it('leaves a press on a widget’s button alone, and puts the widget back on Esc', async () => {
     ui();
     await screen.findByRole('heading', { name: 'فروش امروز' });

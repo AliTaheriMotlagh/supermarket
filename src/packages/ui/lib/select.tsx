@@ -95,8 +95,7 @@ export function Select({
         currentTarget: { value: o.value, name },
       } as unknown as ChangeEvent<HTMLSelectElement>);
   };
-  const show = () => {
-    if (disabled) return;
+  const placeUnder = () => {
     const r = trigger.current!.getBoundingClientRect();
     const below = innerHeight - r.bottom - 8;
     const above = r.top - 8;
@@ -109,18 +108,28 @@ export function Select({
       ...(up ? { bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
       maxHeight: Math.min(320, up ? above : below),
     });
+  };
+  const show = () => {
+    if (disabled) return;
+    placeUnder();
     setActive(Math.max(0, options.indexOf(selected!)));
     setOpen(true);
   };
 
-  // Close on a click elsewhere, or when the page under it scrolls or resizes.
+  // Close on a click elsewhere. When the page under it scrolls or resizes, the list moves with its
+  // field, and closes only once the field is out of sight.
   useEffect(() => {
     if (!open) return;
     const outside = (e: Event) => {
       const t = e.target as Node;
       if (!panel.current?.contains(t) && !trigger.current?.contains(t)) close(false);
     };
-    const moved = (e: Event) => !panel.current?.contains(e.target as Node) && close(false);
+    const moved = (e: Event) => {
+      if ((e.target instanceof Node && panel.current?.contains(e.target)) || !trigger.current) return;
+      const r = trigger.current.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight || r.width === 0) close(false);
+      else placeUnder();
+    };
     document.addEventListener('mousedown', outside);
     document.addEventListener('touchstart', outside);
     addEventListener('scroll', moved, true);

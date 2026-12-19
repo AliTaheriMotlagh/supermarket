@@ -1,5 +1,5 @@
 // Behaviour of the design-system components a user types into or reads amounts from.
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -362,6 +362,30 @@ describe('Select', () => {
       </option>
     </>
   );
+
+  it('stays open and moves with its field when the page scrolls, and closes once the field is out of sight', async () => {
+    render(
+      <Select aria-label="واحد" value="1" onChange={() => {}}>
+        {units}
+      </Select>,
+    );
+    const box = screen.getByRole('combobox', { name: 'واحد' });
+    let top = 100;
+    box.getBoundingClientRect = () =>
+      ({ top, bottom: top + 40, left: 10, right: 210, width: 200, height: 40 }) as DOMRect;
+    await userEvent.click(box);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    top = 60;
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    top = -200;
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
 
   it('opens on click and reports the picked value as e.target.value, like a native select', async () => {
     const onChange = vi.fn();

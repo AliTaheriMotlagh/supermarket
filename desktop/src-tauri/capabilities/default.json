@@ -3,6 +3,26 @@
   "identifier": "store",
   "description": "The setup page and the store server's pages may call the app's commands (print, change mode, open the demo store).",
   "windows": ["main", "demo", "print-*", "page-*"],
-  "remote": { "urls": ["http://*:*/*", "http://*/*"] },
-  "permissions": ["core:default"]
+  "remote": {
+    "urls": ["http://*:*/*", "http://*/*", "https://*:*/*", "https://*/*"]
+  },
+  "permissions": [
+    "core:default",
+    "allow-desktop-info",
+    "allow-choose-mode",
+    "allow-retry",
+    "allow-reset-mode",
+    "allow-find-servers",
+    "allow-restore-backup",
+    "allow-choose-backup-copy-dir",
+    "allow-print-url",
+    "allow-print-ready",
+    "allow-open-window",
+    "allow-open-demo-store",
+    "allow-update-check",
+    "allow-update-install",
+    "allow-update-progress",
+    "allow-save-download",
+    "allow-open-download"
+  ]
 }

@@ -4,6 +4,8 @@ import { NAV } from '../src/web/lib/nav.ts';
 import { login, PAGES, watchErrors } from './helpers.ts';
 
 test('admin sees every back-office page', async ({ page }) => {
+  // About fifty pages, each waited on until quiet: a slow runner (macOS) needs more than a minute.
+  test.setTimeout(PAGES.length * 3_000);
   const errors = watchErrors(page);
   await login(page, 'admin', 'admin1234');
   await expect(page).toHaveURL(/dashboard/);

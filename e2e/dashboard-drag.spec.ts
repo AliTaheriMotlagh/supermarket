@@ -5,6 +5,8 @@ import { login, watchErrors } from './helpers.ts';
 
 test('a widget dragged with the mouse moves, and keeps its place after a reload', async ({ page }) => {
   const errors = watchErrors(page);
+  // Wide and tall enough that both widgets stay in view: the drag never needs the page to scroll.
+  await page.setViewportSize({ width: 1600, height: 1100 });
   await login(page, 'manager');
   await page.goto('/dashboard');
   const widgets = page.locator('[data-widget-id]');
@@ -13,9 +15,10 @@ test('a widget dragged with the mouse moves, and keeps its place after a reload'
   const before = await ids();
   expect(before.length).toBeGreaterThan(2);
 
-  // Drag the first widget by its title onto the third, in small steps like a hand.
+  // Drag the first widget by its title onto the second, in small steps like a hand.
+  await widgets.nth(1).scrollIntoViewIfNeeded();
   const from = await widgets.nth(0).getByRole('heading').first().boundingBox();
-  const to = await widgets.nth(2).boundingBox();
+  const to = await widgets.nth(1).boundingBox();
   if (!from || !to) throw new Error('widgets are not on screen');
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
@@ -29,8 +32,7 @@ test('a widget dragged with the mouse moves, and keeps its place after a reload'
   await page.mouse.up();
   await expect(page.locator('[data-dragging]')).toHaveCount(0);
   const after = await ids();
-  expect(after).not.toEqual(before);
-  expect(after.indexOf(before[0]!)).toBeGreaterThan(0);
+  expect(after.slice(0, 2)).toEqual([before[1], before[0]]);
 
   // Saved for this user: the same order after a reload.
   await page.waitForTimeout(800);

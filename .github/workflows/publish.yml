@@ -1,7 +1,7 @@
-# Publishes a version whose installers release.yml built and tested: the code repository pushed their
-# signatures here, on the branch `signed`. scripts/release-github.ts checks each signature with the key
-# inside the apps, then makes the GitHub release that the installed apps read for updates; after it
-# come the download site and the training video.
+# Publishes a version whose installers release.yml built and tested: the code repository signed the
+# updates and pushed the lists of the release's files here, on the branch `signed`. The programs are
+# for buyers, so the GitHub release holds them sealed; the seller's server opens them and gives them to
+# buyers and their apps. After the release come the download site and the training video.
 name: انتشار نسخه
 run-name: "${{ github.event.head_commit.message }}"
 on:
@@ -63,10 +63,11 @@ jobs:
           pattern: supermarket-*
           run-id: ${{ needs.plan.outputs.run }}
           github-token: ${{ github.token }}
-      - name: GitHub release (installers, update bundles, latest.json, release.json)
+          merge-multiple: true
+      - name: GitHub release (sealed programs, latest.json, release.json)
         run: |
-          cp request/signatures/*.sig release/
-          node scripts/release-github.ts release
+          cp request/lists/*.json release/
+          node scripts/release-github.ts publish release
       # Microsoft's WebView2 offline installer, for Windows PCs that lack it and have no internet: kept
       # once in its own release ("webview2"), linked from the download page.
       - name: WebView2 offline installer

@@ -8,30 +8,14 @@
  *   node public/quiet.mjs --seal <name> <file or folder>
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { constants, createCipheriv, publicEncrypt, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { seal } from './seal.mjs';
 
-/** key length (2 bytes), the AES key sealed with RSA, iv (12), tag (16), the gzipped content. */
-function seal(name, content) {
-  const key = randomBytes(32);
-  const iv = randomBytes(12);
-  const sealedKey = publicEncrypt(
-    {
-      key: readFileSync(join(import.meta.dirname, 'log-key.pem')),
-      padding: constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: 'sha256',
-    },
-    key,
-  );
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const body = Buffer.concat([cipher.update(gzipSync(content)), cipher.final()]);
-  const length = Buffer.alloc(2);
-  length.writeUInt16BE(sealedKey.length);
+function keep(name, content) {
   mkdirSync('sealed', { recursive: true });
   const file = join('sealed', `${name.replace(/[^\w.-]+/g, '-')}.sealed`);
-  writeFileSync(file, Buffer.concat([length, sealedKey, iv, cipher.getAuthTag(), body]));
+  writeFileSync(file, seal(content, readFileSync(join(import.meta.dirname, 'log-key.pem'))));
   console.log(`sealed: ${file}`);
 }
 
@@ -43,7 +27,7 @@ if (args[0] === '--seal') {
     process.exit(0);
   }
   execFileSync('tar', ['-czf', 'sealing.tgz', path]);
-  seal(`${name}.tgz`, readFileSync('sealing.tgz'));
+  keep(`${name}.tgz`, readFileSync('sealing.tgz'));
   rmSync('sealing.tgz');
 } else {
   const tail = args[0] === '--tail' ? Number(args.splice(0, 2)[1]) : 0;
@@ -69,7 +53,7 @@ if (args[0] === '--seal') {
     console.log(
       `::error::${name} failed (exit ${code}, ${took()}). Its output is in this run's sealed artifact.`,
     );
-    seal(`${name}.log`, output);
+    keep(`${name}.log`, output);
     process.exitCode = 1;
   });
 }

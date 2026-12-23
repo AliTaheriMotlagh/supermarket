@@ -2,9 +2,11 @@
 # here yet). This workflow
 #   1. runs every test of the ci workflow (Linux, Windows, Mac) while it
 #   2. builds the Windows installer, one Mac installer for Apple and Intel processors, and their updates.
-# The key the installed apps trust for updates never comes to this repository: once this run has
-# passed, the code repository signs the bundles and pushes the signatures to the branch `signed`,
-# and publish.yml publishes them. Run by hand, this is a trial build; the installers are its artifacts.
+# The programs are for buyers, and anyone can download this repository's artifacts: they are sealed for
+# the code repository (seal.mjs) before they leave the machine that built them. The key the installed
+# apps trust for updates never comes here: once this run has passed, the code repository opens and
+# signs the updates and pushes the release's lists to the branch `signed`, and publish.yml publishes.
+# Run by hand, this is a trial build; the sealed installers are its artifacts.
 name: ساخت نسخه
 run-name: "${{ github.event.head_commit.message || 'ساخت آزمایشی نصب‌کننده‌ها، بدون انتشار' }}"
 on:
@@ -127,11 +129,13 @@ jobs:
             done
           fi
           ls -la out
+          node public/seal.mjs out
       - uses: actions/upload-artifact@v7
         with:
           name: supermarket-${{ matrix.name }}
-          path: out/*
+          path: out/*.sealed
           if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

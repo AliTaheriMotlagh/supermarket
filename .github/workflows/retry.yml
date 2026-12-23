@@ -1,0 +1,41 @@
+# GitHub sometimes has no free Mac: a job then waits a quarter of an hour and is cancelled without
+# ever starting ("The job was not acquired by Runner"). This asks again for those jobs only, up to
+# three tries in all. A test that ran and failed is never run again here: it needs a person.
+name: تلاش دوباره برای ماشین آزاد
+run-name: "تلاش دوباره، اگر GitHub ماشین نداده باشد: ${{ github.event.workflow_run.display_title }}"
+on:
+  workflow_run:
+    # The workflows that use a Mac, by their names (name: in ci.yml and release.yml).
+    workflows: [آزمون برنامه, ساخت نسخه]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.run_attempt < 3
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[]|select(.conclusion != "success" and .conclusion != "skipped")|"\(.id) \(.conclusion)"' > jobs.txt
+          cat jobs.txt
+          [ -s jobs.txt ] || { echo "Nothing to run again."; exit 0; }
+          while read -r id conclusion; do
+            why=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
+            if [ "$conclusion" != cancelled ] || ! grep -q "not acquired by Runner" <<<"$why"; then
+              echo "Job $id was $conclusion for another reason: left as it is."
+              exit 0
+            fi
+          done < jobs.txt
+          gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+          echo "::notice::GitHub had no free machine; asked again (try $((ATTEMPT + 1)) of 3)."

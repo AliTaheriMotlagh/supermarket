@@ -1,0 +1,216 @@
+# The tests of the program. Its code is private: these machines read it with a read-only key, and the
+# logs here show only what ran and whether it passed (public/quiet.mjs). The code repository asks for
+# a run by pushing request.json here: main for its main branch, pr-<n> for a pull request.
+#
+# Checked: types, lint, module boundaries, every unit and integration test, the speed and big-store
+# benches, the end-to-end tests, and the desktop app compiling for Windows; on Linux, Windows and an
+# Intel Mac, where the stores' computers are, and on the Mac once more in WebKit, the engine the
+# desktop app uses on macOS.
+#
+# Nothing is tested twice: a push to main whose code is exactly what a pull request passed with skips
+# the tests (request.json: tested), and one that raises the version is tested by the release workflow.
+name: آزمون برنامه
+run-name: "${{ github.event.head_commit.message || 'آزمون برنامه (اجرای دستی)' }}"
+on:
+  push:
+    branches: [main, "pr-*"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: Called by the release workflow, which builds the installers itself.
+        type: boolean
+        default: false
+
+concurrency:
+  # github.workflow is the caller's name when the release workflow calls this one, so a later push
+  # to main never cancels the tests a release is waiting on.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # What the code repository asked for (request.json, written by its scripts/ci-request.ts).
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+      base: ${{ steps.r.outputs.base }}
+      event: ${{ steps.r.outputs.event }}
+      tested: ${{ steps.r.outputs.tested }}
+      version: ${{ steps.r.outputs.version }}
+      release: ${{ steps.r.outputs.release }}
+      site: ${{ steps.r.outputs.site }}
+      tutorial: ${{ steps.r.outputs.tutorial }}
+      held: ${{ steps.r.outputs.held }}
+      run: ${{ steps.r.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: r
+        run: jq -r 'to_entries[]|"\(.key)=\(.value)"' request.json | tee -a "$GITHUB_OUTPUT"
+
+  # Each part on its own machine, all at once, so a commit waits for the slowest part (about a
+  # quarter of an hour) instead of for all of them in turn. Every part runs in full.
+  check:
+    name: check on ${{ matrix.os }}
+    needs: plan
+    if: (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node public/quiet.mjs --tail 6 check "npm run check"
+      # Speed budgets, and a big store's data (100,000 products, 200,000 receipts) staying quick and right.
+      - if: matrix.os == 'ubuntu-latest'
+        run: node public/quiet.mjs --tail 60 bench "npm run bench"
+      # On the server the seller's site runs on PostgreSQL, where codes and renewals sent at the same
+      # moment really do run at once (the tests above use the embedded database).
+      - if: matrix.os == 'ubuntu-latest'
+        name: The seller site's tests on PostgreSQL
+        env: { TEST_PG_URL: "postgres://postgres:test@127.0.0.1:5432/postgres" }
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -qc "ALTER USER postgres PASSWORD 'test'"
+          node public/quiet.mjs --tail 6 postgresql "npx vitest run src/hub"
+      # The desktop app's server, bundled, must start here; the times show in the log.
+      - if: matrix.os != 'ubuntu-latest'
+        run: node public/quiet.mjs --tail 20 startup "npm run bench:startup"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          {
+            name: "sealed-check-${{ matrix.os }}-${{ github.run_attempt }}",
+            path: sealed,
+            if-no-files-found: ignore,
+          }
+
+  # WebKit is the engine the desktop app uses on macOS, on GitHub's Intel Mac.
+  # Ali chose this (Dec 23) after GitHub's Apple-silicon runners went unassigned for hours and held
+  # the 0.13.0 merge. Known gap: Safari on Apple-silicon Macs is not tested in CI any more; the
+  # app's code is the same JavaScript on both kinds of Mac, and release.yml still builds that app.
+  # Three Mac jobs in all: GitHub gives five at once, and a release builds on one more.
+  e2e:
+    name: e2e on ${{ matrix.os }} (${{ matrix.browser }})
+    needs: plan
+    if: (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        browser: [chromium]
+        include:
+          - { os: macos-15-intel, browser: webkit }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node public/quiet.mjs --tail 4 e2e "npm run test:e2e"
+        env: { PW_CHANNEL: chromium, PW_BROWSER: "${{ matrix.browser }}" }
+      - if: failure()
+        run: node public/quiet.mjs --seal e2e-results test-results
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          {
+            name: "sealed-e2e-${{ matrix.os }}-${{ matrix.browser }}-${{ github.run_attempt }}",
+            path: sealed,
+            if-no-files-found: ignore,
+          }
+
+  # The printed forms before and after a change, sealed too: open them with scripts/open-log.ts.
+  form-pictures:
+    name: form pictures, before and after
+    needs: plan
+    if: needs.plan.outputs.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.base }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+          path: before
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm ci
+        working-directory: before
+      - run: npx playwright install --with-deps chromium
+      - run: node public/quiet.mjs --tail 2 pictures "npx playwright test e2e/form-shots.spec.ts"
+        env:
+          PW_CHANNEL: chromium
+          SHOTS_DIR: ${{ github.workspace }}/pictures/after
+      - name: The same pictures of the base
+        run: |
+          cp e2e/form-shots.spec.ts before/e2e/
+          node public/quiet.mjs --tail 2 pictures-before "cd before && npx playwright test e2e/form-shots.spec.ts"
+        env:
+          PW_CHANNEL: chromium
+          SHOTS_DIR: ${{ github.workspace }}/pictures/before
+      - if: always()
+        run: node public/quiet.mjs --seal form-pictures pictures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "sealed-form-pictures-${{ github.run_attempt }}", path: sealed }
+
+  # The release workflow builds the whole Windows app, so a release needs no compile check.
+  windows:
+    needs: plan
+    if: needs.plan.outputs.release != 'true' && !inputs.release && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: desktop/src-tauri }
+      # The build script wants the Node sidecar and the staged server to exist; a compile check needs
+      # neither's contents.
+      - name: Stand-ins for the bundled files
+        shell: bash
+        run: |
+          mkdir -p desktop/build/app desktop/src-tauri/binaries
+          touch desktop/src-tauri/binaries/node-x86_64-pc-windows-msvc.exe
+      - run: node public/quiet.mjs windows "cargo check --locked --manifest-path desktop/src-tauri/Cargo.toml"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: "sealed-windows-${{ github.run_attempt }}", path: sealed, if-no-files-found: ignore }

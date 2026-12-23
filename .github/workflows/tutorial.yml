@@ -1,0 +1,254 @@
+# The training video and the investor deck, made from the app itself (tutorial/make.ts). It is recorded
+# once for each version, after its release (asked for by publish.yml), and only when something it shows
+# changed since the last one; otherwise that video is carried over. A pull request that changes the
+# tutorial tries every chapter, and it can be run by hand from the Actions tab. The video, its
+# captions, each chapter and the screenshots are the run's "tutorial" artifact; the release gets the
+# video, its captions and the light chapters for the download site (tutorial-web.tar.gz), and the site
+# is rebuilt to play them. The investor deck is sealed (scripts/open-log.ts opens it).
+name: ویدیوی آموزشی
+run-name: "${{ inputs.release && format('ویدیوی آموزشی نسخه‌ی {0}', inputs.release) || github.event.head_commit.message || 'ساخت ویدیوی آموزشی (اجرای دستی)' }}"
+on:
+  push:
+    branches: ["pr-*"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The version just released, to attach its video (empty for a trial by hand)
+        default: ""
+      sha:
+        description: The commit of the code to record (empty for the latest)
+        default: ""
+
+concurrency:
+  group: tutorial-${{ github.event_name }}-${{ github.ref }}-${{ inputs.release }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  # To rebuild the download site once the video is attached.
+  actions: write
+
+jobs:
+  # What the code repository asked for (request.json, written by its scripts/ci-request.ts).
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+      base: ${{ steps.r.outputs.base }}
+      event: ${{ steps.r.outputs.event }}
+      tested: ${{ steps.r.outputs.tested }}
+      version: ${{ steps.r.outputs.version }}
+      release: ${{ steps.r.outputs.release }}
+      site: ${{ steps.r.outputs.site }}
+      tutorial: ${{ steps.r.outputs.tutorial }}
+      held: ${{ steps.r.outputs.held }}
+      run: ${{ steps.r.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: r
+        run: jq -r 'to_entries[]|"\(.key)=\(.value)"' request.json | tee -a "$GITHUB_OUTPUT"
+
+  # Nothing the video shows changed since the previous release's video was recorded: that video is
+  # carried over to the new release.
+  released:
+    runs-on: ubuntu-latest
+    needs: plan
+    if: inputs.release != ''
+    timeout-minutes: 10
+    outputs:
+      same: ${{ steps.same.outputs.same }}
+      previous: ${{ steps.same.outputs.previous }}
+      from: ${{ steps.same.outputs.from }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ inputs.sha || needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - id: same
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          [ -n "$prev" ] || { echo "No earlier release: the video is recorded."; exit 0; }
+          # The commit that release's video was recorded from (tutorial-source.txt, attached with it),
+          # which can be later than the release itself.
+          gh release download "$prev" --repo "$GITHUB_REPOSITORY" --pattern tutorial-source.txt --dir src-of 2>/dev/null || true
+          from=$(cat src-of/tutorial-source.txt 2>/dev/null || true)
+          git cat-file -e "$from^{commit}" 2>/dev/null || { echo "$prev does not say what its video was recorded from: the video is recorded."; exit 0; }
+          shown=$(node scripts/ci-request.ts video-changed "$from" HEAD)
+          if [ -z "$shown" ]; then
+            { echo "same=true"; echo "previous=$prev"; echo "from=$from"; } >> "$GITHUB_OUTPUT"
+            echo "::notice::Nothing the video shows changed since $prev's video: it is carried over."
+          else
+            echo "$(wc -l <<<"$shown") files the video shows changed since $prev's video: it is recorded."
+          fi
+
+  # While tutorial/HOLD.md exists in the code (request.json: held), the video is on hold: releases and
+  # pull requests build nothing, and a run made by hand is never attached to a release or put on the
+  # download site.
+  make:
+    runs-on: ubuntu-latest
+    # Every chapter does its tasks in full: the video runs well over an hour, recorded in real time.
+    timeout-minutes: 300
+    # On a pull request, where nothing is published, the chapters are recorded two to a machine, all
+    # at once: every chapter is still recorded in full, in about twenty minutes instead of two hours.
+    # (script.test.ts fails if a chapter is missing here.) Otherwise one machine makes the whole video.
+    strategy:
+      fail-fast: false
+      matrix:
+        chapters: ${{ fromJSON(needs.plan.outputs.event == 'pull_request' && github.event_name == 'push' && '["01 02","03 07","04 06","05 09","08 13","10 14","11 12"]' || '[""]') }}
+    needs: [plan, released]
+    if: >-
+      always() && needs.plan.result == 'success'
+      && (needs.plan.outputs.held != 'true' || (github.event_name == 'workflow_dispatch' && inputs.release == ''))
+      && (github.event_name == 'workflow_dispatch'
+          && (inputs.release == '' || (needs.released.result == 'success' && needs.released.outputs.same != 'true'))
+        || github.event_name == 'push' && needs.plan.outputs.tutorial == 'true')
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ inputs.sha || needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # The narrator's voice; without it the video still has captions.
+      - run: pipx install edge-tts
+      - run: node public/quiet.mjs build "npm run build"
+      - run: node public/quiet.mjs --tail 30 video "node tutorial/make.ts ${{ matrix.chapters }}"
+      - if: always()
+        run: |
+          node public/quiet.mjs --seal deck dist/tutorial/deck
+          rm -rf dist/tutorial/deck dist/tutorial/work
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sealed-tutorial${{ matrix.chapters && format(' {0}', matrix.chapters) }}-${{ github.run_attempt }}
+          path: sealed
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tutorial${{ matrix.chapters && format(' {0}', matrix.chapters) }}
+          if-no-files-found: ignore
+          path: |
+            dist/tutorial
+            !dist/tutorial/.tts-cache
+      - name: Attach to this version's release
+        id: attach
+        if: needs.plan.outputs.event != 'pull_request' && needs.plan.outputs.held != 'true'
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          v=$(node -p "require('./package.json').version")
+          gh release view "v$v" >/dev/null 2>&1 || { echo "v$v has no release yet"; exit 0; }
+          cd dist/tutorial
+          tar -czf tutorial-web.tar.gz web
+          # The commit this video shows, so a later release with nothing new to show can carry it over.
+          git rev-parse HEAD > tutorial-source.txt
+          gh release upload "v$v" tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz tutorial-source.txt --clobber
+          echo "attached=true" >> "$GITHUB_OUTPUT"
+      # The download site plays the chapters from its own pages, so it is rebuilt with them.
+      - name: Rebuild the download site
+        if: steps.attach.outputs.attached == 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # The previous release's video, captions and chapters, attached to the new release as they are,
+  # when nothing the video shows has changed (see "released"); the site plays them already. If they
+  # are missing it fails rather than records: run this workflow by hand to record the video.
+  reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [plan, released]
+    if: needs.released.outputs.same == 'true' && needs.plan.outputs.held != 'true'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FROM: ${{ needs.released.outputs.previous }}
+      TO: v${{ inputs.release }}
+      # Written anew rather than downloaded: a release from before tutorial-source.txt has none.
+      SOURCE: ${{ needs.released.outputs.from }}
+    steps:
+      - run: |
+          mkdir video && cd video
+          gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --pattern tutorial.fa.mp4 \
+            --pattern tutorial.fa.srt --pattern tutorial-web.tar.gz
+          echo "$SOURCE" > tutorial-source.txt
+          for f in tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz; do
+            [ -s "$f" ] || { echo "::error::$FROM has no $f to carry over; run this workflow by hand to record the video."; exit 1; }
+          done
+          gh release upload "$TO" --repo "$GITHUB_REPOSITORY" tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz tutorial-source.txt --clobber
+          echo "::notice::The video of $FROM is attached to $TO."
+
+  # What the narrator actually says: each line with a respelled English word, and each English word
+  # said both ways, written down by a speech recogniser (tutorial/listen.py). The "listen" artifact
+  # holds listen.md and the clips. It reports; it does not fail the run, because recognisers mishear.
+  listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.release == '' || needs.plan.outputs.event == 'pull_request' && needs.plan.outputs.tutorial == 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install edge-tts faster-whisper
+      - run: node tutorial/listen-lines.ts > listen-lines.json
+      - run: python tutorial/listen.py listen-lines.json listen
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: listen, path: listen, if-no-files-found: ignore }
+
+  # Which Persian voice sounds most like a person: every candidate says the same lines of the script;
+  # a recogniser checks the Persian is understood and UTMOS scores how natural it sounds
+  # (tutorial/voices.py). The "voices" artifact has voices.md and every clip to listen to.
+  # Only when run by hand: Ali chose the voice (Dec 2026), and the comparison installs PyTorch, so on
+  # every pull request it spent a quarter of an hour on a question already answered.
+  voices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.release == ''
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install edge-tts faster-whisper
+      # Ali's own small Persian model, as one more candidate; the comparison goes on without it.
+      - run: |
+          pip install "cilla-tts[engine] @ git+https://github.com/AliTaheriMotlagh/cilla-tts" \
+            && pip install -U huggingface_hub && hf download alitaherimotlagh/cilla-mini-fa-en --local-dir cilla-mini-fa-en \
+            || echo "cilla-mini not available"
+      - run: node tutorial/listen-lines.ts --sample > sample.json
+      - run: python tutorial/voices.py sample.json voices
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: voices, path: voices, if-no-files-found: ignore }

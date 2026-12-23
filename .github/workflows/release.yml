@@ -1,0 +1,127 @@
+# The installers of a version the code repository raised (package.json has a version with no release
+# here yet). This workflow
+#   1. runs every test of the ci workflow (Linux, Windows, Mac) while it
+#   2. builds the Windows installer and both macOS installers with their update bundles.
+# The key the installed apps trust for updates never comes to this repository: once this run has
+# passed, the code repository signs the bundles and pushes the signatures to the branch `signed`,
+# and publish.yml publishes them. Run by hand, this is a trial build; the installers are its artifacts.
+name: ساخت نسخه
+run-name: "${{ github.event.head_commit.message || 'ساخت آزمایشی نصب‌کننده‌ها، بدون انتشار' }}"
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # What the code repository asked for (request.json, written by its scripts/ci-request.ts).
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+      base: ${{ steps.r.outputs.base }}
+      event: ${{ steps.r.outputs.event }}
+      tested: ${{ steps.r.outputs.tested }}
+      version: ${{ steps.r.outputs.version }}
+      release: ${{ steps.r.outputs.release }}
+      site: ${{ steps.r.outputs.site }}
+      tutorial: ${{ steps.r.outputs.tutorial }}
+      held: ${{ steps.r.outputs.held }}
+      run: ${{ steps.r.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: r
+        run: jq -r 'to_entries[]|"\(.key)=\(.value)"' request.json | tee -a "$GITHUB_OUTPUT"
+
+  # Every test of the ci workflow, run once for this commit: nothing is published unless all pass.
+  check:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci.yml
+    with: { release: true }
+    secrets: inherit
+
+  # Builds alongside the checks rather than after them (about 9 minutes sooner).
+  build:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              os: windows-latest,
+              name: windows,
+              targets: "x86_64-pc-windows-msvc",
+              rust: "x86_64-pc-windows-msvc",
+            }
+          # Both Mac builds in one job, on an Intel Mac: GitHub is often short of Apple-silicon
+          # runners and cancels a job that waits too long, while Intel ones are free. The Apple-
+          # silicon app is cross-compiled there. The Mac tests run on the Intel Mac too (ci.yml).
+          - os: macos-15-intel
+            name: macos
+            targets: "aarch64-apple-darwin x86_64-apple-darwin"
+            rust: "aarch64-apple-darwin,x86_64-apple-darwin"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.rust }}" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: desktop/src-tauri, key: "release-${{ matrix.name }}" }
+      - run: npm ci
+      - name: Build the installers
+        shell: bash
+        env:
+          V: ${{ needs.plan.outputs.version }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          # Tauri makes update bundles only when it can sign them: a key made here and thrown away.
+          # Its signatures are left out; the real ones are added when the release is published.
+          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=thrown-away
+          node public/quiet.mjs throwaway-key "npx tauri signer generate --ci -w $RUNNER_TEMP/throwaway.key -p thrown-away"
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/throwaway.key")"
+          export TAURI_SIGNING_PRIVATE_KEY
+          mkdir -p out
+          for t in $TARGETS; do
+            node public/quiet.mjs "prepare-$t" "node scripts/desktop-prepare.ts --target $t"
+            node public/quiet.mjs "build-$t" "npx tauri build --target $t"
+            b="desktop/src-tauri/target/$t/release/bundle"
+            if [ -d "$b/nsis" ]; then
+              cp "$b"/nsis/*-setup.exe out/
+            else
+              case "$t" in aarch64-*) arch=aarch64 ;; *) arch=x64 ;; esac
+              cp "$b"/dmg/*.dmg out/
+              # Both Mac builds name the update bundle Supermarket.app.tar.gz: name it by chip.
+              cp "$b/macos/Supermarket.app.tar.gz" "out/Supermarket_${V}_${arch}.app.tar.gz"
+            fi
+          done
+          ls -la out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: supermarket-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          {
+            name: "sealed-build-${{ matrix.name }}-${{ github.run_attempt }}",
+            path: sealed,
+            if-no-files-found: ignore,
+          }

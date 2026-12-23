@@ -1,0 +1,19 @@
+{
+  "version": "0.14.1",
+  "notes": "- **دانلود فقط برای خریداران**: نصب‌کننده و نسخه‌های تازه فقط از سایت برنامه و فقط به خریدار دارای اعتبار داده می‌شوند؛ دیگر هیچ نشانی بازی برای گرفتن آن‌ها نیست.\n- **به‌روزرسانی از داخل برنامه** مثل قبل با یک دکمه انجام می‌شود: فروشگاه خودش با مجوزش اجازه‌ی دریافت می‌گیرد. اگر سایت برنامه پاسخ ندهد، همین را می‌گوید تا دوباره تلاش کنید.\n- **این نسخه را یک بار خودتان بگیرید**: برنامه‌های ۰٫۱۴٫۰ و قدیمی‌تر این اجازه را نمی‌شناسند؛ از صفحه‌ی خریداران با شماره‌ی خرید دریافت و روی برنامه‌ی فعلی نصب کنید. داده‌ها دست نمی‌خورد.",
+  "pub_date": "2026-12-23T17:59:08.230Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcDVHNWxacm5VeEpzVUhoNFM3T2YwYmxjUWdZcjdLdmJHMXB5TU9NYWR0b09LZm4wSUxPblhNVnh3ak9yVkdPWlVoT3lkelJNcmhEZzRnL3dHQ2t6T1E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQ4NzQ3CWZpbGU6U3VwZXJtYXJrZXRfMC4xNC4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjE0LjEKeW1GYlVST0huMUZGeHJCQ2hHZlNEZHVOM0xNUkNmeW5KTE5yQThiTGx3UmtRejhUY3RQZitlNS9YbE5oN3JSR2Q0eS9hVVB0bFNaQktXWnhFZDExQkE9PQo=",
+      "url": "https://supermarket.remixt.app/update/0.14.1/windows-x86_64"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcC9hc1l0TndXZW0zdEJNQm11YTcxOEVjcm5rWXZtNXZSRi9xbm8rVjc1aEttd1NLNzVhWU01aldvZ0RkUEhSWlRmS2hVSGVJYjNZSnVDQXk2cVl5eVE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQ4NzQ2CWZpbGU6U3VwZXJtYXJrZXRfMC4xNC4xX2FhcmNoNjQuYXBwLnRhci5negl2ZXJzaW9uOjAuMTQuMQpSSVVncTQrQ25ZLzhMMDVHam5obDBaMElGL1kram9sLzcxMVIrV1BPbDRocFZzcjNvc0pDdVRVRGVmcHAzMTVFN0lZekJ0V0hiTEFtaFVwLzlYOTFBZz09Cg==",
+      "url": "https://supermarket.remixt.app/update/0.14.1/darwin-aarch64"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcDdGYmY4ai9rWnlHM2tSMytwKzBUVExaOFdzb3hvVjRmeUFqOXphSWJkakxuaDFBdHVIQytDZ0l6K2pySFAyc3lqUXlEbzgyUTNsZlhINDBGeUtZTWc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQ4NzQ3CWZpbGU6U3VwZXJtYXJrZXRfMC4xNC4xX3g4Nl82NC5hcHAudGFyLmd6CXZlcnNpb246MC4xNC4xCmV1YXJNL0N2dzVWZGdPblQ5MVM5YjVJRzdVR1BVdHFLSGxCb3JGbXVYcFRRbjNHdHNCMTVTTlhsNFhBMktCMTZSOHhPR01YNHhGU3BoL2d5bWpDWUNBPT0K",
+      "url": "https://supermarket.remixt.app/update/0.14.1/darwin-x86_64"
+    }
+  }
+}

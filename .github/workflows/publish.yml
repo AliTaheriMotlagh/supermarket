@@ -28,7 +28,7 @@ jobs:
       version: ${{ steps.r.outputs.version }}
       release: ${{ steps.r.outputs.release }}
       site: ${{ steps.r.outputs.site }}
-      tutorial: ${{ steps.r.outputs.tutorial }}
+      chapters: ${{ steps.r.outputs.chapters }}
       held: ${{ steps.r.outputs.held }}
       run: ${{ steps.r.outputs.run }}
     steps:
@@ -66,7 +66,7 @@ jobs:
       - name: GitHub release (installers, update bundles, latest.json, release.json)
         run: |
           cp request/signatures/*.sig release/
-          node scripts/release-github.ts release --target main
+          node scripts/release-github.ts release
       # Microsoft's WebView2 offline installer, for Windows PCs that lack it and have no internet: kept
       # once in its own release ("webview2"), linked from the download page.
       - name: WebView2 offline installer

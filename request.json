@@ -1,12 +1,12 @@
 {
   "event": "push",
-  "sha": "39c4175c26bf2531dbe7cf45d5a523803758987b",
-  "base": "23e6fefeda1d5d74704d03c171888def1e828698",
-  "tree": "1e38959eb9d0749c4929661e25a7b7900e299a2f",
+  "sha": "cbe4dd451af02fc8699ccadbb95834510d1978d6",
+  "base": "39c4175c26bf2531dbe7cf45d5a523803758987b",
+  "tree": "c681dfce14405e88e434d0c7d0547786fcc23d2e",
   "tested": true,
-  "version": "0.13.1",
-  "release": false,
+  "version": "0.14.0",
+  "release": true,
   "site": true,
-  "tutorial": false,
+  "chapters": [],
   "held": false
 }

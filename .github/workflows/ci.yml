@@ -44,7 +44,7 @@ jobs:
       version: ${{ steps.r.outputs.version }}
       release: ${{ steps.r.outputs.release }}
       site: ${{ steps.r.outputs.site }}
-      tutorial: ${{ steps.r.outputs.tutorial }}
+      chapters: ${{ steps.r.outputs.chapters }}
       held: ${{ steps.r.outputs.held }}
       run: ${{ steps.r.outputs.run }}
     steps:

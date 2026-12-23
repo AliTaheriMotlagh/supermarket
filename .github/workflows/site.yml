@@ -36,7 +36,7 @@ jobs:
       version: ${{ steps.r.outputs.version }}
       release: ${{ steps.r.outputs.release }}
       site: ${{ steps.r.outputs.site }}
-      tutorial: ${{ steps.r.outputs.tutorial }}
+      chapters: ${{ steps.r.outputs.chapters }}
       held: ${{ steps.r.outputs.held }}
       run: ${{ steps.r.outputs.run }}
     steps:
@@ -71,17 +71,19 @@ jobs:
       # The training video's chapters, played from this site (tutorial.yml attaches them to a release):
       # the newest release that has them, so the site keeps a video while the new one is recorded.
       - name: The newest training video
+        id: video
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for v in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName --jq '.[].tagName|select(startswith("v"))'); do
             gh release download "$v" --repo "$GITHUB_REPOSITORY" --pattern tutorial-web.tar.gz --dir latest 2>/dev/null || continue
-            tar -xzf latest/tutorial-web.tar.gz -C latest && echo "the video of $v" && break
+            tar -xzf latest/tutorial-web.tar.gz -C latest && echo "of=$v" | tee -a "$GITHUB_OUTPUT" && break
           done
-      - run: |
+      - env: { VIDEO_OF: "${{ steps.video.outputs.of }}" }
+        run: |
           args=()
           [ -f latest/release.json ] && args+=(--release latest/release.json)
-          [ -f latest/web/chapters.json ] && args+=(--tutorial latest/web)
+          [ -f latest/web/chapters.json ] && args+=(--tutorial latest/web --video "$VIDEO_OF")
           node scripts/site-build.ts "${args[@]}"
       - uses: actions/configure-pages@v6
       # One artifact name per attempt: a re-run of a failed run must not find the first attempt's too.

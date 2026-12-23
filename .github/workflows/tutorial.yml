@@ -1,7 +1,7 @@
 # The training video and the investor deck, made from the app itself (tutorial/make.ts). It is recorded
 # once for each version, after its release (asked for by publish.yml), and only when something it shows
-# changed since the last one; otherwise that video is carried over. A pull request that changes the
-# tutorial tries every chapter, and it can be run by hand from the Actions tab. The video, its
+# changed since the last one; otherwise that video is carried over. A pull request tries only the
+# chapters it changes, and it can be run by hand from the Actions tab. The video, its
 # captions, each chapter and the screenshots are the run's "tutorial" artifact; the release gets the
 # video, its captions and the light chapters for the download site (tutorial-web.tar.gz), and the site
 # is rebuilt to play them. The investor deck is sealed (scripts/open-log.ts opens it).
@@ -41,7 +41,7 @@ jobs:
       version: ${{ steps.r.outputs.version }}
       release: ${{ steps.r.outputs.release }}
       site: ${{ steps.r.outputs.site }}
-      tutorial: ${{ steps.r.outputs.tutorial }}
+      chapters: ${{ steps.r.outputs.chapters }}
       held: ${{ steps.r.outputs.held }}
       run: ${{ steps.r.outputs.run }}
     steps:
@@ -97,20 +97,20 @@ jobs:
     runs-on: ubuntu-latest
     # Every chapter does its tasks in full: the video runs well over an hour, recorded in real time.
     timeout-minutes: 300
-    # On a pull request, where nothing is published, the chapters are recorded two to a machine, all
-    # at once: every chapter is still recorded in full, in about twenty minutes instead of two hours.
-    # (script.test.ts fails if a chapter is missing here.) Otherwise one machine makes the whole video.
+    # On a pull request, where nothing is published, the chapters it changes are recorded in full, at
+    # most two to a machine (chaptersTouched in scripts/ci-request.ts). Otherwise one machine makes the
+    # whole video.
     strategy:
       fail-fast: false
       matrix:
-        chapters: ${{ fromJSON(needs.plan.outputs.event == 'pull_request' && github.event_name == 'push' && '["01 02","03 07","04 06","05 09","08 13","10 14","11 12"]' || '[""]') }}
+        chapters: ${{ fromJSON(github.event_name == 'push' && needs.plan.outputs.chapters || '[""]') }}
     needs: [plan, released]
     if: >-
       always() && needs.plan.result == 'success'
       && (needs.plan.outputs.held != 'true' || (github.event_name == 'workflow_dispatch' && inputs.release == ''))
       && (github.event_name == 'workflow_dispatch'
           && (inputs.release == '' || (needs.released.result == 'success' && needs.released.outputs.same != 'true'))
-        || github.event_name == 'push' && needs.plan.outputs.tutorial == 'true')
+        || github.event_name == 'push' && needs.plan.outputs.chapters != '[]')
     steps:
       - uses: actions/checkout@v7
         with:
@@ -197,7 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && inputs.release == '' || needs.plan.outputs.event == 'pull_request' && needs.plan.outputs.tutorial == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.release == '' || github.event_name == 'push' && needs.plan.outputs.chapters != '[]'
     steps:
       - uses: actions/checkout@v7
         with:

@@ -1,7 +1,7 @@
 # The installers of a version the code repository raised (package.json has a version with no release
 # here yet). This workflow
 #   1. runs every test of the ci workflow (Linux, Windows, Mac) while it
-#   2. builds the Windows installer and both macOS installers with their update bundles.
+#   2. builds the Windows installer, one Mac installer for Apple and Intel processors, and their updates.
 # The key the installed apps trust for updates never comes to this repository: once this run has
 # passed, the code repository signs the bundles and pushes the signatures to the branch `signed`,
 # and publish.yml publishes them. Run by hand, this is a trial build; the installers are its artifacts.
@@ -32,7 +32,7 @@ jobs:
       version: ${{ steps.r.outputs.version }}
       release: ${{ steps.r.outputs.release }}
       site: ${{ steps.r.outputs.site }}
-      tutorial: ${{ steps.r.outputs.tutorial }}
+      chapters: ${{ steps.r.outputs.chapters }}
       held: ${{ steps.r.outputs.held }}
       run: ${{ steps.r.outputs.run }}
     steps:
@@ -56,19 +56,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {
-              os: windows-latest,
-              name: windows,
-              targets: "x86_64-pc-windows-msvc",
-              rust: "x86_64-pc-windows-msvc",
-            }
-          # Both Mac builds in one job, on an Intel Mac: GitHub is often short of Apple-silicon
-          # runners and cancels a job that waits too long, while Intel ones are free. The Apple-
-          # silicon app is cross-compiled there. The Mac tests run on the Intel Mac too (ci.yml).
+          - os: windows-latest
+            name: windows
+            target: x86_64-pc-windows-msvc
+            rust: x86_64-pc-windows-msvc
+          # On an Intel Mac: GitHub is often short of Apple-silicon runners and cancels a job that
+          # waits too long, while Intel ones are free. The Apple half is cross-compiled there. The Mac
+          # tests run on the Intel Mac too (ci.yml).
           - os: macos-15-intel
             name: macos
-            targets: "aarch64-apple-darwin x86_64-apple-darwin"
-            rust: "aarch64-apple-darwin,x86_64-apple-darwin"
+            target: universal-apple-darwin
+            rust: aarch64-apple-darwin,x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -89,7 +87,7 @@ jobs:
         shell: bash
         env:
           V: ${{ needs.plan.outputs.version }}
-          TARGETS: ${{ matrix.targets }}
+          TARGET: ${{ matrix.target }}
         run: |
           # Tauri makes update bundles only when it can sign them: a key made here and thrown away.
           # Its signatures are left out; the real ones are added when the release is published.
@@ -98,19 +96,36 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/throwaway.key")"
           export TAURI_SIGNING_PRIVATE_KEY
           mkdir -p out
-          for t in $TARGETS; do
-            node public/quiet.mjs "prepare-$t" "node scripts/desktop-prepare.ts --target $t"
-            node public/quiet.mjs "build-$t" "npx tauri build --target $t"
-            b="desktop/src-tauri/target/$t/release/bundle"
-            if [ -d "$b/nsis" ]; then
-              cp "$b"/nsis/*-setup.exe out/
-            else
-              case "$t" in aarch64-*) arch=aarch64 ;; *) arch=x64 ;; esac
-              cp "$b"/dmg/*.dmg out/
-              # Both Mac builds name the update bundle Supermarket.app.tar.gz: name it by chip.
-              cp "$b/macos/Supermarket.app.tar.gz" "out/Supermarket_${V}_${arch}.app.tar.gz"
-            fi
-          done
+          built=desktop/src-tauri/target
+          node public/quiet.mjs prepare "node scripts/desktop-prepare.ts --target $TARGET"
+          if [ "$RUNNER_OS" = Windows ]; then
+            node public/quiet.mjs build "npx tauri build --target $TARGET"
+            cp "$built/$TARGET"/release/bundle/nsis/*-setup.exe out/
+          else
+            # One installer for every Mac, packed tighter than Tauri does it (macOS 10.15 and later
+            # open it; the app needs 11).
+            dmg="Supermarket_${V}_universal.dmg"
+            node public/quiet.mjs build "npx tauri build --target $TARGET --bundles dmg"
+            node public/quiet.mjs pack "hdiutil convert $built/$TARGET/release/bundle/dmg/$dmg -format ULMO -o out/$dmg"
+            # Any Mac can run what is in it: both halves of both programs are there, the signature
+            # holds, and the half this Mac has starts.
+            mkdir -p "$RUNNER_TEMP/dmg"
+            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "out/$dmg"
+            app="$RUNNER_TEMP/dmg/Supermarket.app"
+            codesign --verify --deep --strict "$app"
+            for program in "$app"/Contents/MacOS/*; do
+              lipo "$program" -verify_arch arm64
+              lipo "$program" -verify_arch x86_64
+            done
+            "$app/Contents/MacOS/node" --version
+            hdiutil detach -quiet "$RUNNER_TEMP/dmg"
+            # An installed app updates itself with the half its processor runs: a smaller download,
+            # made from what is compiled already.
+            for chip in aarch64 x86_64; do
+              node public/quiet.mjs "update-$chip" "npx tauri build --target $chip-apple-darwin --bundles app"
+              cp "$built/$chip-apple-darwin/release/bundle/macos/Supermarket.app.tar.gz" "out/Supermarket_${V}_$chip.app.tar.gz"
+            done
+          fi
           ls -la out
       - uses: actions/upload-artifact@v7
         with:

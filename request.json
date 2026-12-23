@@ -1,11 +1,11 @@
 {
-  "event": "push",
-  "sha": "35f32b8c97abbcb0d29cc56719295f6b15c0a8e7",
+  "event": "pull_request",
+  "sha": "7e5f40a1a546312f96c0de67f5405e1b360ae6bc",
   "base": "6918ae7befedb719a7eddbba9431eca612ef63b9",
   "tree": "49e8a903307484584d5300c520510c99998d9612",
   "tested": false,
   "version": "0.15.0",
-  "release": true,
+  "release": false,
   "site": true,
   "chapters": [],
   "held": false

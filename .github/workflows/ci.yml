@@ -141,6 +141,28 @@ jobs:
             if-no-files-found: ignore,
           }
 
+  # The training video's chapters still find everything they click: one that fails would be missing from
+  # the video, which is recorded only after the release.
+  chapters:
+    name: the training video's chapters
+    needs: plan
+    if: (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node public/quiet.mjs --tail 20 tutorial "npm run build && npm run tutorial:check"
+        env: { PW_CHANNEL: chromium }
+
   # The printed forms before and after a change, sealed too: open them with scripts/open-log.ts.
   form-pictures:
     name: form pictures, before and after

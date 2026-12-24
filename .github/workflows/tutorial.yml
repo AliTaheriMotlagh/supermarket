@@ -1,10 +1,9 @@
-# The training video and the investor deck, made from the app itself (tutorial/make.ts). It is recorded
-# once for each version, after its release (asked for by publish.yml), and only when something it shows
-# changed since the last one; otherwise that video is carried over. A pull request tries only the
-# chapters it changes, and it can be run by hand from the Actions tab. The video, its
-# captions, each chapter and the screenshots are the run's "tutorial" artifact; the release gets the
-# video, its captions and the light chapters for the download site (tutorial-web.tar.gz), and the site
-# is rebuilt to play them. The investor deck is sealed (scripts/open-log.ts opens it).
+# The training video and the investor deck, made from the app itself (tutorial/make.ts). After each
+# release (asked for by publish.yml) only the chapters that are new or changed are recorded, side by side;
+# the others are cut from the newest release's video. It can be run by hand from the Actions tab, for
+# every chapter. The video, its captions, the site's chapters and the screenshots are the run's "tutorial"
+# artifact; the release gets the video, its captions, the light chapters for the download site
+# (tutorial-web.tar.gz) and the screenshots, and the site is rebuilt to play them. The investor deck is sealed (scripts/open-log.ts opens it).
 name: ویدیوی آموزشی
 run-name: "${{ inputs.release && format('ویدیوی آموزشی نسخه‌ی {0}', inputs.release) || github.event.head_commit.message || 'ساخت ویدیوی آموزشی (اجرای دستی)' }}"
 on:
@@ -49,17 +48,21 @@ jobs:
       - id: r
         run: jq -r 'to_entries[]|"\(.key)=\(.value)"' request.json | tee -a "$GITHUB_OUTPUT"
 
-  # Nothing the video shows changed since the previous release's video was recorded: that video is
-  # carried over to the new release.
-  released:
+  # Which chapters to record. For a release: those that are new or whose screens, words or steps changed
+  # since the newest video (tutorial/stale.ts, by tutorial/looks/); the others are cut from that video.
+  # For a pull request: one, when it changes how the video is made. By hand: all of them.
+  # While tutorial/HOLD.md exists in the code (request.json: held), the video is on hold: releases and
+  # pull requests build nothing, and a run made by hand is never attached to a release.
+  chapters:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: plan
-    if: inputs.release != ''
-    timeout-minutes: 10
+    if: >-
+      github.event_name == 'workflow_dispatch' && (needs.plan.outputs.held != 'true' || inputs.release == '')
+      || github.event_name == 'push' && needs.plan.outputs.held != 'true' && needs.plan.outputs.chapters != '[]'
     outputs:
-      same: ${{ steps.same.outputs.same }}
-      previous: ${{ steps.same.outputs.previous }}
-      from: ${{ steps.same.outputs.from }}
+      record: ${{ steps.which.outputs.record }}
+      previous: ${{ steps.which.outputs.previous }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,49 +71,41 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_KEY }}
           persist-credentials: false
           fetch-depth: 0
-          fetch-tags: true
       - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - id: same
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - id: which
         env:
           GH_TOKEN: ${{ github.token }}
+          TRIED: ${{ needs.plan.outputs.chapters }}
+          RELEASE: ${{ inputs.release }}
         run: |
-          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
-          [ -n "$prev" ] || { echo "No earlier release: the video is recorded."; exit 0; }
-          # The commit that release's video was recorded from (tutorial-source.txt, attached with it),
-          # which can be later than the release itself.
-          gh release download "$prev" --repo "$GITHUB_REPOSITORY" --pattern tutorial-source.txt --dir src-of 2>/dev/null || true
-          from=$(cat src-of/tutorial-source.txt 2>/dev/null || true)
-          git cat-file -e "$from^{commit}" 2>/dev/null || { echo "$prev does not say what its video was recorded from: the video is recorded."; exit 0; }
-          shown=$(node scripts/ci-request.ts video-changed "$from" HEAD)
-          if [ -z "$shown" ]; then
-            { echo "same=true"; echo "previous=$prev"; echo "from=$from"; } >> "$GITHUB_OUTPUT"
-            echo "::notice::Nothing the video shows changed since $prev's video: it is carried over."
-          else
-            echo "$(wc -l <<<"$shown") files the video shows changed since $prev's video: it is recorded."
+          mkdir earlier
+          record=$TRIED
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ -n "$RELEASE" ]; then
+              for v in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName --jq '.[].tagName|select(startswith("v"))'); do
+                gh release download "$v" --repo "$GITHUB_REPOSITORY" --pattern tutorial-source.txt --pattern tutorial-web.tar.gz --dir earlier 2>/dev/null || continue
+                [ -f earlier/tutorial-source.txt ] && [ -f earlier/tutorial-web.tar.gz ] || continue
+                tar -xzf earlier/tutorial-web.tar.gz -C earlier && echo "previous=$v" >> "$GITHUB_OUTPUT"
+                break
+              done
+            fi
+            record=$(node tutorial/stale.ts earlier)
           fi
+          echo "record=$record" >> "$GITHUB_OUTPUT"
+          echo "::notice::Recorded now: $record"
 
-  # While tutorial/HOLD.md exists in the code (request.json: held), the video is on hold: releases and
-  # pull requests build nothing, and a run made by hand is never attached to a release or put on the
-  # download site.
-  make:
+  record:
     runs-on: ubuntu-latest
-    # Every chapter does its tasks in full: the video runs well over an hour, recorded in real time.
-    timeout-minutes: 300
-    # On a pull request, where nothing is published, the chapters it changes are recorded in full, at
-    # most two to a machine (chaptersTouched in scripts/ci-request.ts). Otherwise one machine makes the
-    # whole video.
+    # Every chapter does its tasks in full, in real time.
+    timeout-minutes: 90
+    needs: [plan, chapters]
+    if: needs.chapters.outputs.record != '[]'
     strategy:
       fail-fast: false
       matrix:
-        chapters: ${{ fromJSON(github.event_name == 'push' && needs.plan.outputs.chapters || '[""]') }}
-    needs: [plan, released]
-    if: >-
-      always() && needs.plan.result == 'success'
-      && (needs.plan.outputs.held != 'true' || (github.event_name == 'workflow_dispatch' && inputs.release == ''))
-      && (github.event_name == 'workflow_dispatch'
-          && (inputs.release == '' || (needs.released.result == 'success' && needs.released.outputs.same != 'true'))
-        || github.event_name == 'push' && needs.plan.outputs.chapters != '[]')
+        chapters: ${{ fromJSON(needs.chapters.outputs.record) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -126,7 +121,61 @@ jobs:
       # The narrator's voice; without it the video still has captions.
       - run: pipx install edge-tts
       - run: node public/quiet.mjs build "npm run build"
-      - run: node public/quiet.mjs --tail 30 video "node tutorial/make.ts ${{ matrix.chapters }}"
+      - run: node public/quiet.mjs --tail 30 video "node tutorial/make.ts --record ${{ matrix.chapters }}"
+      - if: failure()
+        run: node public/quiet.mjs --seal failed dist/tutorial/work
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sealed-chapters ${{ matrix.chapters }}-${{ github.run_attempt }}
+          path: sealed
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chapters ${{ matrix.chapters }}
+          overwrite: true
+          path: |
+            dist/tutorial/chapters
+            dist/tutorial/screenshots
+
+  # The whole video: the chapters recorded now among those of the newest release's video, its captions,
+  # the light chapters for the site, and the deck.
+  whole:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    needs: [plan, chapters, record]
+    if: always() && needs.chapters.result == 'success' && (needs.record.result == 'success' || needs.record.result == 'skipped')
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PREVIOUS: ${{ needs.chapters.outputs.previous }}
+      RELEASE: ${{ inputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ inputs.sha || needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pipx install edge-tts
+      - uses: actions/download-artifact@v8
+        if: needs.record.result == 'success'
+        with: { path: dist/tutorial, pattern: "chapters *", merge-multiple: true }
+      - name: The newest release's video, for the chapters that did not change
+        if: env.PREVIOUS != ''
+        run: |
+          gh release download "$PREVIOUS" --dir earlier --pattern tutorial.fa.mp4 --pattern tutorial.fa.srt \
+            --pattern tutorial-web.tar.gz
+          gh release download "$PREVIOUS" --dir earlier --pattern tutorial-screenshots.tar.gz || true
+          for f in earlier/*.tar.gz; do tar -xzf "$f" -C earlier; done
+      - env:
+          TRIED: ${{ github.event_name == 'push' && '01' || '' }}
+        run: node public/quiet.mjs --tail 30 video "node tutorial/make.ts --join ${PREVIOUS:+--from earlier} $TRIED"
       - if: always()
         run: |
           node public/quiet.mjs --seal deck dist/tutorial/deck
@@ -134,61 +183,33 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: sealed-tutorial${{ matrix.chapters && format(' {0}', matrix.chapters) }}-${{ github.run_attempt }}
+          name: sealed-tutorial-${{ github.run_attempt }}
           path: sealed
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: tutorial${{ matrix.chapters && format(' {0}', matrix.chapters) }}
+          name: tutorial
+          overwrite: true
           if-no-files-found: ignore
           path: |
             dist/tutorial
+            !dist/tutorial/chapters
             !dist/tutorial/.tts-cache
       - name: Attach to this version's release
-        id: attach
-        if: needs.plan.outputs.event != 'pull_request' && needs.plan.outputs.held != 'true'
-        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        if: env.RELEASE != '' && needs.plan.outputs.held != 'true'
         run: |
-          v=$(node -p "require('./package.json').version")
-          gh release view "v$v" >/dev/null 2>&1 || { echo "v$v has no release yet"; exit 0; }
           cd dist/tutorial
           tar -czf tutorial-web.tar.gz web
-          # The commit this video shows, so a later release with nothing new to show can carry it over.
+          tar -czf tutorial-screenshots.tar.gz screenshots
+          # The commit this video shows: the next release records only what changed since (stale.ts).
           git rev-parse HEAD > tutorial-source.txt
-          gh release upload "v$v" tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz tutorial-source.txt --clobber
-          echo "attached=true" >> "$GITHUB_OUTPUT"
+          gh release upload "v$RELEASE" tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz \
+            tutorial-screenshots.tar.gz tutorial-source.txt --clobber
       # The download site plays the chapters from its own pages, so it is rebuilt with them.
       - name: Rebuild the download site
-        if: steps.attach.outputs.attached == 'true'
-        env: { GH_TOKEN: "${{ github.token }}" }
+        if: env.RELEASE != '' && needs.plan.outputs.held != 'true'
         run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
-
-  # The previous release's video, captions and chapters, attached to the new release as they are,
-  # when nothing the video shows has changed (see "released"); the site plays them already. If they
-  # are missing it fails rather than records: run this workflow by hand to record the video.
-  reuse:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: [plan, released]
-    if: needs.released.outputs.same == 'true' && needs.plan.outputs.held != 'true'
-    env:
-      GH_TOKEN: ${{ github.token }}
-      FROM: ${{ needs.released.outputs.previous }}
-      TO: v${{ inputs.release }}
-      # Written anew rather than downloaded: a release from before tutorial-source.txt has none.
-      SOURCE: ${{ needs.released.outputs.from }}
-    steps:
-      - run: |
-          mkdir video && cd video
-          gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --pattern tutorial.fa.mp4 \
-            --pattern tutorial.fa.srt --pattern tutorial-web.tar.gz
-          echo "$SOURCE" > tutorial-source.txt
-          for f in tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz; do
-            [ -s "$f" ] || { echo "::error::$FROM has no $f to carry over; run this workflow by hand to record the video."; exit 1; }
-          done
-          gh release upload "$TO" --repo "$GITHUB_REPOSITORY" tutorial.fa.mp4 tutorial.fa.srt tutorial-web.tar.gz tutorial-source.txt --clobber
-          echo "::notice::The video of $FROM is attached to $TO."
 
   # What the narrator actually says: each line with a respelled English word, and each English word
   # said both ways, written down by a speech recogniser (tutorial/listen.py). The "listen" artifact

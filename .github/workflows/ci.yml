@@ -3,7 +3,7 @@
 # a run by pushing request.json here: main for its main branch, pr-<n> for a pull request.
 #
 # Checked: types, lint, module boundaries, every unit and integration test, the speed and big-store
-# benches, the end-to-end tests, and the desktop app compiling for Windows; on Linux, Windows and an
+# benches, the end-to-end tests, and the desktop app installed and updated; on Linux, Windows and an
 # Intel Mac, where the stores' computers are, and on the Mac once more in WebKit, the engine the
 # desktop app uses on macOS.
 #
@@ -41,6 +41,8 @@ jobs:
       base: ${{ steps.r.outputs.base }}
       event: ${{ steps.r.outputs.event }}
       tested: ${{ steps.r.outputs.tested }}
+      only: ${{ steps.r.outputs.only }}
+      released: ${{ steps.r.outputs.released }}
       version: ${{ steps.r.outputs.version }}
       release: ${{ steps.r.outputs.release }}
       site: ${{ steps.r.outputs.site }}
@@ -57,7 +59,7 @@ jobs:
   check:
     name: check on ${{ matrix.os }}
     needs: plan
-    if: (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    if: needs.plan.outputs.only == '' && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -103,11 +105,11 @@ jobs:
   # Ali chose this (Dec 23) after GitHub's Apple-silicon runners went unassigned for hours and held
   # the 0.13.0 merge. Known gap: Safari on Apple-silicon Macs is not tested in CI any more; the
   # app's code is the same JavaScript on both kinds of Mac, and release.yml still builds that app.
-  # Three Mac jobs in all: GitHub gives five at once, and a release builds on one more.
+  # Four Mac jobs in all: GitHub gives five at once, and a release builds on one more.
   e2e:
     name: e2e on ${{ matrix.os }} (${{ matrix.browser }})
     needs: plan
-    if: (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    if: needs.plan.outputs.only == '' && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -146,7 +148,7 @@ jobs:
   chapters:
     name: the training video's chapters
     needs: plan
-    if: (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    if: needs.plan.outputs.only == '' && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -167,7 +169,7 @@ jobs:
   form-pictures:
     name: form pictures, before and after
     needs: plan
-    if: needs.plan.outputs.event == 'pull_request'
+    if: needs.plan.outputs.only == '' && needs.plan.outputs.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -207,12 +209,19 @@ jobs:
         if: always()
         with: { name: "sealed-form-pictures-${{ github.run_attempt }}", path: sealed }
 
-  # The release workflow builds the whole Windows app, so a release needs no compile check.
-  windows:
+  # The app as a shop has it (e2e/desktop-update.ts): the released version is installed, set up as the
+  # store's computer and updated to this version from inside the app, and this version once more to a
+  # next one. The code alone cannot show whether an installer replaces a program that was just running.
+  desktop:
+    name: the installed app on ${{ matrix.os }}
     needs: plan
-    if: needs.plan.outputs.release != 'true' && !inputs.release && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
-    runs-on: windows-latest
-    timeout-minutes: 30
+    if: (needs.plan.outputs.only == '' || needs.plan.outputs.only == 'desktop') && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
@@ -220,19 +229,31 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           ssh-key: ${{ secrets.SOURCE_KEY }}
           persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: v${{ needs.plan.outputs.released }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+          path: released
       - uses: actions/setup-node@v7
-        with: { node-version: 24 }
+        with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: desktop/src-tauri }
-      # The build script wants the Node sidecar and the staged server to exist; a compile check needs
-      # neither's contents.
-      - name: Stand-ins for the bundled files
-        shell: bash
-        run: |
-          mkdir -p desktop/build/app desktop/src-tauri/binaries
-          touch desktop/src-tauri/binaries/node-x86_64-pc-windows-msvc.exe
-      - run: node public/quiet.mjs windows "cargo check --locked --manifest-path desktop/src-tauri/Cargo.toml"
+        with: { workspaces: desktop/src-tauri, key: "trial-${{ matrix.os }}", cache-on-failure: true }
+      - run: npm ci
+      - run: npm ci
+        working-directory: released
+      - run: node public/quiet.mjs --tail 60 installed-app "node e2e/desktop-update.ts released"
+      # The build script wants the bundled files to exist, which they do by now.
+      - run: node public/quiet.mjs --tail 4 shell "cargo test --lib --locked --manifest-path desktop/src-tauri/Cargo.toml"
+      - if: failure()
+        run: node public/quiet.mjs --seal installed-app-evidence desktop/build/trial-evidence
       - uses: actions/upload-artifact@v7
         if: failure()
-        with: { name: "sealed-windows-${{ github.run_attempt }}", path: sealed, if-no-files-found: ignore }
+        with:
+          {
+            name: "sealed-desktop-${{ matrix.os }}-${{ github.run_attempt }}",
+            path: sealed,
+            if-no-files-found: ignore,
+          }

@@ -1,0 +1,19 @@
+{
+  "version": "0.15.0",
+  "notes": "- **هر صنف، برنامه‌ی خودش**: راه‌اندازی اولیه می‌پرسد کسب‌وکار شما چیست (سوپرمارکت، مغازه، رستوران و کافه، پخش، خدمات، یا حساب شخصی و خانواده) و فقط صفحه‌ها و تنظیمات همان کار را نشان می‌دهد. فروشگاه‌هایی که کار می‌کنند همان‌طور که بودند می‌مانند و هر بخش را در تنظیمات می‌توانند روشن یا خاموش کنند.\n- **رستوران و کافه**: سالن و میزها، منو با افزودنی و دستور پخت، سفارش سر میز و بیرون‌بر و ارسال، نمایشگر آشپزخانه، رزرو، پیک، انعام و گزارش رستوران. صورتحساب هر سفارش یک رسید معمولی است، پس انبار و مالیات و حساب‌ها خودشان درست می‌مانند.\n- **منو و سفارش آنلاین**: مهمان با کد QR روی میز منو را می‌بیند، سفارش می‌دهد، دنبال می‌کند و میز رزرو می‌کند؛ هم روی شبکه‌ی خود رستوران و هم از اینترنت در سایت بازار، برای تحویل حضوری یا ارسال در ساعت دلخواه.\n- **حساب شخصی و خانواده**: ثبت خرج و درآمد و جابه‌جایی، خواندن پیامک بانک، قبض و قسط وام با یادآوری، قرض و طلب، بودجه، هدف پس‌انداز، طلا و ارز و دارایی، و گزارش ماه.\n- **وصل شدن به هوش مصنوعی**: Claude، Codex، OpenCode و هر برنامه‌ی دیگری که MCP یا OpenAPI می‌شناسد، کارهای برنامه را با همان دسترسی کاربر انجام می‌دهد؛ هر تغییر اول آزمایشی نشان داده می‌شود و بعد از تأیید ثبت می‌شود. راه وصل شدن هر کدام در زبانه‌ی «ایجنت‌های هوش مصنوعی» در صفحه‌ی کاربران آمده است.",
+  "pub_date": "2026-12-24T00:02:29.768Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcDVsMVlzSEh3d243alJyVzBxV0pIWmg5UEVkRTJvaUhZOTViVDFLS0kvQ2JvRG5QMHpwRVRMTUYxandKNS9weW85RVVjK3dWMG43TVpYU2txQkU0WVFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDcwNTQ5CWZpbGU6U3VwZXJtYXJrZXRfMC4xNS4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjE1LjAKWm8rVjBLVExzRFpZSGtyenNZVEVlUEVJeWMwS1hZVmFUellQR0dqdzA1VG9WUDNET1BUanBBL1MxLzdpR3U4cllUZkZnRU9oc2lBUVc0Zk44cjhxQ1E9PQo=",
+      "url": "https://supermarket.remixt.app/update/0.15.0/windows-x86_64"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcHd5ajlFS1d1MmtXWVBxWW52VzZQMng1UHpGY1U2NDIrTVBkR2wzM0F3Ly96b3g0bDJwOUJMUlZwc2VYbzh6a2FZdjd3SWdmUUZyL1MwWHBFTzF0TVF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDcwNTQ3CWZpbGU6U3VwZXJtYXJrZXRfMC4xNS4wX2FhcmNoNjQuYXBwLnRhci5negl2ZXJzaW9uOjAuMTUuMAorUHlxUXFhS1FMK20rUmM3d1ZFKzlsSGJvcGdtRkd1L2NlRUNzMmtES3VYRVdwd1p4ZzNrWEgwQWkrL2kxaG95THdicWY2VWtxZm5ESzNXK3FneklEQT09Cg==",
+      "url": "https://supermarket.remixt.app/update/0.15.0/darwin-aarch64"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcDRhcDQvTk5oZUsycFpLTFcyK3dzM2JhZU1vd0RHbTdNaXpaYlVRcGVyM2RyMksyUDBKMHRjalhkVWFmeDB2Y1JnUS9wU2I1QWs4Uzk1akE1c3FYb3c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDcwNTQ4CWZpbGU6U3VwZXJtYXJrZXRfMC4xNS4wX3g4Nl82NC5hcHAudGFyLmd6CXZlcnNpb246MC4xNS4wCjF3a3lWVUZPZG5WWjVXclZSV2Vyczk2SnJoSGhrbmJ6MlBvMGJ0NEZINjMrWWF2Si9rY3JZNlNzclBVcHZNNlBuL25hWVJVMk5VazZCZ1lkWFk0MEFnPT0K",
+      "url": "https://supermarket.remixt.app/update/0.15.0/darwin-x86_64"
+    }
+  }
+}

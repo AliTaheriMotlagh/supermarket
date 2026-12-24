@@ -1,0 +1,19 @@
+{
+  "version": "0.16.0",
+  "notes": "- **مغازه کامل شد**: برای پوشاک، موبایل، لوازم خانگی، ابزار و هر مغازه‌ی دیگر. هر رنگ و سایز بارکد، قیمت و موجودی خودش را دارد؛ شماره سریال یا IMEI هنگام خرید و فروش ثبت می‌شود و گارانتی از روز فروش حساب می‌شود؛ بدهی مشتری با سود قسط‌بندی می‌شود و یادآوری دارد؛ دستگاه مشتری برای تعمیر با رسید گرفته و با فاکتور تحویل داده می‌شود.\n- **تخفیف‌های خودکار و تاریخ انقضا**: درصد تخفیف، قیمت ویژه، «از هر سه عدد یکی رایگان» و تخفیف خرید بالای مبلغ را یک بار با تاریخ و ساعت تعریف کنید تا صندوق خودش اعمال کند. تاریخ انقضا را در فاکتور خرید بنویسید تا برنامه بگوید چه کالایی رو به انقضاست. سوپرمارکت‌ها هر دو را بعد از به‌روزرسانی در منو می‌بینند و در تنظیمات می‌توانند خاموش کنند.\n- **پیامک با سرویس خودتان**: پیامک آسان، کاوه‌نگار، SMS.ir، ملی‌پیامک، فراز اس‌ام‌اس، قاصدک یا هر پنل دیگری را یک بار در «مدیریت، پیامک» وصل کنید؛ یادآوری بدهی و قسط، لینک فاکتور، خبر تعمیر و سفارش و امتیاز باشگاه از همان می‌رود. پیامک خودکار تا روشنش نکنید فرستاده نمی‌شود.\n- **دریافت و پرداخت از کشوی صندوق**: گرفتن بدهی مشتری، پرداخت به تأمین‌کننده، خرج‌های خرد و بردن یا گذاشتن پول، بدون بیرون رفتن از صندوق فروش؛ همه در شمارش پایان شیفت حساب می‌شود.\n- **حقوق و دستمزد**: حقوق ماه طبق قانون کار یا مبلغ توافقی، با اضافه‌کاری، بیمه، مالیات، مساعده، عیدی و سنوات؛ فیش حقوق، لیست امضا و سند حسابداری خودش ساخته می‌شود. نرخ‌های سال ۱۴۰۵ آماده است؛ پیش از نهایی کردن با ابلاغیه‌ی همان سال بسنجید. این بخش را در «تنظیمات، صنف و بخش‌ها» روشن کنید.\n- **دارایی ثابت و استهلاک**: یخچال، ترازو، قفسه و خودرو با بهای خرید، استهلاک هر ماه، ارزش دفتری و فروش یا کنار گذاشتن، همه با سند خودکار.\n- **سفارش ویزیتور دقیق‌تر**: کالایی که انتخاب دارد (مثل اندازه یا چاپ) همان وقت پرسیده می‌شود و تا فاکتور همراه سفارش می‌ماند.\n- **رسید رستوران** شماره‌ی سفارش و میز را درشت نشان می‌دهد.\n- رفع ایراد: کالایی که قیمت عمده نداشت، در سفارش ویزیتور صفر تومان ثبت می‌شد؛ حالا قیمت فروشگاه منهای مالیات می‌آید.\n- رفع ایراد: جمع سفارش در گوشی ویزیتور «با مالیات» نوشته می‌شد، در حالی که بدون مالیات بود.",
+  "pub_date": "2026-12-24T10:30:57.889Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcHk4VWI0VmNtYWZPUlBqQkIzUURCMEJlYkFZZEs0eFc5Sk1waE5UMlJaYzdReVdRNFZIMlRIaGw5MzhQYzlRamVUaGpHUUs4U2hMYXI5UUYxUDBBaHdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4MjU2CWZpbGU6U3VwZXJtYXJrZXRfMC4xNi4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjE2LjAKcGoyNVFsQms5ZmMyK2duTzFLM05mL2hRZUJlR0x1NUJXWi9EMjJ6VEhEOGZpNVA1cE04RkZNbDFsaTdHS2JobzQ2UnhBREQwOWYxM2FWWEJ3bVRMRFE9PQo=",
+      "url": "https://supermarket.remixt.app/update/0.16.0/windows-x86_64"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcDZQMkorb2tlTE8vOFRjK0NxbzFadE0xaS90UldwaXlWbktsMkh1a0RJYUJvYmZDK2tvTnVoalcrMU9NelQwVEtOY0ZoS1RnNHZiVng5eUlEbFRyRWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4MjU1CWZpbGU6U3VwZXJtYXJrZXRfMC4xNi4wX2FhcmNoNjQuYXBwLnRhci5negl2ZXJzaW9uOjAuMTYuMApvb3pPd1YvUys2YzFmVEt2ZDJLcWxjOHFUZ2NIOEVsZWNXcnJpeDlUa0ZLS3djQWxOQ1pvUE5KQktNZ2FBQi9yeHZxamc5WTZnMlhEOXpkUVMybVhEdz09Cg==",
+      "url": "https://supermarket.remixt.app/update/0.16.0/darwin-aarch64"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcDN6VytuaWFMNFArdjF2bmpqNm9JUGNqaG1kYXlNdW5oeGhXYW5IdGdMcWxraFFod2lPc0RKVWFKMHNTT0FjZnhBaWtvUDJtQ3hnUStJbStJV1djL2dRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4MjU2CWZpbGU6U3VwZXJtYXJrZXRfMC4xNi4wX3g4Nl82NC5hcHAudGFyLmd6CXZlcnNpb246MC4xNi4wCnFuYmFBRVY3UFNCdEc3ZG82cGkwYXZmWWxlTk5QMUZXWUJQWGpjVGwzRTdTYm4rUHdLaXJHamdjc1U5a2VhRXJvOTlRWjNadzV0UHY0RWdUNDJ4d0J3PT0K",
+      "url": "https://supermarket.remixt.app/update/0.16.0/darwin-x86_64"
+    }
+  }
+}

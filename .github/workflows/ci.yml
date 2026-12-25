@@ -2,10 +2,15 @@
 # logs here show only what ran and whether it passed (public/quiet.mjs). The code repository asks for
 # a run by pushing request.json here: main for its main branch, pr-<n> for a pull request.
 #
-# Checked: types, lint, module boundaries, every unit and integration test, the speed and big-store
-# benches, the end-to-end tests, and the desktop app installed and updated; on Linux, Windows and an
-# Intel Mac, where the stores' computers are, and on the Mac once more in WebKit, the engine the
-# desktop app uses on macOS.
+# Checked: types, lint, module boundaries, every unit and integration test (also with the clock on other
+# days), the stores of earlier versions, the speed and big-store benches, the end-to-end tests, and the
+# desktop app installed and updated; on Linux, Windows and an Intel Mac, where the stores' computers are,
+# and on the Mac once more in WebKit, the engine the desktop app uses on macOS.
+#
+# Twenty-one machines share the work, so that a commit waits for the slowest part and not for all of them
+# in turn. An account gets twenty at once: the last part starts when the shortest ends. Five of them may
+# be Macs, and GitHub is short of Intel ones: a job that waited a quarter of an hour for one is cancelled
+# and asked for again (retry.yml), and the second time an Apple-silicon Mac does as well.
 #
 # Nothing is tested twice: a push to main whose code is exactly what a pull request passed with skips
 # the tests (request.json: tested), and one that raises the version is tested by the release workflow.
@@ -54,8 +59,8 @@ jobs:
       - id: r
         run: jq -r 'to_entries[]|"\(.key)=\(.value)"' request.json | tee -a "$GITHUB_OUTPUT"
 
-  # Each part on its own machine, all at once, so a commit waits for the slowest part (about a
-  # quarter of an hour) instead of for all of them in turn. Every part runs in full.
+  # Types, lint and module boundaries say the same on every machine: Linux asks them. The tests run on all.
+  # Linux also opens the stores of every earlier version with this one, as an update does.
   check:
     name: check on ${{ matrix.os }}
     needs: plan
@@ -64,8 +69,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    runs-on: ${{ matrix.os == 'macos-15-intel' && github.run_attempt == 2 && 'macos-15' || matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,10 +78,17 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           ssh-key: ${{ secrets.SOURCE_KEY }}
           persist-credentials: false
+          # The earlier versions are its tags.
+          fetch-depth: ${{ matrix.os == 'ubuntu-latest' && '0' || '1' }}
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: node public/quiet.mjs --tail 6 check "npm run check"
+      # The tests' stores wait for the disk at every commit. Windows' own folder for temporary files is on
+      # the machine's slow, far disk; the runner's is on the quick one.
+      - run: node public/quiet.mjs --tail 6 check "npm run ${{ matrix.os == 'ubuntu-latest' && 'check' || 'test' }}"
+        env: { TMPDIR: "${{ runner.temp }}", TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" }
+      - if: matrix.os == 'ubuntu-latest'
+        run: node public/quiet.mjs --tail 40 old-stores "npm run test:old-stores"
       # Speed budgets, and a big store's data (100,000 products, 200,000 receipts) staying quick and right.
       - if: matrix.os == 'ubuntu-latest'
         run: node public/quiet.mjs --tail 60 bench "npm run bench"
@@ -101,23 +113,58 @@ jobs:
             if-no-files-found: ignore,
           }
 
-  # WebKit is the engine the desktop app uses on macOS, on GitHub's Intel Mac.
-  # Ali chose this (Dec 23) after GitHub's Apple-silicon runners went unassigned for hours and held
-  # the 0.13.0 merge. Known gap: Safari on Apple-silicon Macs is not tested in CI any more; the
-  # app's code is the same JavaScript on both kinds of Mac, and release.yml still builds that app.
-  # Four Mac jobs in all: GitHub gives five at once, and a release builds on one more.
-  e2e:
-    name: e2e on ${{ matrix.os }} (${{ matrix.browser }})
+  # The same tests with the clock at the turn of the year, just after midnight and on leap days: a program
+  # that is right only until Nowruz fails here, months before.
+  other-days:
+    name: the tests on other days ${{ matrix.part }}
     needs: plan
     if: needs.plan.outputs.only == '' && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
-        browser: [chromium]
+        part: [1/2, 2/2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node public/quiet.mjs --tail 20 other-days "npm run test:at -- --part ${{ matrix.part }}"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          {
+            name: "sealed-other-days-${{ strategy.job-index }}-${{ github.run_attempt }}",
+            path: sealed,
+            if-no-files-found: ignore,
+          }
+
+  # WebKit is the engine the desktop app uses on macOS, on GitHub's Intel Mac.
+  # Ali chose this (Dec 23) after GitHub's Apple-silicon runners went unassigned for hours and held
+  # the 0.13.0 merge. Known gap: Safari on Apple-silicon Macs is tested in CI only when no Intel one
+  # was free; the app's code is the same JavaScript on both kinds of Mac, and release.yml still builds
+  # that app. WebKit is the slowest there, so two Macs share it. Five Mac jobs in all, as many as GitHub
+  # gives at once.
+  e2e:
+    name: e2e on ${{ matrix.os }} (${{ matrix.browser }}${{ matrix.part && format(' {0}', matrix.part) || '' }})
+    needs: plan
+    if: needs.plan.outputs.only == '' && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
         include:
-          - { os: macos-15-intel, browser: webkit }
-    runs-on: ${{ matrix.os }}
+          - { os: ubuntu-latest, browser: chromium }
+          - { os: windows-latest, browser: chromium }
+          - { os: macos-15-intel, browser: chromium }
+          - { os: macos-15-intel, browser: webkit, part: 1/2 }
+          - { os: macos-15-intel, browser: webkit, part: 2/2 }
+    runs-on: ${{ matrix.os == 'macos-15-intel' && github.run_attempt == 2 && 'macos-15' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -130,27 +177,44 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: node public/quiet.mjs --tail 4 e2e "npm run test:e2e"
+      - id: first
+        continue-on-error: true
+        run: node public/quiet.mjs --tail 4 e2e "npm run test:e2e -- --shard=${{ matrix.part || '1/1' }}"
+        env: { PW_CHANNEL: chromium, PW_BROWSER: "${{ matrix.browser }}" }
+      # What failed runs once more, with servers and data of its own: a test that writes cannot be repeated
+      # on what its first try left behind. The first try's traces are kept either way.
+      - if: steps.first.outcome == 'failure'
+        run: node public/quiet.mjs --seal e2e-results test-results
+      - if: steps.first.outcome == 'failure'
+        run: node public/quiet.mjs --tail 4 e2e-again "npm run test:e2e -- --last-failed"
         env: { PW_CHANNEL: chromium, PW_BROWSER: "${{ matrix.browser }}" }
       - if: failure()
-        run: node public/quiet.mjs --seal e2e-results test-results
+        run: node public/quiet.mjs --seal e2e-again-results test-results
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: always() && steps.first.outcome == 'failure'
         with:
           {
-            name: "sealed-e2e-${{ matrix.os }}-${{ matrix.browser }}-${{ github.run_attempt }}",
+            name: "sealed-e2e-${{ matrix.os }}-${{ matrix.browser }}-${{ strategy.job-index }}-${{ github.run_attempt }}",
             path: sealed,
             if-no-files-found: ignore,
           }
 
-  # The training video's chapters still find everything they click: one that fails would be missing from
-  # the video, which is recorded only after the release.
-  chapters:
-    name: the training video's chapters
+  # Every button and field of every page of every trade, pressed one after the other (e2e/robot).
+  robot:
+    name: the robot in the ${{ matrix.trade }} ${{ matrix.part }}
     needs: plan
-    if: needs.plan.outputs.only == '' && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    if: (needs.plan.outputs.only == '') && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { trade: store, part: 1/2 }
+          - { trade: store, part: 2/2 }
+          - { trade: restaurant, part: 1/1 }
+          - { trade: shop, part: 1/1 }
+          - { trade: personal, part: 1/1 }
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
@@ -162,8 +226,50 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: node public/quiet.mjs --tail 20 tutorial "npm run build && npm run tutorial:check"
+      - run: node public/quiet.mjs --tail 4 robot "npm run test:robot -- --project=${{ matrix.trade }} --shard=${{ matrix.part }}"
         env: { PW_CHANNEL: chromium }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          {
+            name: "sealed-robot-${{ matrix.trade }}-${{ strategy.job-index }}-${{ github.run_attempt }}",
+            path: sealed,
+            if-no-files-found: ignore,
+          }
+
+  # The training video's chapters still find everything they click: one that fails would be missing from
+  # the video, which is recorded only after the release.
+  chapters:
+    name: the training video's chapters ${{ matrix.part }}
+    needs: plan
+    if: needs.plan.outputs.only == '' && (needs.plan.outputs.release != 'true' || inputs.release) && (needs.plan.outputs.tested != 'true' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }}
+          ref: ${{ needs.plan.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node public/quiet.mjs --tail 20 tutorial "npm run build && npm run tutorial:check -- --part ${{ matrix.part }}"
+        env: { PW_CHANNEL: chromium }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          {
+            name: "sealed-chapters-${{ strategy.job-index }}-${{ github.run_attempt }}",
+            path: sealed,
+            if-no-files-found: ignore,
+          }
 
   # The printed forms before and after a change, sealed too: open them with scripts/open-log.ts.
   form-pictures:
@@ -192,6 +298,9 @@ jobs:
       - run: npm ci
         working-directory: before
       - run: npx playwright install --with-deps chromium
+      # The base's own browser too, when this change brings another version of Playwright.
+      - run: npx playwright install chromium
+        working-directory: before
       - run: node public/quiet.mjs --tail 2 pictures "npx playwright test e2e/form-shots.spec.ts"
         env:
           PW_CHANNEL: chromium
@@ -220,7 +329,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15-intel' && github.run_attempt == 2 && 'macos-15' || matrix.os }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
@@ -240,7 +349,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: desktop/src-tauri, key: "trial-${{ matrix.os }}", cache-on-failure: true }
+        with: { workspaces: desktop/src-tauri, key: "quick-trial-${{ matrix.os }}", cache-on-failure: true }
       - run: npm ci
       - run: npm ci
         working-directory: released

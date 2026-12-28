@@ -9,8 +9,10 @@
 #
 # Twenty-one machines share the work, so that a commit waits for the slowest part and not for all of them
 # in turn. An account gets twenty at once: the last part starts when the shortest ends. Five of them may
-# be Macs, and GitHub is short of Intel ones: a job that waited a quarter of an hour for one is cancelled
-# and asked for again (retry.yml), and the second time an Apple-silicon Mac does as well.
+# be Macs, and GitHub is short of them: a job that waited a quarter of an hour for one is cancelled and asked
+# for again (retry.yml), the second time on the Intel Mac with macOS 26. That one is usually free and twice as
+# slow (December 2026), and its service for icons does not answer: no program there can ask a question, so the
+# installed app is tried on an Apple-silicon Mac instead.
 #
 # Nothing is tested twice: a push to main whose code is exactly what a pull request passed with skips
 # the tests (request.json: tested), and one that raises the version is tested by the release workflow.
@@ -69,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-15-intel]
-    runs-on: ${{ matrix.os == 'macos-15-intel' && github.run_attempt == 2 && 'macos-15' || matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15-intel' && github.run_attempt == 2 && 'macos-26-intel' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -147,8 +149,8 @@ jobs:
 
   # WebKit is the engine the desktop app uses on macOS, on GitHub's Intel Mac.
   # Ali chose this (Dec 23) after GitHub's Apple-silicon runners went unassigned for hours and held
-  # the 0.13.0 merge. Known gap: Safari on Apple-silicon Macs is tested in CI only when no Intel one
-  # was free; the app's code is the same JavaScript on both kinds of Mac, and release.yml still builds
+  # the 0.13.0 merge. Known gap: Safari on Apple-silicon Macs is not tested in CI;
+  # the app's code is the same JavaScript on both kinds of Mac, and release.yml still builds
   # that app. WebKit is the slowest there, so two Macs share it. Five Mac jobs in all, as many as GitHub
   # gives at once.
   e2e:
@@ -164,8 +166,8 @@ jobs:
           - { os: macos-15-intel, browser: chromium }
           - { os: macos-15-intel, browser: webkit, part: 1/2 }
           - { os: macos-15-intel, browser: webkit, part: 2/2 }
-    runs-on: ${{ matrix.os == 'macos-15-intel' && github.run_attempt == 2 && 'macos-15' || matrix.os }}
-    timeout-minutes: 45
+    runs-on: ${{ matrix.os == 'macos-15-intel' && github.run_attempt == 2 && 'macos-26-intel' || matrix.os }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
@@ -260,7 +262,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: node public/quiet.mjs --tail 20 tutorial "npm run build && npm run tutorial:check -- --part ${{ matrix.part }}"
+      - run: node public/quiet.mjs --tail 20 --steps tutorial "npm run build && npm run tutorial:check -- --part ${{ matrix.part }}"
         env: { PW_CHANNEL: chromium }
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -353,7 +355,7 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: released
-      - run: node public/quiet.mjs --tail 60 installed-app "node e2e/desktop-update.ts released"
+      - run: node public/quiet.mjs --steps installed-app "node e2e/desktop-update.ts released"
       # The build script wants the bundled files to exist, which they do by now.
       - run: node public/quiet.mjs --tail 4 shell "cargo test --lib --locked --manifest-path desktop/src-tauri/Cargo.toml"
       - if: failure()

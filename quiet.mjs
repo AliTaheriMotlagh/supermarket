@@ -4,12 +4,16 @@
  * --tail, its last lines when it passed. A failed command's output is sealed for the owner
  * (log-key.pem; opened with scripts/open-log.ts of the code repository) and kept as an artifact.
  *
- *   node public/quiet.mjs [--tail <lines>] <name> "<command>"
+ * With --steps the lines a script marks as its own steps (▸ ✓ ✗) are shown as they come: they say in words
+ * what was looked at, never the code.
+ *
+ *   node public/quiet.mjs [--tail <lines>] [--steps] <name> "<command>"
  *   node public/quiet.mjs --seal <name> <file or folder>
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { seal } from './seal.mjs';
 
 function keep(name, content) {
@@ -31,8 +35,9 @@ if (args[0] === '--seal') {
   rmSync('sealing.tgz');
 } else {
   const tail = args[0] === '--tail' ? Number(args.splice(0, 2)[1]) : 0;
+  const steps = args[0] === '--steps' && !!args.shift();
   const [name, command] = args;
-  if (!name || !command) throw new Error('quiet.mjs [--tail <lines>] <name> "<command>"');
+  if (!name || !command) throw new Error('quiet.mjs [--tail <lines>] [--steps] <name> "<command>"');
   const started = Date.now();
   const took = () => `${Math.round((Date.now() - started) / 1000)}s`;
   const said = [];
@@ -41,6 +46,16 @@ if (args[0] === '--seal') {
   const child = spawn(command, { shell: true, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } });
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => said.push(d));
   child.stdout.on('data', (d) => out.push(d));
+  if (steps)
+    for (const stream of [child.stdout, child.stderr]) {
+      const text = new StringDecoder('utf8');
+      let line = '';
+      stream.on('data', (d) => {
+        const lines = `${line}${text.write(d)}`.split('\n');
+        line = lines.pop();
+        for (const l of lines) if (/^ *[▸✓✗] /.test(l)) console.log(l.trimEnd().slice(0, 200));
+      });
+    }
   const beat = setInterval(() => console.log(`${name}: still going (${took()})`), 120_000);
   child.on('close', (code) => {
     clearInterval(beat);

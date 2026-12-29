@@ -1,0 +1,37 @@
+{
+  "version": "0.19.0",
+  "date": "2026-12-29T00:28:31.264Z",
+  "notes": "- **پاک کردن همه‌ی داده‌ها**: برای شروع واقعی بعد از چند روز آزمایش، یا وقتی رایانه به کس دیگری می‌رسد. در «تنظیمات ← سرور و پشتیبان» نام فروشگاه و رمز خودتان را بنویسید تا برنامه مثل روز اول خالی شود. مجوز می‌ماند و یک پشتیبان از همان لحظه هم؛ اگر پشیمان شدید همه چیز برمی‌گردد.\n- **نصب در مک، بدون کشیدن و رها کردن**: فایل دانلودشده را باز کنید و روی برنامه دو بار بزنید؛ خودش نصب می‌شود و جای نسخه‌ی قدیمی را می‌گیرد، حتی اگر آن باز باشد. پیش از این، نسخه‌ی تازه پشت نسخه‌ی قدیمی گم می‌شد و گاهی دو آیکن از برنامه می‌ماند.\n- **آیکن‌های قدیمی در مک جمع می‌شوند**: برنامه بعد از نصب یا به‌روزرسانی، دیسک نصب را کنار می‌گذارد، آیکن نسخه‌هایی را که دیگر نیستند از Dock برمی‌دارد و می‌پرسد نسخه‌های قدیمی مانده به سطل زباله بروند.\n- **حذف و نصب دوباره در مک**: پایین صفحه‌ی «حالت این رایانه» دکمه‌ی «حذف برنامه از این مک» هست که چیزی جا نمی‌گذارد. اگر برنامه را وقتی باز است به سطل زباله بکشید، خودش می‌فهمد و جایش را به نسخه‌ی تازه می‌دهد. داده‌های فروشگاه می‌ماند.\n- **قطع برق وسط نصب**: در ویندوز نصب نیمه‌کاره بعد از روشن شدن رایانه خودش تمام می‌شود، و در مک نسخه‌ی تازه فقط وقتی جای قبلی را می‌گیرد که کامل باشد. اولین باز شدن برنامه، بازگردانی پشتیبان و پاک کردن داده‌ها هم با قطع برق خراب نمی‌شوند.\n- **نصب دستی روی نسخه‌ی قبلی در ویندوز**: فقط یک سؤال می‌پرسد و جای قبلی را می‌گیرد. پیش از این اول پیشنهاد می‌داد برنامه‌ی قبلی حذف شود و بعد از آن برنامه دیگر با روشن شدن رایانه باز نمی‌شد.\n- **فایل نصب خراب نصب نمی‌شود**: مک فایل خراب را بدون هشدار باز می‌کند و کپی وسط کار با «Error code -36» می‌ایستد. حالا برنامه پیش از نشستن جای قبلی خودش را بررسی می‌کند و اگر فایل خراب باشد می‌گوید دوباره دانلود کنید. سایت خرید هم فقط فایلی را می‌دهد که تا آخرین بایت سالم باشد. دانلودی هم که نیمه‌کاره بماند، دیگر با فایل نسخه‌ی بعدی ادامه پیدا نمی‌کند.\n- **سؤال‌ها و پیام‌ها گم نمی‌شوند**: هر سؤال برنامه، مثلاً پیش از بازگردانی پشتیبان، روی پنجره‌ی خودش می‌آید؛ پیش از این ممکن بود پشت پنجره‌ها بماند و برنامه منتظر جواب بایستد.\n- **پیام‌هایی که راه حل را می‌گویند**: کم بودن جای دیسک پیش از شروع نصب گفته می‌شود؛ ساعت اشتباه رایانه، باز بودن برنامه در حساب کاربری دیگر و باز کردن داده‌های تازه با نسخه‌ی قدیمی هم پیام خودشان را دارند.",
+  "files": {
+    "windows": {
+      "name": "Supermarket_0.19.0_x64-setup.exe",
+      "size": 35383235,
+      "sha256": "bbe5b1de8992f52d7b9f7b5df657c437c65fee991a19ee8870c82047b7b37576"
+    },
+    "mac": {
+      "name": "Supermarket_0.19.0_universal.dmg",
+      "size": 70929511,
+      "sha256": "8137f635640a1ae77efd80d43a2cb90090eea0baeae5a6697d52692987729b4e"
+    }
+  },
+  "updates": {
+    "windows-x86_64": {
+      "name": "Supermarket_0.19.0_x64-setup.exe",
+      "size": 35383235,
+      "sha256": "bbe5b1de8992f52d7b9f7b5df657c437c65fee991a19ee8870c82047b7b37576",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcDlyY0FOUWZYYXFvcFhCQ0svK0ZjNGtVTThkTXlSVDBJU3M5N0ZCRTl1ODgzOFJIZDU5ci9pSW1DTkZxZHdmK2NON09vM1dSMDIwdFEyL3hQUmdjNkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA0MTEwCWZpbGU6U3VwZXJtYXJrZXRfMC4xOS4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjE5LjAKVDFheVV2c21yby8vNUc5TGttUWk1eHM0c3JWN3pzbmdrckU3Z2VyOVZHM1pNS0lyMUpzNU9QQW1UL0lqTE82NHNTdVRCdityUldIWFpBdHZSYVplQXc9PQo="
+    },
+    "darwin-aarch64": {
+      "name": "Supermarket_0.19.0_aarch64.app.tar.gz",
+      "size": 55029619,
+      "sha256": "cbb2b0651f700a0f21a5bbb1de6e58e4768870f80496a54fd96eddd65f5599a2",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcC8rQnlLdno1WFl0dG9xZGZlOGMzOHZUTy8zT0FTcy85MXlCOHN2VzZ4N0tDdkpwcTFac1U3QWFxeHlqK1dNalJFOFpCWFVYZWtYRm9WdEl0NkVOalFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA0MTA4CWZpbGU6U3VwZXJtYXJrZXRfMC4xOS4wX2FhcmNoNjQuYXBwLnRhci5negl2ZXJzaW9uOjAuMTkuMApHSjFXejVuM3JJRGNLQ1BrWDc1bjRkUXBURnBUR0FpWGt4M2l2NXU5eUJ3Q3NwdG10UHpHWVVCQ1ZwR0MvbkVrZzhDSXVYZ0t3bWovN2ViTVhUWG1EQT09Cg=="
+    },
+    "darwin-x86_64": {
+      "name": "Supermarket_0.19.0_x86_64.app.tar.gz",
+      "size": 56465077,
+      "sha256": "3015f2b3fc1aa737b4866fbfd5e2096a8fe45192991b8b798cfc7c2bccf46a37",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVST3d3bTRNZmFhcHdFYVhvaVlVVnJHTG1NMGN2N1owUnNPL3dPWDMrMVJ6M0RTYUV4Qmlmb3Yya1JtWlpCNGxNODFnVi9VcTFiZk9WR0hpbjNianU2WHM2NStDZnMrS0FZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA0MTA5CWZpbGU6U3VwZXJtYXJrZXRfMC4xOS4wX3g4Nl82NC5hcHAudGFyLmd6CXZlcnNpb246MC4xOS4wCmozZHpYR1A3Y3QxZ0VEQWVncWs5S3JDNDdoVm4venFvWks2cTF5Vnp4d2xTQ2NWNFc1SGlQN2JnNjFCK3hzME1TWHRrcGtaMGtCMnVlTXZqSFQ5Q0RnPT0K"
+    }
+  }
+}
